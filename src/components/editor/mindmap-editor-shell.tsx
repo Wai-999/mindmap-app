@@ -7,6 +7,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useEditorStore } from "@/store/editor-store";
 import { initAutosave } from "@/store/autosave";
 import { useKeyboardShortcuts } from "@/components/editor/keyboard/use-keyboard-shortcuts";
+import { useSaveBlockedNotice } from "@/components/editor/use-save-blocked-notice";
 import { useFetchAttachments } from "@/components/editor/use-attachments";
 import { EditorHeader } from "@/components/editor/editor-header";
 import { MindmapCanvas } from "@/components/editor/mindmap-canvas";
@@ -65,6 +66,7 @@ export function MindmapEditorShell({
     window.addEventListener("mindmap:conflict", handleConflict);
     return () => window.removeEventListener("mindmap:conflict", handleConflict);
   }, []);
+  useSaveBlockedNotice();
 
   useKeyboardShortcuts(`/api/mindmaps/${mindmap.id}`);
   useFetchAttachments(`/api/mindmaps/${mindmap.id}`, mindmap.id);

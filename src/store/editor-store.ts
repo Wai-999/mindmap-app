@@ -11,7 +11,10 @@ import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { useHistoryStore } from "@/store/history-store";
 
-export type SaveStatus = "idle" | "saving" | "saved" | "error";
+// "offline": the browser reports no network — edits are queued locally and sent on reconnect.
+// "blocked": the server refused the content itself (400 invalid / 413 too large);
+// retrying the same content can't succeed, so autosave waits for the next edit.
+export type SaveStatus = "idle" | "saving" | "saved" | "error" | "offline" | "blocked";
 
 interface EditorState {
   mindmapId: string | null;
