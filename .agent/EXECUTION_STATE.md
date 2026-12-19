@@ -20,7 +20,7 @@
 | W1.6 branch-side docking + size-aware Tidy | done | e309ab4 |
 | W1.7 node chrome | done | c9d78de |
 | W1.8 structural up/down | done | d32b87a |
-| W1.9 connections | pending | |
+| W1.9 connections | done | accfc0f |
 | W1.10 tokens/dark/theme | pending | |
 | W1.11 contrast/swatches | pending | |
 | W1.12 stickies | pending | |
@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.9 connections: visible connection handles on hover/selection, Connect-selected action, key L
+W1.10 elevation tokens, dark canvas, Light/Dark/System theme
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
