@@ -134,6 +134,11 @@ function ToolbarButton({
       size="icon"
       className={cn("size-8 rounded-full", destructive && "hover:text-destructive")}
       onClick={onClick}
+      // A mouse click shouldn't move keyboard focus onto the button: canvas
+      // shortcuts (Tab/Enter/Delete) only act when focus is on the canvas, so
+      // "click Add child, then press Tab" must keep working. Keyboard users can
+      // still Tab to the button normally.
+      onMouseDown={(e) => e.preventDefault()}
       disabled={disabled}
       title={label}
       aria-label={label}

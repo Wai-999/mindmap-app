@@ -9,6 +9,10 @@ import { deleteNodeWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
+import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
+
+/** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
+export const OPEN_SHORTCUTS_EVENT = "mindmap:open-shortcuts";
 
 const ARROW_DIRECTIONS: Record<string, NavDirection> = {
   ArrowUp: "up",
@@ -28,24 +32,36 @@ export function useKeyboardShortcuts(endpoint: string) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const store = useEditorStore.getState();
-      if (store.readOnly) return;
-
       const editing = isEditableTarget(e.target);
       const isMod = e.metaKey || e.ctrlKey;
+      const key = keyOf(e);
 
       // Force-save works everywhere, even mid-edit — Cmd+S is reflexive muscle memory
       // and should feel meaningful even though autosave already covers the user.
-      if (isMod && e.key.toLowerCase() === "s") {
+      if (isMod && key === "s" && !isComposingKey(e)) {
         e.preventDefault();
-        void forceSave(endpoint);
+        if (!store.readOnly) void forceSave(endpoint);
         return;
       }
 
-      // Undo/redo work everywhere except while actively typing a label, where native
-      // contentEditable undo should take over instead.
-      if (isMod && !editing && e.key.toLowerCase() === "z") {
+      // Menus, dialogs, the presentation overlay and IME composition own their keys.
+      if (shouldIgnoreShortcut(e)) return;
+
+      // "?" opens the shortcuts cheatsheet — also on view-only maps, so it's checked
+      // before the read-only early return below.
+      if (!editing && !isMod && isHelpKey(e)) {
         e.preventDefault();
-        if (e.shiftKey) store.redo();
+        window.dispatchEvent(new CustomEvent(OPEN_SHORTCUTS_EVENT));
+        return;
+      }
+
+      if (store.readOnly) return;
+
+      // Undo/redo work everywhere except while actively typing a label, where native
+      // contentEditable undo should take over instead. Ctrl+Y is Windows' redo.
+      if (isMod && !editing && (key === "z" || (key === "y" && e.ctrlKey && !e.metaKey))) {
+        e.preventDefault();
+        if (key === "y" || e.shiftKey) store.redo();
         else store.undo();
         return;
       }
@@ -65,6 +81,16 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
+      // Everything below edits or navigates the canvas, so it only applies when focus
+      // is on the canvas/page — not a focused toolbar button or other control.
+      if (!isCanvasScope(e.target)) return;
+
+      // Shift+Tab is the browser's "focus previous control" — leave it alone rather
+      // than treating it as Tab (which would add a child).
+      if (e.key === "Tab" && e.shiftKey) return;
+
+      const hiddenIds = getHiddenIds(store.nodes, store.edges);
+
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedEdgeId) {
         e.preventDefault();
         removeLinkEdgeWithUndo(store.selectedEdgeId);
@@ -74,8 +100,14 @@ export function useKeyboardShortcuts(endpoint: string) {
       // A marquee/Cmd-click selection of several nodes deletes as one undoable step.
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedNodeIds.length > 1) {
         e.preventDefault();
-        const count = store.selectedNodeIds.length;
-        store.deleteSelectedNodes();
+        // Never delete ideas the user can't currently see (inside a collapsed branch).
+        const visibleSelection = store.selectedNodeIds.filter((id) => !hiddenIds.has(id));
+        if (visibleSelection.length === 0) return;
+        if (visibleSelection.length !== store.selectedNodeIds.length) {
+          store.setSelectedNodeIds(visibleSelection);
+        }
+        const count = visibleSelection.length;
+        useEditorStore.getState().deleteSelectedNodes();
         toast(`${count} ideas deleted`, {
           action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
         });
@@ -92,8 +124,7 @@ export function useKeyboardShortcuts(endpoint: string) {
         e.preventDefault();
         const direction = ARROW_DIRECTIONS[e.key];
 
-        const hidden = getHiddenIds(store.nodes, store.edges);
-        const { nodes: visible } = filterVisible(store.nodes, store.edges, hidden);
+        const { nodes: visible } = filterVisible(store.nodes, store.edges, hiddenIds);
         const focusedSet = getFocusedSubtree(store.edges, store.focusedNodeId);
         const navigable = focusedSet ? visible.filter((n) => focusedSet.has(n.id)) : visible;
 
@@ -111,7 +142,7 @@ export function useKeyboardShortcuts(endpoint: string) {
       }
 
       const selectedId = store.selectedNodeId;
-      if (!selectedId) return;
+      if (!selectedId || hiddenIds.has(selectedId)) return;
 
       // F2 (the conventional rename key — Windows Explorer, and most desktop
       // mind-mapping tools) opens the selected node for editing. Deliberately a
@@ -146,7 +177,7 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
-      if (isMod && e.key.toLowerCase() === "d") {
+      if (isMod && key === "d") {
         e.preventDefault();
         store.duplicateSubtree(selectedId);
         return;

@@ -94,3 +94,135 @@ describe("useKeyboardShortcuts (arrow-key navigation + F2-to-edit)", () => {
     expect(useEditorStore.getState().selectedNodeId).toBe("root");
   });
 });
+
+describe("useKeyboardShortcuts (scope: menus, dialogs, presentation, layouts)", () => {
+  beforeEach(() => {
+    load(
+      [makeNode("root", 0, 0), makeNode("child", 300, 0)],
+      [makeEdge("root", "child")],
+    );
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+  });
+
+  function dispatchFrom(el: Element, key: string, opts: Partial<KeyboardEventInit> = {}) {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...opts }));
+  }
+
+  function mount(html: string): HTMLElement {
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = html;
+    document.body.appendChild(wrapper);
+    return wrapper;
+  }
+
+  it("Delete inside a dialog does not delete the selected idea", () => {
+    useEditorStore.getState().selectNode("child");
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    const dialog = mount('<div role="dialog"><button id="b">ok</button></div>');
+    dispatchFrom(dialog.querySelector("#b")!, "Delete");
+    expect(useEditorStore.getState().nodes.map((n) => n.id)).toContain("child");
+  });
+
+  it("Delete inside a menu does not delete the selected idea", () => {
+    useEditorStore.getState().selectNode("child");
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    const menu = mount('<div role="menu"><div role="menuitem" id="m" tabindex="-1">x</div></div>');
+    dispatchFrom(menu.querySelector("#m")!, "Delete");
+    expect(useEditorStore.getState().nodes.map((n) => n.id)).toContain("child");
+  });
+
+  it("Delete while presenting (an aria-modal overlay is open) does nothing", () => {
+    useEditorStore.getState().selectNode("child");
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    mount('<div role="dialog" aria-modal="true" aria-label="Presentation"></div>');
+    dispatchFrom(document.body, "Delete");
+    expect(useEditorStore.getState().nodes.map((n) => n.id)).toContain("child");
+  });
+
+  it("Delete on the canvas still deletes (with focus on the page body)", () => {
+    useEditorStore.getState().selectNode("child");
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    dispatchFrom(document.body, "Delete");
+    expect(useEditorStore.getState().nodes.map((n) => n.id)).not.toContain("child");
+  });
+
+  it("Delete with focus on a toolbar button (outside the canvas) does nothing", () => {
+    useEditorStore.getState().selectNode("child");
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    const toolbar = mount('<button id="tb">Undo</button>');
+    dispatchFrom(toolbar.querySelector("#tb")!, "Delete");
+    expect(useEditorStore.getState().nodes.map((n) => n.id)).toContain("child");
+  });
+
+  it("Cmd+Z undoes on a Myanmar keyboard layout (key 'ယ', code 'KeyZ')", () => {
+    useEditorStore.getState().selectNode("root");
+    useEditorStore.getState().addChildNode("root");
+    const countAfterAdd = useEditorStore.getState().nodes.length;
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    dispatchFrom(document.body, "ယ", { code: "KeyZ", metaKey: true });
+    expect(useEditorStore.getState().nodes.length).toBe(countAfterAdd - 1);
+  });
+
+  it("Ctrl+Y redoes", () => {
+    useEditorStore.getState().addChildNode("root");
+    const countAfterAdd = useEditorStore.getState().nodes.length;
+    useEditorStore.getState().undo();
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    dispatchFrom(document.body, "y", { code: "KeyY", ctrlKey: true });
+    expect(useEditorStore.getState().nodes.length).toBe(countAfterAdd);
+  });
+
+  it("Shift+Tab does not add a child and leaves the browser's focus move alone", () => {
+    useEditorStore.getState().selectNode("root");
+    const before = useEditorStore.getState().nodes.length;
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    expect(useEditorStore.getState().nodes.length).toBe(before);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it("Tab adds a child when focus is on the page (e.g. after clicking a toolbar button that kept focus off itself)", () => {
+    useEditorStore.getState().selectNode("root");
+    const before = useEditorStore.getState().nodes.length;
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    dispatchFrom(document.body, "Tab");
+    expect(useEditorStore.getState().nodes.length).toBe(before + 1);
+  });
+
+  it("Enter during IME composition is ignored", () => {
+    useEditorStore.getState().selectNode("child");
+    const before = useEditorStore.getState().nodes.length;
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    dispatchFrom(document.body, "Enter", { isComposing: true });
+    dispatchFrom(document.body, "Process", { keyCode: 229 });
+    expect(useEditorStore.getState().nodes.length).toBe(before);
+  });
+
+  it("'?' opens the shortcuts dialog, even on a view-only map", () => {
+    useEditorStore.setState({ readOnly: true });
+    const listener = vi.fn();
+    window.addEventListener("mindmap:open-shortcuts", listener);
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    dispatchFrom(document.body, "?", { shiftKey: true, code: "Slash" });
+    window.removeEventListener("mindmap:open-shortcuts", listener);
+    useEditorStore.setState({ readOnly: false });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("Delete does nothing when the selected idea is hidden inside a collapsed branch", () => {
+    useEditorStore.getState().selectNode("child");
+    useEditorStore.setState((s) => ({
+      nodes: s.nodes.map((n) => (n.id === "root" ? { ...n, data: { ...n.data, collapsed: true } } : n)),
+    }));
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    dispatchFrom(document.body, "Delete");
+    expect(useEditorStore.getState().nodes.map((n) => n.id)).toContain("child");
+  });
+});

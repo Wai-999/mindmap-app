@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Keyboard } from "lucide-react";
 
 import {
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
+import { OPEN_SHORTCUTS_EVENT } from "@/components/editor/keyboard/use-keyboard-shortcuts";
 
 interface Shortcut {
   keys: string[];
@@ -30,9 +31,10 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },
   { keys: ["Esc"], description: "Deselect, or step out of focus mode" },
   { keys: ["⌘", "Z"], description: "Undo" },
-  { keys: ["⌘", "⇧", "Z"], description: "Redo" },
+  { keys: ["⌘", "⇧", "Z"], description: "Redo (Ctrl+Y also works on Windows)" },
   { keys: ["⌘", "D"], description: "Duplicate the selected branch" },
   { keys: ["⌘", "S"], description: "Save now" },
+  { keys: ["?"], description: "Show these keyboard shortcuts" },
 ];
 
 function KeyCap({ children }: { children: string }) {
@@ -45,6 +47,13 @@ function KeyCap({ children }: { children: string }) {
 
 export function KeyboardShortcutsDialog() {
   const [open, setOpen] = useState(false);
+
+  // "?" anywhere on the canvas (see use-keyboard-shortcuts.ts) opens this dialog.
+  useEffect(() => {
+    const openDialog = () => setOpen(true);
+    window.addEventListener(OPEN_SHORTCUTS_EVENT, openDialog);
+    return () => window.removeEventListener(OPEN_SHORTCUTS_EVENT, openDialog);
+  }, []);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

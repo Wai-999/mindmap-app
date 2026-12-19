@@ -49,7 +49,14 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
   const slide = slides[Math.min(index, slides.length - 1)];
 
   return (
-    <div className="bg-background fixed inset-0 z-50 flex flex-col">
+    // role="dialog" + aria-modal tells the canvas shortcut handler (shortcut-scope.ts)
+    // to stand down: Delete/Tab/Enter here must never edit the hidden canvas.
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Presentation"
+      className="bg-background fixed inset-0 z-50 flex flex-col"
+    >
       <div className="flex items-center justify-between p-4">
         <span className="text-muted-foreground text-sm">
           {index + 1} / {slides.length}
