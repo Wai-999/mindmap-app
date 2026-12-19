@@ -10,3 +10,8 @@
 | W1.3 | `tests/e2e/save-trust.spec.ts` before fix | FAIL: stuck on "Saving…" after an app switch mid-edit (live room) |
 | W1.3 | `tests/unit/autosave-trust.test.ts` against old autosave | 10/11 fail (the 11th is the "real conflicts still reported" guard) |
 | W1.3 | typecheck / lint / vitest / save-trust e2e / e2e:local | pass / pass / 369 pass / pass / 9/9 pass |
+| W1.4 | typecheck / lint / vitest; browser (desktop-preview) | pass / pass / 379 pass; Noto Sans Myanmar loaded, `lang=my`, 0 polygon overflows (6 shapes), SVG export embeds the font, Unicode filename kept |
+| W1.5 | typecheck / lint / vitest; browser | pass / pass / 390 pass; pasted rich text keeps every word + line break; empty text box removed with working Undo |
+| W1.6 | golden compare of Tidy output (old vs new code, default-size fixtures) | LR single- and two-sided: identical; forest LR: later trees +4 px; TB: siblings 90 → 204 px pitch (overlap fixed) |
+| W1.6 | guard test: old dominant-side rule on a tidied 4-child fan | >1 exit side (confirms the reported S-curves) |
+| W1.6 | typecheck / lint / vitest; browser | pass / pass / 410 pass; Tidy LR on a wide Burmese root: 2 knots, 0 overlaps, equal 80-unit gaps; TB: 1 Bottom knot, 0 overlaps; radial unchanged; `data.layout` persisted |

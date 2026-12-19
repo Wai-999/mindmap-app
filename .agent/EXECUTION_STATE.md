@@ -15,9 +15,9 @@
 | W1.1 keyboard scope | done | 6aaf106 |
 | W1.2 desktop guards/port/backup/first paint | done | e40f0b8 |
 | W1.3 save pipeline | done | 87501e6 |
-| W1.4 Burmese typography | pending | |
-| W1.5 EditableLabel | pending | |
-| W1.6 branch-side docking | pending | |
+| W1.4 Burmese typography | done | 0a0b134 |
+| W1.5 EditableLabel | done | 3ae295b |
+| W1.6 branch-side docking + size-aware Tidy | done | e309ab4 |
 | W1.7 node chrome | pending | |
 | W1.8 structural up/down | pending | |
 | W1.9 connections | pending | |
@@ -31,4 +31,10 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.4 Burmese typography
+W1.7 node chrome ("+" on the fan sides via getFanSides)
+
+## Verification environment
+`desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
+`tests/e2e-local/.tmp/preview/`, LOCAL_NO_AUTH, port 3400, Liveblocks off. Never `preview_start dev`
+(its DATABASE_URL is the hosted database). The preview generates the SQLite Prisma client: run
+`npx prisma generate` (or an e2e teardown) afterwards to restore the Postgres client.
