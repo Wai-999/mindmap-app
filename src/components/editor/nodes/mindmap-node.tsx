@@ -25,6 +25,8 @@ import { dynamicFontSize, readableTextColor } from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
+import { EditableLabel } from "@/components/editor/nodes/editable-label";
+import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
 
 // A freshly-focused contentEditable places its caret at the browser's own default
 // spot (typically the very start), ignoring wherever the double-click that opened
@@ -57,38 +59,6 @@ function placeCaretAtClickPoint(el: HTMLElement) {
     selection.removeAllRanges();
     selection.addRange(range);
   }
-}
-
-// Shift+Enter's "new line" — a real <br> element at the caret (replacing any current
-// selection), not a bare "\n" text node. A trailing "\n" text node with nothing after
-// it is ambiguous for browsers to resolve a caret position around (whitespace at the
-// very end of an editable region isn't reliably addressable), so a keystroke typed
-// right after the break lands BEFORE it instead of after — <br> is a real rendered
-// element and doesn't have that boundary quirk, which is why execCommand's own
-// "insertLineBreak" uses one internally. getEditableText (below) walks child nodes to
-// turn each <br> back into "\n" when the edit commits.
-function insertLineBreakAtCaret() {
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return;
-  const range = selection.getRangeAt(0);
-  range.deleteContents();
-  const br = document.createElement("br");
-  range.insertNode(br);
-  range.setStartAfter(br);
-  range.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
-// Plain `.textContent` would silently drop every line break (a <br> contributes
-// nothing to it), collapsing multi-line labels back into one line on commit.
-function getEditableText(el: HTMLElement): string {
-  let text = "";
-  for (const node of Array.from(el.childNodes)) {
-    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? "";
-    else if (node.nodeName === "BR") text += "\n";
-  }
-  return text;
 }
 
 // One invisible ~10px strip per side, together covering the node's whole border.
@@ -324,10 +294,17 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}`,
   );
 
-  function commitEdit() {
-    const text = (editableRef.current ? getEditableText(editableRef.current) : "").trim();
-    updateNodeLabel(id, text);
+  function commitEdit(rawText: string) {
+    const text = rawText.trim();
     setEditingNode(null);
+    // A text box with nothing in it is invisible on the canvas — instead of leaving an
+    // empty node lying around, remove it (through the normal delete path, so Undo
+    // brings it back). Cards and stickies keep their visible "Empty idea/note" frame.
+    if (textOnly && text === "" && !useEditorStore.getState().edges.some((e) => e.source === id)) {
+      deleteNodeWithUndo(id, "Empty text box removed");
+      return;
+    }
+    updateNodeLabel(id, text);
   }
 
   // Shared by both render paths: the four invisible border strips that let a
@@ -565,32 +542,16 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
       >
         {connectionHandles}
         {isEditing ? (
-          <div
+          <EditableLabel
             ref={editableRef}
-            contentEditable
-            suppressContentEditableWarning
-            lang={myanmar.lang}
+            initialText={label}
             className={cn(
               "leading-snug whitespace-pre-wrap outline-none",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : cn("min-w-[4ch]", SIZE_WIDTH[size]),
-              myanmar.className,
             )}
-            onBlur={commitEdit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) insertLineBreakAtCaret();
-                else (e.target as HTMLDivElement).blur();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                (e.target as HTMLDivElement).blur();
-              }
-              e.stopPropagation();
-            }}
-          >
-            {label}
-          </div>
+            onCommit={commitEdit}
+          />
         ) : (
           <span
             lang={myanmar.lang}
@@ -648,32 +609,16 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
       >
         {connectionHandles}
         {isEditing ? (
-          <div
+          <EditableLabel
             ref={editableRef}
-            contentEditable
-            suppressContentEditableWarning
-            lang={myanmar.lang}
+            initialText={label}
             className={cn(
               "leading-snug whitespace-pre-wrap outline-none",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : cn("min-w-[6ch]", SIZE_WIDTH[size]),
-              myanmar.className,
             )}
-            onBlur={commitEdit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) insertLineBreakAtCaret();
-                else (e.target as HTMLDivElement).blur();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                (e.target as HTMLDivElement).blur();
-              }
-              e.stopPropagation();
-            }}
-          >
-            {label}
-          </div>
+            onCommit={commitEdit}
+          />
         ) : (
           <span
             lang={myanmar.lang}
@@ -845,31 +790,16 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           />
         )}
         {isEditing ? (
-          <div
+          <EditableLabel
             ref={editableRef}
-            contentEditable
-            suppressContentEditableWarning
-            lang={myanmar.lang}
+            initialText={label}
+            polygon={isPolygon}
             className={cn(
               "min-w-[2ch] flex-1 leading-snug whitespace-pre-wrap outline-none",
               isPolygon && "text-center",
-              myanmarTextProps(label, { polygon: isPolygon }).className,
             )}
-            onBlur={commitEdit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) insertLineBreakAtCaret();
-                else (e.target as HTMLDivElement).blur();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                (e.target as HTMLDivElement).blur();
-              }
-              e.stopPropagation();
-            }}
-          >
-            {label}
-          </div>
+            onCommit={commitEdit}
+          />
         ) : (
           <span
             lang={myanmar.lang}

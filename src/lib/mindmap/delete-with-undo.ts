@@ -9,10 +9,10 @@ import { useEditorStore } from "@/store/editor-store";
 // deleted — a mindmap can hold several independent roots, so removing one doesn't
 // leave the canvas without an entry point, and even an empty canvas is a valid state
 // (the toolbar's Insert menu is the recovery path).
-export function deleteNodeWithUndo(nodeId: string) {
+export function deleteNodeWithUndo(nodeId: string, message = "Idea deleted") {
   const store = useEditorStore.getState();
   store.deleteNodeAndSubtree(nodeId);
-  toast("Idea deleted", {
+  toast(message, {
     action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
   });
 }

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import type { TagSummary } from "@/types/mindmap";
+import { isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
 
 interface EditTagsDialogProps {
   mindmapId: string;
@@ -99,6 +100,7 @@ export function EditTagsDialog({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
+            if (isComposingKey(e.nativeEvent)) return;
             if (e.key === "Enter" || e.key === ",") {
               e.preventDefault();
               addFromDraft();

@@ -13,6 +13,7 @@ import { PresenceAvatars } from "@/components/editor/collab/presence-avatars";
 import { PresentButton } from "@/components/editor/presentation/present-button";
 import { VersionHistoryPanel } from "@/components/editor/versions/version-history-panel";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
 
 interface EditorHeaderProps {
   viewMode: "canvas" | "outline";
@@ -52,6 +53,8 @@ export function EditorHeader({ viewMode, onToggleViewMode }: EditorHeaderProps) 
             onChange={(e) => setDraftTitle(e.target.value)}
             onBlur={commitTitle}
             onKeyDown={(e) => {
+              // Enter that confirms an IME candidate must not also finish the rename.
+              if (isComposingKey(e.nativeEvent)) return;
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key === "Escape") {
                 setDraftTitle(title);

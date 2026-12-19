@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { FolderSummary } from "@/types/mindmap";
+import { isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
 
 const COLLAPSED_STORAGE_KEY = "mindmap:folder-sidebar-collapsed";
 
@@ -208,6 +209,7 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
               onChange={(e) => setRenameDraft(e.target.value)}
               onBlur={() => handleRename(folder.id)}
               onKeyDown={(e) => {
+                if (isComposingKey(e.nativeEvent)) return;
                 if (e.key === "Enter") e.currentTarget.blur();
                 if (e.key === "Escape") setRenamingId(null);
               }}
@@ -261,6 +263,7 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
           onChange={(e) => setDraftName(e.target.value)}
           onBlur={handleCreate}
           onKeyDown={(e) => {
+            if (isComposingKey(e.nativeEvent)) return;
             if (e.key === "Enter") e.currentTarget.blur();
             if (e.key === "Escape") setCreating(false);
           }}
