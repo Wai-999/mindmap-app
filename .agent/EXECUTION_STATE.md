@@ -19,7 +19,7 @@
 | W1.5 EditableLabel | done | 3ae295b |
 | W1.6 branch-side docking + size-aware Tidy | done | e309ab4 |
 | W1.7 node chrome | done | c9d78de |
-| W1.8 structural up/down | pending | |
+| W1.8 structural up/down | done | d32b87a |
 | W1.9 connections | pending | |
 | W1.10 tokens/dark/theme | pending | |
 | W1.11 contrast/swatches | pending | |
@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.8 structural up/down + order-stable Tidy + make room + Cmd/Ctrl+Arrow (then add up/down "+" to idea cards)
+W1.9 connections: visible connection handles on hover/selection, Connect-selected action, key L
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
