@@ -28,6 +28,8 @@ import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 
+export const CONNECTION_DRAG_THRESHOLD_PX = 6;
+
 const nodeTypes = { mindmapNode: MindmapNode };
 const edgeTypes = { mindmapEdge: MindmapEdge };
 
@@ -229,6 +231,10 @@ export function MindmapCanvas() {
       onPaneMouseMove={handlePaneMouseMove}
       onConnect={handleConnect}
       onConnectEnd={handleConnectEnd}
+      // A press on a node's border strip that barely moves (a click, a trackpad
+      // jitter) must not start a connection — and so must not spawn a linked idea
+      // where it was released.
+      connectionDragThreshold={CONNECTION_DRAG_THRESHOLD_PX}
       onReconnect={handleReconnect}
       isValidConnection={isValidConnection}
       connectionMode={ConnectionMode.Loose}

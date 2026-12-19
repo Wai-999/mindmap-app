@@ -96,21 +96,52 @@ export function resolveHierarchyEdgeParams(source: Rect, target: Rect, mode: Tre
   return getFloatingEdgeParams(source, target);
 }
 
+const fanCache = new WeakMap<MindmapNode[], WeakMap<MindmapEdge[], Map<string, Set<Position>>>>();
+
 /**
- * The sides of `nodeId` its child branches currently leave from — one "knot" per side
- * (e.g. a two-sided root has Left and Right). Used to place node chrome (the "+" and
- * the collapse chevron) exactly on the knot.
+ * For every node with children, the sides its child branches currently leave from —
+ * one "knot" per side (a two-sided root has Left and Right). Memoised like
+ * getTreeLayoutModes, so each node's chrome reads it in O(1).
  */
-export function getFanSides(nodes: MindmapNode[], edges: MindmapEdge[], nodeId: string): Set<Position> {
-  const sides = new Set<Position>();
-  const node = nodes.find((n) => n.id === nodeId);
-  if (!node) return sides;
-  const mode = getTreeLayoutModes(nodes, edges).get(nodeId) ?? "LR";
-  const source = nodeRect(node);
-  for (const edge of edges) {
-    if (edge.source !== nodeId || !isHierarchyEdge(edge)) continue;
-    const child = nodes.find((n) => n.id === edge.target);
-    if (child) sides.add(resolveHierarchyEdgeParams(source, nodeRect(child), mode).sourcePosition);
+export function getFanSideMap(nodes: MindmapNode[], edges: MindmapEdge[]): Map<string, Set<Position>> {
+  let byEdges = fanCache.get(nodes);
+  if (!byEdges) {
+    byEdges = new WeakMap();
+    fanCache.set(nodes, byEdges);
   }
+  const hit = byEdges.get(edges);
+  if (hit) return hit;
+
+  const modes = getTreeLayoutModes(nodes, edges);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const sides = new Map<string, Set<Position>>();
+  for (const edge of edges) {
+    if (!isHierarchyEdge(edge)) continue;
+    const parent = byId.get(edge.source);
+    const child = byId.get(edge.target);
+    if (!parent || !child) continue;
+    const side = resolveHierarchyEdgeParams(nodeRect(parent), nodeRect(child), modes.get(parent.id) ?? "LR")
+      .sourcePosition;
+    const set = sides.get(parent.id);
+    if (set) set.add(side);
+    else sides.set(parent.id, new Set([side]));
+  }
+
+  byEdges.set(edges, sides);
   return sides;
+}
+
+export function getFanSides(nodes: MindmapNode[], edges: MindmapEdge[], nodeId: string): Set<Position> {
+  return new Set(getFanSideMap(nodes, edges).get(nodeId));
+}
+
+// Where a node's one collapse chevron sits when its branches fan out of several sides
+// (a two-sided root): the conventional reading direction wins.
+const KNOT_PREFERENCE = [Position.Right, Position.Bottom, Position.Left, Position.Top];
+
+/** The single knot side a node's collapse chevron sits on, or null without children. */
+export function getPrimaryFanSide(nodes: MindmapNode[], edges: MindmapEdge[], nodeId: string): Position | null {
+  const sides = getFanSideMap(nodes, edges).get(nodeId);
+  if (!sides) return null;
+  return KNOT_PREFERENCE.find((side) => sides.has(side)) ?? null;
 }

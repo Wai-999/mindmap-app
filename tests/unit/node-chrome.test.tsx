@@ -1,0 +1,158 @@
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
+import { render, cleanup, act, fireEvent } from "@testing-library/react";
+import { ReactFlow, ReactFlowProvider } from "@xyflow/react";
+
+import { MindmapNode } from "@/components/editor/nodes/mindmap-node";
+import { useEditorStore } from "@/store/editor-store";
+import type { MindmapEdge, MindmapNode as MindmapNodeType } from "@/types/mindmap";
+
+beforeAll(() => {
+  // React Flow measures nodes with ResizeObserver and reads the viewport transform
+  // through DOMMatrixReadOnly — neither exists in jsdom.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  globalThis.DOMMatrixReadOnly ??= class {
+    m22 = 1;
+    constructor() {}
+  } as unknown as typeof DOMMatrixReadOnly;
+});
+
+afterEach(cleanup);
+
+const nodeTypes = { mindmapNode: MindmapNode };
+
+type Kind = "card" | "text" | "sticky" | "image" | "file";
+const KIND_DATA: Record<Kind, Partial<MindmapNodeType["data"]>> = {
+  card: {},
+  text: { textOnly: true },
+  sticky: { sticky: true },
+  image: { imageOnly: true },
+  file: { fileOnly: true },
+};
+
+function node(id: string, x: number, y: number, data: Partial<MindmapNodeType["data"]> = {}): MindmapNodeType {
+  return { id, type: "mindmapNode", position: { x, y }, measured: { width: 150, height: 44 }, data: { label: id, ...data } };
+}
+const edge = (source: string, target: string): MindmapEdge => ({ id: `${source}-${target}`, type: "mindmapEdge", source, target });
+
+function load(nodes: MindmapNodeType[], edges: MindmapEdge[] = [], readOnly = false) {
+  useEditorStore.getState().loadMindmap({ id: "m", title: "t", nodes, edges, updatedAt: "2024-01-01T00:00:00.000Z" });
+  useEditorStore.setState({ readOnly });
+}
+
+function renderCanvas() {
+  const { nodes, edges } = useEditorStore.getState();
+  return render(
+    <ReactFlowProvider>
+      <div style={{ width: 800, height: 600 }}>
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} />
+      </div>
+    </ReactFlowProvider>,
+  );
+}
+
+const addButtons = (root: ParentNode, id: string) =>
+  [...root.querySelectorAll(`[data-id="${id}"] [data-node-chrome="add"]`)].map((b) => b.getAttribute("aria-label"));
+
+describe("node chrome", () => {
+  beforeEach(() => useEditorStore.setState({ selectedNodeIds: [], selectedNodeId: null, editingNodeId: null }));
+
+  it.each(Object.keys(KIND_DATA) as Kind[])("%s: selected shows its '+' set and (i); nothing to add while read-only", (kind) => {
+    load([node("n", 0, 0, KIND_DATA[kind])]);
+    useEditorStore.setState({ selectedNodeIds: ["n"], selectedNodeId: "n" });
+    const view = renderCanvas();
+    const expected =
+      kind === "card"
+        ? ["Add idea to the left", "Add idea to the right"]
+        : ["Add idea above", "Add idea below", "Add idea to the left", "Add idea to the right"];
+    expect(addButtons(view.container, "n")).toEqual(expected);
+    expect(view.container.querySelector('[data-id="n"] [data-node-chrome="info"]')).not.toBeNull();
+    cleanup();
+
+    load([node("n", 0, 0, KIND_DATA[kind])], [], true);
+    useEditorStore.setState({ selectedNodeIds: ["n"], selectedNodeId: "n" });
+    const readOnlyView = renderCanvas();
+    expect(addButtons(readOnlyView.container, "n")).toEqual([]);
+  });
+
+  it("an unselected node mounts no '+' until hovered, then a 60% preview; editing hides it", () => {
+    load([node("n", 0, 0)]);
+    const view = renderCanvas();
+    expect(addButtons(view.container, "n")).toEqual([]);
+
+    const card = view.container.querySelector('[data-id="n"] .group')!;
+    act(() => {
+      fireEvent.pointerEnter(card);
+    });
+    const preview = view.container.querySelectorAll('[data-id="n"] [data-node-chrome="add"]');
+    expect(preview).toHaveLength(2);
+    expect(preview[0].className).toContain("opacity-60");
+
+    act(() => useEditorStore.setState({ selectedNodeIds: ["n"], selectedNodeId: "n", editingNodeId: "n" }));
+    expect(addButtons(view.container, "n")).toEqual([]);
+  });
+
+  it("only one node shows the hover preview at a time", () => {
+    load([node("a", 0, 0), node("b", 0, 200)]);
+    const view = renderCanvas();
+    act(() => {
+      fireEvent.pointerEnter(view.container.querySelector('[data-id="a"] .group')!);
+      fireEvent.pointerLeave(view.container.querySelector('[data-id="a"] .group')!);
+      fireEvent.pointerEnter(view.container.querySelector('[data-id="b"] .group')!);
+    });
+    expect(addButtons(view.container, "a")).toEqual([]);
+    expect(addButtons(view.container, "b")).toHaveLength(2);
+  });
+
+  it("the chevron sits on the knot: left for a left branch, right for a right one, bottom for top-to-bottom", () => {
+    load(
+      [node("root", 0, 0), node("L", -300, 0), node("Lc", -600, 0), node("R", 300, 0), node("Rc", 600, 0)],
+      [edge("root", "L"), edge("L", "Lc"), edge("root", "R"), edge("R", "Rc")],
+    );
+    let view = renderCanvas();
+    const knot = (id: string) => view.container.querySelector(`[data-id="${id}"] [data-node-chrome="collapse"]`)?.getAttribute("data-knot");
+    expect(knot("L")).toBe("left");
+    expect(knot("R")).toBe("right");
+    expect(knot("root")).toBe("right"); // two-sided root: one chevron, reading side
+    expect(knot("Lc")).toBeUndefined(); // no children, no chevron
+    cleanup();
+
+    load([node("root", 0, 0, { layout: "TB" }), node("a", -100, 260), node("b", 100, 260)], [edge("root", "a"), edge("root", "b")]);
+    view = renderCanvas();
+    expect(knot("root")).toBe("down");
+  });
+
+  it("any kind with children gets the chevron, and the '+' on the knot side moves out past it", () => {
+    load([node("s", 0, 0, { sticky: true }), node("c", 300, 0)], [edge("s", "c")]);
+    useEditorStore.setState({ selectedNodeIds: ["s"], selectedNodeId: "s" });
+    const view = renderCanvas();
+    expect(view.container.querySelector('[data-id="s"] [data-node-chrome="collapse"]')?.getAttribute("data-knot")).toBe("right");
+    const right = view.container.querySelector('[data-id="s"] [aria-label="Add idea to the right"]')!;
+    const left = view.container.querySelector('[data-id="s"] [aria-label="Add idea to the left"]')!;
+    expect(right.className).toContain("-right-11");
+    expect(left.className).toContain("-left-9");
+  });
+});
+
+describe("placement: the '+' that points back at the node's own parent", () => {
+  it("puts the child directly below the node (height + 24), never on the grandparent", () => {
+    load([node("root", 0, 0), node("R", 300, 0)], [edge("root", "R")]);
+    const first = useEditorStore.getState().addDirectionalNode("R", "left")!;
+    const second = useEditorStore.getState().addDirectionalNode("R", "left")!;
+    const pos = (id: string) => useEditorStore.getState().nodes.find((n) => n.id === id)!.position;
+    expect(pos(first)).toEqual({ x: 300, y: 44 + 24 });
+    expect(pos(second)).toEqual({ x: 300, y: 44 + 24 + 70 });
+  });
+
+  it("the side facing away from the parent, and any side of a root, still step sideways", () => {
+    load([node("root", 0, 0), node("R", 300, 0)], [edge("root", "R")]);
+    const outward = useEditorStore.getState().addDirectionalNode("R", "right")!;
+    const fromRoot = useEditorStore.getState().addDirectionalNode("root", "left")!;
+    const pos = (id: string) => useEditorStore.getState().nodes.find((n) => n.id === id)!.position;
+    expect(pos(outward).x).toBeGreaterThan(300);
+    expect(pos(fromRoot).x).toBeLessThan(0);
+  });
+});

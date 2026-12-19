@@ -211,6 +211,25 @@ function computeChildPosition(parent: MindmapNode, side: BranchSide, siblingsOnS
   };
 }
 
+// The "+" on the side of a (non-root) node that points back at its own parent: the
+// usual sideways step would drop the new child onto the grandparent's branch, so it
+// goes directly below the node instead (stacked under any already placed there).
+function facesOwnParent(nodes: MindmapNode[], edges: MindmapEdge[], node: MindmapNode, side: BranchSide) {
+  const parentId = getParentId(edges, node.id);
+  const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
+  return parent ? sideOf(parent, node) === side : false;
+}
+
+function positionBelow(nodes: MindmapNode[], edges: MindmapEdge[], node: MindmapNode) {
+  const height = node.measured?.height ?? node.height ?? DEFAULT_NODE_HEIGHT[node.data.size ?? "medium"];
+  const stacked = edges.filter((e) => {
+    if (e.source !== node.id || !isHierarchyEdge(e)) return false;
+    const child = nodes.find((n) => n.id === e.target);
+    return child ? child.position.x === node.position.x && child.position.y > node.position.y : false;
+  }).length;
+  return { x: node.position.x, y: node.position.y + height + 24 + stacked * 70 };
+}
+
 function commitHistory(nodes: MindmapNode[], edges: MindmapEdge[]) {
   useHistoryStore.getState().commit({ nodes, edges });
 }
@@ -486,7 +505,11 @@ export const useEditorStore = create<EditorState>()(
       const newNode: MindmapNode = {
         id,
         type: "mindmapNode",
-        position: at ?? computeChildPosition(parent, side, siblingsOnSameSide),
+        position:
+          at ??
+          (forcedSide && facesOwnParent(state.nodes, state.edges, parent, forcedSide)
+            ? positionBelow(state.nodes, state.edges, parent)
+            : computeChildPosition(parent, side, siblingsOnSameSide)),
         data: {
           label: "",
           color: resolveNewNodeColor(state.nodes, state.edges, parentId),

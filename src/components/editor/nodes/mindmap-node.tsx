@@ -2,19 +2,7 @@
 
 import { memo, useEffect, useRef } from "react";
 import { Handle, Position, NodeResizeControl, useConnection, type NodeProps } from "@xyflow/react";
-import {
-  ChevronRight,
-  Info,
-  StickyNote,
-  CheckSquare,
-  Square,
-  ImageIcon,
-  File as FileIcon,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-} from "lucide-react";
+import { StickyNote, CheckSquare, Square, ImageIcon, File as FileIcon } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
@@ -27,6 +15,20 @@ import { myanmarTextProps } from "@/lib/i18n/script";
 import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
 import { EditableLabel } from "@/components/editor/nodes/editable-label";
 import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { getPrimaryFanSide } from "@/lib/mindmap/edge-docking";
+import {
+  ALL_DIRECTIONS,
+  CollapseToggle,
+  InfoButton,
+  SideAddButtons,
+  directionOfPosition,
+  useNodeHover,
+  type AddDirection,
+} from "@/components/editor/nodes/node-chrome";
+
+// Idea cards get left/right "+" only until up/down become structural siblings
+// (W1.8) — the old up/down link-node behaviour must never ship on idea cards.
+const CARD_DIRECTIONS: readonly AddDirection[] = ["left", "right"];
 
 // A freshly-focused contentEditable places its caret at the browser's own default
 // spot (typically the very start), ignoring wherever the double-click that opened
@@ -184,7 +186,7 @@ const SHAPE_ASPECT: Record<string, number> = {
   chevron: 0.5,
 };
 
-function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
+function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // Selection is driven entirely by our own store (selectedNodeId), not React Flow's
   // internal node.selected flag — store actions like addChildNode change selection
   // programmatically without going through RF's click handling, so RF's own flag
@@ -230,6 +232,10 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     collapsed ? getDescendantIds(s.edges, id).length : 0,
   );
   const isEditing = useEditorStore((s) => s.editingNodeId === id);
+  // The side this node's child branches leave from (the "knot"), where its collapse
+  // chevron sits — a primitive (Position string or null), from a memoised map.
+  const knotPosition = useEditorStore((s) => getPrimaryFanSide(s.nodes, s.edges, id));
+  const { hovered, hoverProps } = useNodeHover(id);
   // Remote collaborators (if any) who currently have this node selected — [] in
   // solo mode. Only the first is rendered as a ring (with their name in its title,
   // so it isn't just an anonymous color once more than one collaborator is
@@ -337,72 +343,31 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     </>
   );
 
-  const infoButton = (
-    <button
-      type="button"
-      className="absolute -top-3 -right-3 flex size-6 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground group-hover:opacity-100"
-      onClick={(e) => {
-        e.stopPropagation();
-        setInspectorNode(id);
-      }}
-      aria-label="Open details"
-    >
-      <Info className="size-3.5" />
-    </button>
-  );
-
-  // One-tap "add something in this exact direction," shown only while selected —
-  // complements (doesn't replace) dragging from the border strips above. Left/right
-  // add a real hierarchy child on that explicit side; up/down add a link connection,
-  // since the LR tree layout has no vertical-branching concept. Positioned further
-  // out than the existing corner info button and the right-side collapse toggle so
-  // none of the three ever overlap.
-  const directionalArrows = selected && !readOnly && (
+  // The floating controls (see node-chrome.tsx for the layout rules). The "+" set is
+  // mounted only for the selected node, or as a 60% preview on the one hovered node,
+  // and never while editing, dragging or read-only. The chevron shows on any kind of
+  // node with children — read-only viewers can still fold branches locally.
+  const knot = childCount > 0 ? directionOfPosition(knotPosition ?? Position.Right) : null;
+  const showAdds = !readOnly && !isEditing && !dragging && (selected || hovered);
+  const renderChrome = (directions: readonly AddDirection[]) => (
     <>
-      <button
-        type="button"
-        className="absolute -top-9 left-1/2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "up");
-        }}
-        aria-label="Add idea above"
-      >
-        <ArrowUp className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        className="absolute -bottom-9 left-1/2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "down");
-        }}
-        aria-label="Add idea below"
-      >
-        <ArrowDown className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        className="absolute top-1/2 -left-9 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "left");
-        }}
-        aria-label="Add idea to the left"
-      >
-        <ArrowLeft className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        className="absolute top-1/2 -right-9 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "right");
-        }}
-        aria-label="Add idea to the right"
-      >
-        <ArrowRight className="size-3.5" />
-      </button>
+      <InfoButton visible={selected} atBottom={knot === "up"} onOpen={() => setInspectorNode(id)} />
+      {knot && (
+        <CollapseToggle
+          side={knot}
+          collapsed={collapsed}
+          hiddenCount={hiddenDescendantCount}
+          onToggle={() => toggleCollapsed(id)}
+        />
+      )}
+      {showAdds && (
+        <SideAddButtons
+          directions={directions}
+          knot={knot}
+          dimmed={!selected}
+          onAdd={(direction) => addDirectionalNode(id, direction)}
+        />
+      )}
     </>
   );
 
@@ -416,6 +381,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     const hasExplicitSize = explicitWidth != null && explicitHeight != null;
     return (
       <div
+        {...hoverProps}
         className={cn("group relative", hasExplicitSize && "size-full")}
         title={remoteSelectorTitle}
         style={{
@@ -459,8 +425,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
             <ImageIcon className="size-6 animate-pulse" />
           </div>
         )}
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
         {/* Rendered LAST so its corner handles sit above the connection strips in
             DOM order — the strips have pointer-events:all and would otherwise
             intercept a corner drag (starting a new connection instead of resizing).
@@ -496,6 +461,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     return (
       <div
+        {...hoverProps}
         className="group relative flex items-center gap-2 rounded-lg border-2 bg-card px-3 py-2 shadow-sm transition-shadow hover:shadow-md"
         title={remoteSelectorTitle}
         style={{
@@ -511,8 +477,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           <div className="max-w-[180px] truncate text-sm font-medium">{label || "Untitled file"}</div>
           {fileSize != null && <div className="text-muted-foreground text-xs">{sizeLabel}</div>}
         </div>
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
       </div>
     );
   }
@@ -530,6 +495,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     const fontSize = explicitFontSize ?? (hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
     return (
       <div
+        {...hoverProps}
         className={cn("group relative", hasExplicitSize && "size-full")}
         title={remoteSelectorTitle}
         style={{
@@ -566,8 +532,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
             {label || "Empty text"}
           </span>
         )}
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
             color={color ?? "var(--primary)"}
@@ -594,6 +559,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     const fontSize = explicitFontSize ?? (hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
     return (
       <div
+        {...hoverProps}
         className={cn("group relative rounded-lg p-4", hasExplicitSize && "size-full")}
         title={remoteSelectorTitle}
         style={{
@@ -633,8 +599,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
             {label || "Empty note"}
           </span>
         )}
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
             color={textColor}
@@ -684,10 +649,13 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
 
   return (
     <div
+      {...hoverProps}
       ref={isPolygon ? polygonRef : undefined}
       className={cn(
         "group relative text-card-foreground transition-shadow",
-        isPolygon ? "overflow-hidden" : hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
+        // `isolate` (not overflow-hidden) keeps the shape SVG's -z-10 inside this card
+        // without clipping the chrome that floats outside it; the label row clips.
+        isPolygon ? "isolate" : hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
         isPolygon ? undefined : SIZE_TEXT[size],
         isPolygon
           ? "bg-transparent"
@@ -775,7 +743,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
 
       <div
         ref={isPolygon ? polygonRowRef : undefined}
-        className={cn("flex items-center gap-2", isPolygon && "size-full justify-center")}
+        className={cn("flex items-center gap-2", isPolygon && "size-full justify-center overflow-hidden")}
       >
         {icon ? (
           // An emoji/icon replaces the color dot when set — a bigger, at-a-glance
@@ -827,28 +795,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
         </div>
       )}
 
-      {infoButton}
-
-      {childCount > 0 && (
-        <button
-          type="button"
-          className={cn(
-            "absolute top-1/2 -right-3 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm transition-colors hover:text-foreground",
-            collapsed && "border-primary text-primary",
-          )}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleCollapsed(id);
-          }}
-          aria-label={collapsed ? "Expand branch" : "Collapse branch"}
-        >
-          {collapsed ? (
-            <span className="text-[10px] font-semibold">{hiddenDescendantCount}</span>
-          ) : (
-            <ChevronRight className="size-3.5 -rotate-90" />
-          )}
-        </button>
-      )}
+      {renderChrome(CARD_DIRECTIONS)}
 
       {/* Same treatment as the image node's resizer above: rendered LAST so its
           corner handles sit above the connection strips (which would otherwise
