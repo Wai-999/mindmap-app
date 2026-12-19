@@ -141,3 +141,72 @@ describe("computeTreeLayout", () => {
     });
   });
 });
+
+describe("size-aware Tidy (real card sizes, not points)", () => {
+  function sized(id: string, width: number, height: number, x = 0): MindmapNode {
+    return { id, type: "mindmapNode", position: { x, y: 0 }, measured: { width, height }, data: { label: id } };
+  }
+  const edgeRect = (p: { x: number; y: number }, n: MindmapNode) => ({
+    left: p.x,
+    right: p.x + n.measured!.width!,
+    top: p.y,
+    bottom: p.y + n.measured!.height!,
+  });
+
+  it("a wide root's children start clear of its right edge (no backwards hook)", () => {
+    const nodes = [sized("root", 320, 44), sized("a", 150, 44), sized("b", 150, 44)];
+    const positions = computeTreeLayout(nodes, [makeEdge("root", "a"), makeEdge("root", "b")], "LR");
+    const rootRight = edgeRect(positions.root, nodes[0]).right;
+    expect(positions.a.x - rootRight).toBeGreaterThanOrEqual(80);
+    expect(positions.b.x).toBe(positions.a.x); // a generation still lines up
+  });
+
+  it("left-side cards are right-aligned toward the root and clear of it, whatever their width", () => {
+    const nodes = [sized("root", 200, 44), sized("R", 150, 44, 300), sized("L1", 340, 44, -300), sized("L2", 120, 44, -300)];
+    const edges = [makeEdge("root", "R"), makeEdge("root", "L1"), makeEdge("root", "L2")];
+    const positions = computeTreeLayout(nodes, edges, "LR");
+    const r1 = edgeRect(positions.L1, nodes[2]);
+    const r2 = edgeRect(positions.L2, nodes[3]);
+    expect(r1.right).toBe(r2.right); // every left branch enters at the same x
+    expect(positions.root.x - r1.right).toBeGreaterThanOrEqual(80);
+  });
+
+  it("top-to-bottom siblings no longer overlap (they used to sit 90px apart at 180px wide)", () => {
+    const nodes = [makeNode("root"), makeNode("a"), makeNode("b"), makeNode("c")];
+    const edges = [makeEdge("root", "a"), makeEdge("root", "b"), makeEdge("root", "c")];
+    const positions = computeTreeLayout(nodes, edges, "TB");
+    const xs = ["a", "b", "c"].map((id) => positions[id].x).sort((p, q) => p - q);
+    expect(xs[1] - xs[0]).toBeGreaterThanOrEqual(180 + 24);
+    expect(xs[2] - xs[1]).toBeGreaterThanOrEqual(180 + 24);
+  });
+
+  it("tall cards (images, notes) get room along the breadth axis", () => {
+    const nodes = [sized("root", 150, 44), sized("img1", 200, 220), sized("img2", 200, 220)];
+    const positions = computeTreeLayout(nodes, [makeEdge("root", "img1"), makeEdge("root", "img2")], "LR");
+    const [top, bottom] = [edgeRect(positions.img1, nodes[1]), edgeRect(positions.img2, nodes[2])].sort((p, q) => p.top - q.top);
+    expect(bottom.top - top.bottom).toBeGreaterThanOrEqual(24);
+  });
+
+  it("different-height siblings stay centred on one line with their parent's centre", () => {
+    const nodes = [sized("root", 150, 60), sized("only", 150, 200)];
+    const positions = computeTreeLayout(nodes, [makeEdge("root", "only")], "LR");
+    expect(positions.root.y + 30).toBe(positions.only.y + 100);
+  });
+
+  it("default-size cards tidy exactly as before (pitches 260 / 90)", () => {
+    const nodes = [makeNode("root"), makeNode("a"), makeNode("b"), makeNode("c")];
+    const edges = [makeEdge("root", "a"), makeEdge("root", "b"), makeEdge("root", "c")];
+    const positions = computeTreeLayout(nodes, edges, "LR");
+    expect(positions.a.x).toBe(260);
+    const ys = ["a", "b", "c"].map((id) => positions[id].y).sort((p, q) => p - q);
+    expect([ys[1] - ys[0], ys[2] - ys[1]]).toEqual([90, 90]);
+  });
+
+  it("unrelated top-to-bottom trees don't overlap each other", () => {
+    const forest = [makeNode("r1"), makeNode("a"), makeNode("b"), makeNode("r2"), makeNode("c")];
+    const positions = computeTreeLayout(forest, [makeEdge("r1", "a"), makeEdge("r1", "b"), makeEdge("r2", "c")], "TB");
+    const firstTreeRight = Math.max(positions.r1.x, positions.a.x, positions.b.x) + 180;
+    const secondTreeLeft = Math.min(positions.r2.x, positions.c.x);
+    expect(secondTreeLeft - firstTreeRight).toBeGreaterThanOrEqual(80);
+  });
+});

@@ -21,8 +21,8 @@ export function LayoutMenu() {
   const applyLayout = useEditorStore((s) => s.applyLayout);
   const { fitView } = useReactFlow();
 
-  function runLayout(compute: () => NodePositions) {
-    applyLayout(compute());
+  function runLayout(compute: () => NodePositions, mode: "LR" | "TB" | "radial") {
+    applyLayout(compute(), mode);
     requestAnimationFrame(() => void fitView({ duration: 300, padding: 0.2 }));
   }
 
@@ -40,13 +40,13 @@ export function LayoutMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center">
-        <DropdownMenuItem onClick={() => runLayout(() => computeTreeLayout(nodes, edges, "LR"))}>
+        <DropdownMenuItem onClick={() => runLayout(() => computeTreeLayout(nodes, edges, "LR"), "LR")}>
           Tree — left to right
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => runLayout(() => computeTreeLayout(nodes, edges, "TB"))}>
+        <DropdownMenuItem onClick={() => runLayout(() => computeTreeLayout(nodes, edges, "TB"), "TB")}>
           Tree — top to bottom
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => runLayout(() => computeRadialLayout(nodes, edges))}>
+        <DropdownMenuItem onClick={() => runLayout(() => computeRadialLayout(nodes, edges), "radial")}>
           Radial
         </DropdownMenuItem>
       </DropdownMenuContent>

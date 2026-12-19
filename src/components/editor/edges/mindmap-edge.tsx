@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
 import { getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
+import { getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
 
@@ -45,6 +46,12 @@ export function MindmapEdge({
   // including after being dragged anywhere by hand. Sibling edges leaving the same
   // source toward the same side automatically share one exit point this way, with no
   // extra bookkeeping needed (see floating-edge.ts).
+  // Hierarchy edges dock by their tree's layout (one knot per side — see
+  // edge-docking.ts); free-form link edges keep the dominant-side rule above. A
+  // primitive selector, so an edge re-renders only if its tree's mode actually flips.
+  const treeMode = useEditorStore((s) =>
+    isLink ? null : (getTreeLayoutModes(s.nodes, s.edges).get(source) ?? "LR"),
+  );
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
 
@@ -62,7 +69,9 @@ export function MindmapEdge({
       width: targetNode.measured.width ?? 0,
       height: targetNode.measured.height ?? 0,
     };
-    const params = getFloatingEdgeParams(sourceRect, targetRect);
+    const params = treeMode
+      ? resolveHierarchyEdgeParams(sourceRect, targetRect, treeMode)
+      : getFloatingEdgeParams(sourceRect, targetRect);
     pathParams = {
       sourceX: params.sx,
       sourceY: params.sy,

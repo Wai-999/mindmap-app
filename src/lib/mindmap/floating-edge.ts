@@ -97,3 +97,36 @@ export function getFloatingEdgeParams(source: Rect, target: Rect): FloatingEdgeP
     targetPosition: getSideForPoint(target, targetPoint),
   };
 }
+
+export type BranchAxis = "horizontal" | "vertical";
+
+// Hierarchy edges in a laid-out tree. A mind map reads as branches fanning out of ONE
+// point on the parent ("knot"): every child to the right leaves from the parent's
+// Right midpoint and enters the child's Left midpoint, every child to the left mirrors
+// that — never the Top/Bottom sides, even for a far-up or far-down sibling (which the
+// dominant-side rule above picks once |dy| > |dx|, turning a fan into S-curves from
+// up to three sides). The vertical axis is the same for top-to-bottom trees.
+// When the child sits inside the parent's own column (row, for vertical) there's no
+// sensible side to fan from, so it falls back to the dominant-side rule.
+export function getBranchEdgeParams(source: Rect, target: Rect, axis: BranchAxis): FloatingEdgeParams {
+  const sc = center(source);
+  const tc = center(target);
+
+  if (axis === "horizontal") {
+    if (tc.x >= source.x && tc.x <= source.x + source.width) return getFloatingEdgeParams(source, target);
+    const toRight = tc.x > sc.x;
+    const sourcePosition = toRight ? Position.Right : Position.Left;
+    const targetPosition = toRight ? Position.Left : Position.Right;
+    const sp = sideMidpoint(source, sourcePosition);
+    const tp = sideMidpoint(target, targetPosition);
+    return { sx: sp.x, sy: sp.y, tx: tp.x, ty: tp.y, sourcePosition, targetPosition };
+  }
+
+  if (tc.y >= source.y && tc.y <= source.y + source.height) return getFloatingEdgeParams(source, target);
+  const below = tc.y > sc.y;
+  const sourcePosition = below ? Position.Bottom : Position.Top;
+  const targetPosition = below ? Position.Top : Position.Bottom;
+  const sp = sideMidpoint(source, sourcePosition);
+  const tp = sideMidpoint(target, targetPosition);
+  return { sx: sp.x, sy: sp.y, tx: tp.x, ty: tp.y, sourcePosition, targetPosition };
+}

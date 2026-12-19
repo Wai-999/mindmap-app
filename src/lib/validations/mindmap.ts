@@ -64,6 +64,10 @@ export const nodeDataSchema = z.object({
   // and presentation mode. Capped for the same DoS-hardening reason array sizes are.
   note: z.string().max(10_000).optional(),
   task: taskSchema.optional(),
+  // How this node's tree was last tidied (read on roots only) — decides which sides
+  // its branch lines leave from (see lib/mindmap/edge-docking.ts). Absent on maps
+  // tidied before this existed; those infer it from where the children sit.
+  layout: z.enum(["LR", "TB", "radial"]).optional(),
 });
 
 export const mindmapNodeSchema = z.object({

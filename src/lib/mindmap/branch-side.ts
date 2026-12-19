@@ -3,6 +3,14 @@ import { getParentId, getChildIds } from "@/lib/mindmap/tree-utils";
 
 export type BranchSide = "left" | "right";
 
+// The one rule for "which side of its parent is this node on", shared by every
+// helper below and by addChildNode's drop-point inference (it used to be repeated
+// inline in four places). Compares top-left x, the convention every existing map and
+// the tree layout were built on.
+export function sideOf(node: { position: { x: number } }, parent: { position: { x: number } }): BranchSide {
+  return node.position.x < parent.position.x ? "left" : "right";
+}
+
 // Which side of ITS OWN parent a node currently sits on — the single source of truth
 // for "which direction is this branch growing," derived from position rather than
 // stored separately, so manually dragging a node to the other side of its parent just
@@ -17,7 +25,7 @@ export function getNodeBranchSide(
   const parent = parentId ? nodes.find((n) => n.id === parentId) : null;
   const node = nodes.find((n) => n.id === nodeId);
   if (!parent || !node) return "right";
-  return node.position.x < parent.position.x ? "left" : "right";
+  return sideOf(node, parent);
 }
 
 // Which side a NEW child of parentId should be placed on. A root's direct children
@@ -31,9 +39,10 @@ export function pickChildSide(nodes: MindmapNode[], edges: MindmapEdge[], parent
 
   const parent = nodes.find((n) => n.id === parentId);
   if (!parent) return "right";
-  const rightCount = getChildIds(edges, parentId).filter(
-    (id) => (nodes.find((n) => n.id === id)?.position.x ?? Infinity) >= parent.position.x,
-  ).length;
+  const rightCount = getChildIds(edges, parentId).filter((id) => {
+    const child = nodes.find((n) => n.id === id);
+    return !child || sideOf(child, parent) === "right";
+  }).length;
   const leftCount = getChildIds(edges, parentId).length - rightCount;
   return rightCount <= leftCount ? "right" : "left";
 }
@@ -52,7 +61,6 @@ export function countChildrenOnSide(
   return getChildIds(edges, parentId).filter((id) => {
     const child = nodes.find((n) => n.id === id);
     if (!child) return false;
-    const childSide: BranchSide = child.position.x < parent.position.x ? "left" : "right";
-    return childSide === side;
+    return sideOf(child, parent) === side;
   }).length;
 }

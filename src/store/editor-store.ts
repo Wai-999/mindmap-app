@@ -5,8 +5,8 @@ import type { NodeChange, EdgeChange } from "@xyflow/react";
 
 import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeSize, AttachmentRecord } from "@/types/mindmap";
 import { generateNodeId, generateEdgeId } from "@/lib/mindmap/id";
-import { getParentId, getSubtreeIds, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
-import { pickChildSide, countChildrenOnSide, type BranchSide } from "@/lib/mindmap/branch-side";
+import { getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
+import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { useHistoryStore } from "@/store/history-store";
@@ -158,7 +158,9 @@ interface EditorState {
   reconnectLinkEdge: (edgeId: string, newSource: string, newTarget: string) => void;
   deleteNodeAndSubtree: (nodeId: string) => void;
   duplicateSubtree: (nodeId: string) => string | null;
-  applyLayout: (positions: Record<string, { x: number; y: number }>) => void;
+  // `mode` (when given) is stamped onto every affected root's data.layout in the same
+  // step, so branch lines dock the way that layout reads (see edge-docking.ts).
+  applyLayout: (positions: Record<string, { x: number; y: number }>, mode?: "LR" | "TB" | "radial") => void;
   // Wholesale swap for import — unlike loadMindmap, this is a real edit: it commits
   // history (so import is one Undo away) and marks the canvas dirty for autosave,
   // rather than treating the new content as "just synced from the server."
@@ -477,7 +479,7 @@ export const useEditorStore = create<EditorState>()(
       // root's direct children alternate left/right; a deeper node's children all
       // continue the same direction its own branch already established.
       const side: BranchSide = at
-        ? (at.x < parent.position.x ? "left" : "right")
+        ? sideOf({ position: at }, parent)
         : (forcedSide ?? pickChildSide(state.nodes, state.edges, parentId));
       const siblingsOnSameSide = countChildrenOnSide(state.nodes, state.edges, parentId, side);
       const id = generateNodeId();
@@ -987,13 +989,19 @@ export const useEditorStore = create<EditorState>()(
       return rootCloneId;
     },
 
-    applyLayout: (positions) => {
+    applyLayout: (positions, mode) => {
       const state = get();
       if (state.readOnly) return;
       commitHistory(state.nodes, state.edges);
 
+      const stampRoots = mode
+        ? new Set(state.nodes.filter((n) => positions[n.id] && isRootNode(state.edges, n.id)).map((n) => n.id))
+        : new Set<string>();
       set((s) => ({
-        nodes: s.nodes.map((n) => (positions[n.id] ? { ...n, position: positions[n.id] } : n)),
+        nodes: s.nodes.map((n) => {
+          const moved = positions[n.id] ? { ...n, position: positions[n.id] } : n;
+          return stampRoots.has(n.id) && mode ? { ...moved, data: { ...moved.data, layout: mode } } : moved;
+        }),
         dirty: true,
         revision: s.revision + 1,
       }));
