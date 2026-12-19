@@ -8,6 +8,7 @@ import { verifyPassword } from "@/lib/password";
 import { loginSchema } from "@/lib/validations/auth";
 import { authConfig } from "@/lib/auth.config";
 import { rateLimit } from "@/lib/rate-limit";
+import { checkLocalRequest, localGuardConfigFromEnv, LAUNCH_COOKIE } from "@/lib/local-guard";
 
 // Set only by electron/main.js's spawned local server — this build is one person
 // running the app entirely on their own machine, so there's nothing a sign-in
@@ -78,8 +79,40 @@ export const { handlers, auth: nextAuthAuth, signIn, signOut } = NextAuth({
 // needs to cover that one shape, not the full overloaded signature NextAuth's own
 // `auth` supports (middleware wrapping, request-taking variants, etc.), since
 // nothing here calls it any other way.
+// Defense in depth behind middleware.ts: every auth() caller in the desktop build
+// also re-checks the local-server guard against the current request, so the
+// auto-login can never be granted to a request the guard would reject.
+async function passesLocalGuard(): Promise<boolean> {
+  const config = localGuardConfigFromEnv();
+  if (!config) return true;
+  let requestHeaders: Headers;
+  let launchCookie: string | null;
+  try {
+    const { headers, cookies } = await import("next/headers");
+    requestHeaders = await headers();
+    launchCookie = (await cookies()).get(LAUNCH_COOKIE)?.value ?? null;
+  } catch {
+    // Outside a request scope (e.g. build-time rendering) there is no caller to guard.
+    return true;
+  }
+  return checkLocalRequest(
+    {
+      host: requestHeaders.get("host"),
+      origin: requestHeaders.get("origin"),
+      secFetchSite: requestHeaders.get("sec-fetch-site"),
+      // next/headers doesn't expose the method. Checking as a safe method still
+      // enforces Host + launch cookie here; middleware.ts already enforced the
+      // Origin/Fetch-Metadata rules against the real method before this ran.
+      method: "GET",
+      launchCookie,
+    },
+    config,
+  ).ok;
+}
+
 export async function auth(): Promise<Session | null> {
   if (LOCAL_NO_AUTH) {
+    if (!(await passesLocalGuard())) return null;
     const user = await ensureLocalUser();
     return {
       user: { id: user.id, email: user.email, name: user.name },
