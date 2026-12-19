@@ -1,0 +1,34 @@
+# Execution state — Wave 1 (Freeform-style tidy pass)
+
+- Branch: `wave-1-freeform-tidy` (from `main` @ 17f9f56)
+- Spec: `docs/research/freeform-power-upgrade-report.md` §4 Wave 1 + §7 build prompt
+- Constraints from the user (2026-12-19): preserve maps/features/data; separate branch; run tests;
+  **no push, release, deploy or reinstall without explicit approval**; report defaults D1–D8 as assumed.
+
+## Baseline (before any change)
+- typecheck: pass · lint: pass · vitest: 35 files / 315 tests pass
+
+## Slices
+| Slice | Status | Commit |
+|---|---|---|
+| W1.0 test harness | pending | |
+| W1.1 keyboard scope | pending | |
+| W1.2 desktop guards/port/backup/first paint | pending | |
+| W1.3 save pipeline | pending | |
+| W1.4 Burmese typography | pending | |
+| W1.5 EditableLabel | pending | |
+| W1.6 branch-side docking | pending | |
+| W1.7 node chrome | pending | |
+| W1.8 structural up/down | pending | |
+| W1.9 connections | pending | |
+| W1.10 tokens/dark/theme | pending | |
+| W1.11 contrast/swatches | pending | |
+| W1.12 stickies | pending | |
+| W1.13 shapes/forward-compat | pending | |
+| W1.14 mini-toolbar | pending | |
+| W1.15 selection/cursors | pending | |
+| W1.16 dock diet | pending | |
+| W1.17 hint/welcome | pending | |
+
+## Next executable task
+W1.0
