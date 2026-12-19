@@ -7,6 +7,8 @@ import ReactMarkdown from "react-markdown";
 import { useEditorStore } from "@/store/editor-store";
 import { exportToSlides, type AttachmentLike } from "@/lib/mindmap/to-slides";
 import { Button } from "@/components/ui/button";
+import { myanmarTextProps } from "@/lib/i18n/script";
+import { cn } from "@/lib/utils";
 
 interface PresentationOverlayProps {
   endpoint: string;
@@ -73,7 +75,12 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
         className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-6 px-12 text-center"
         onClick={() => setIndex((i) => Math.min(i + 1, slides.length - 1))}
       >
-        <h1 className="text-4xl font-semibold text-balance">{slide.label}</h1>
+        <h1
+          lang={myanmarTextProps(slide.label).lang}
+          className={cn("text-4xl font-semibold text-balance", myanmarTextProps(slide.label).className)}
+        >
+          {slide.label}
+        </h1>
         {slide.imageAttachmentUrl && (
           // Attachment origin is this app's own API route, not a remote source worth
           // routing through next/image's optimizer.

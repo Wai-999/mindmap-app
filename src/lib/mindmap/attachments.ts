@@ -27,6 +27,21 @@ export function isInlineSafeMimeType(mimeType: string): boolean {
   return INLINE_SAFE_MIME_TYPES.has(mimeType);
 }
 
+// Content-Disposition for an attachment download. `filename=` must be plain ASCII
+// (older clients); the real Unicode name goes in RFC 6266 / RFC 5987 `filename*`,
+// which every current browser prefers. The old header put percent-encoding inside
+// `filename="…"`, so a Burmese file downloaded as "%E1%80%84…".
+export function contentDisposition(type: "inline" | "attachment", name: string): string {
+  const normalized = (name || "file").normalize("NFC");
+  const asciiFallback =
+    normalized
+      .replace(/[^\x20-\x7E]/g, "_")
+      .replace(/["\\]/g, "_")
+      .trim() || "file";
+  const encoded = encodeURIComponent(normalized).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${type}; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
+
 export interface UploadAttachmentInput {
   mindmapId: string;
   nodeId: string;

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { storage } from "@/lib/storage";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError } from "@/lib/api-response";
-import { deleteAttachment, isInlineSafeMimeType } from "@/lib/mindmap/attachments";
+import { deleteAttachment, contentDisposition, isInlineSafeMimeType } from "@/lib/mindmap/attachments";
 
 interface RouteParams {
   params: Promise<{ id: string; attachmentId: string }>;
@@ -29,7 +29,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": inlineSafe ? attachment.mimeType : "application/octet-stream",
-      "Content-Disposition": `${inlineSafe ? "inline" : "attachment"}; filename="${encodeURIComponent(attachment.name)}"`,
+      "Content-Disposition": contentDisposition(inlineSafe ? "inline" : "attachment", attachment.name),
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, max-age=31536000, immutable",
     },

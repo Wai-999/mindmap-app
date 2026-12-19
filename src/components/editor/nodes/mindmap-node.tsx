@@ -23,6 +23,8 @@ import { useRemoteSelectors } from "@/components/editor/collab/use-remote-select
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import { dynamicFontSize, readableTextColor } from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
+import { myanmarTextProps } from "@/lib/i18n/script";
+import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
 
 // A freshly-focused contentEditable places its caret at the browser's own default
 // spot (typically the very start), ignoring wherever the double-click that opened
@@ -222,6 +224,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   // useShallow guard is needed.
   const selected = useEditorStore((s) => s.selectedNodeIds.includes(id));
   const label = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.label ?? "");
+  const myanmar = myanmarTextProps(label);
   const color = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.color);
   const collapsed = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.collapsed ?? false);
   const shape = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.shape ?? "rounded");
@@ -302,6 +305,24 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     tryFocus();
     return () => cancelAnimationFrame(frame);
   }, [isEditing, id]);
+
+  // Polygon shapes have a fixed box (see SHAPE_DEFAULT_WIDTH), so their label is
+  // shrunk until it fits the shape's safe zone instead of spilling past the outline
+  // and being clipped — a long label, or Burmese with its taller lines, used to.
+  // Computed up here because hooks can't sit after the early returns below.
+  const polygonRef = useRef<HTMLDivElement>(null);
+  const polygonRowRef = useRef<HTMLDivElement>(null);
+  const isPolygonCard = POLYGON_SHAPES.has(shape) && !imageOnly && !fileOnly && !textOnly && !sticky;
+  const polygonBoxWidth = explicitWidth != null && explicitHeight != null ? explicitWidth : SHAPE_DEFAULT_WIDTH[size];
+  const polygonBoxHeight =
+    explicitWidth != null && explicitHeight != null ? explicitHeight : polygonBoxWidth * (SHAPE_ASPECT[shape] ?? 1);
+  const fittedPolygonFontSize = useFitFontSize(
+    polygonRef,
+    polygonRowRef,
+    dynamicFontSize(polygonBoxHeight),
+    isPolygonCard && explicitFontSize == null,
+    `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}`,
+  );
 
   function commitEdit() {
     const text = (editableRef.current ? getEditableText(editableRef.current) : "").trim();
@@ -548,10 +569,12 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
             ref={editableRef}
             contentEditable
             suppressContentEditableWarning
+            lang={myanmar.lang}
             className={cn(
               "leading-snug whitespace-pre-wrap outline-none",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : cn("min-w-[4ch]", SIZE_WIDTH[size]),
+              myanmar.className,
             )}
             onBlur={commitEdit}
             onKeyDown={(e) => {
@@ -570,11 +593,13 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           </div>
         ) : (
           <span
+            lang={myanmar.lang}
             className={cn(
               "block leading-snug break-words whitespace-pre-wrap",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
               !label && "text-muted-foreground italic",
+              myanmar.className,
             )}
           >
             {label || "Empty text"}
@@ -627,10 +652,12 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
             ref={editableRef}
             contentEditable
             suppressContentEditableWarning
+            lang={myanmar.lang}
             className={cn(
               "leading-snug whitespace-pre-wrap outline-none",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : cn("min-w-[6ch]", SIZE_WIDTH[size]),
+              myanmar.className,
             )}
             onBlur={commitEdit}
             onKeyDown={(e) => {
@@ -649,11 +676,13 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           </div>
         ) : (
           <span
+            lang={myanmar.lang}
             className={cn(
               "block leading-snug break-words whitespace-pre-wrap",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
               !label && "italic opacity-60",
+              myanmar.className,
             )}
           >
             {label || "Empty note"}
@@ -706,10 +735,11 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   // way, an explicit user-set size takes priority over both.
   const computedFontSize =
     explicitFontSize ??
-    (isPolygon ? dynamicFontSize(polygonHeight) : hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
+    (isPolygon ? fittedPolygonFontSize : hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
 
   return (
     <div
+      ref={isPolygon ? polygonRef : undefined}
       className={cn(
         "group relative text-card-foreground transition-shadow",
         isPolygon ? "overflow-hidden" : hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
@@ -798,7 +828,10 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           <img src={imageUrl} alt="" className="mb-2 h-16 w-full rounded-md object-cover" />
         ))}
 
-      <div className={cn("flex items-center gap-2", isPolygon && "size-full justify-center")}>
+      <div
+        ref={isPolygon ? polygonRowRef : undefined}
+        className={cn("flex items-center gap-2", isPolygon && "size-full justify-center")}
+      >
         {icon ? (
           // An emoji/icon replaces the color dot when set — a bigger, at-a-glance
           // marker. leading-none keeps it vertically centered with the label text.
@@ -816,9 +849,11 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
             ref={editableRef}
             contentEditable
             suppressContentEditableWarning
+            lang={myanmar.lang}
             className={cn(
               "min-w-[2ch] flex-1 leading-snug whitespace-pre-wrap outline-none",
               isPolygon && "text-center",
+              myanmarTextProps(label, { polygon: isPolygon }).className,
             )}
             onBlur={commitEdit}
             onKeyDown={(e) => {
@@ -837,10 +872,12 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           </div>
         ) : (
           <span
+            lang={myanmar.lang}
             className={cn(
               "flex-1 leading-snug break-words whitespace-pre-wrap",
               isPolygon && "text-center",
               !label && "text-muted-foreground italic",
+              myanmarTextProps(label, { polygon: isPolygon }).className,
             )}
           >
             {label || "Empty idea"}
