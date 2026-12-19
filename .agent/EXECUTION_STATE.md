@@ -18,7 +18,7 @@
 | W1.4 Burmese typography | done | 0a0b134 |
 | W1.5 EditableLabel | done | 3ae295b |
 | W1.6 branch-side docking + size-aware Tidy | done | e309ab4 |
-| W1.7 node chrome | pending | |
+| W1.7 node chrome | done | c9d78de |
 | W1.8 structural up/down | pending | |
 | W1.9 connections | pending | |
 | W1.10 tokens/dark/theme | pending | |
@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.7 node chrome ("+" on the fan sides via getFanSides)
+W1.8 structural up/down + order-stable Tidy + make room + Cmd/Ctrl+Arrow (then add up/down "+" to idea cards)
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at

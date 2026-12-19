@@ -15,3 +15,5 @@
 | W1.6 | golden compare of Tidy output (old vs new code, default-size fixtures) | LR single- and two-sided: identical; forest LR: later trees +4 px; TB: siblings 90 → 204 px pitch (overlap fixed) |
 | W1.6 | guard test: old dominant-side rule on a tidied 4-child fan | >1 exit side (confirms the reported S-curves) |
 | W1.6 | typecheck / lint / vitest; browser | pass / pass / 410 pass; Tidy LR on a wide Burmese root: 2 knots, 0 overlaps, equal 80-unit gaps; TB: 1 Bottom knot, 0 overlaps; radial unchanged; `data.layout` persisted |
+| W1.7 | node-chrome tests, mutation check | 11 pass; removing the read-only guard or the knot offset fails 6 |
+| W1.7 | typecheck / lint / vitest; browser | pass / pass / 421 pass; elementFromPoint on card, diamond, sticky, text, file: 0 overlaps, every control hit-testable, corners = resize; parent-facing "+" puts the child below (no root overlap); 3 px strip drift: no spawn (control at 1 px: spawn); 60 px drag still spawns; hover preview at 0.6 on one node |
