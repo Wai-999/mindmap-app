@@ -939,7 +939,8 @@ describe("editor-store addDirectionalNode (directional arrow buttons)", () => {
     expect(rightNode?.position.x).toBeGreaterThan(0);
   });
 
-  it("up/down create a link connection, not a hierarchy child", () => {
+  it("up/down on a sticky create a link connection, not a hierarchy child (idea cards: see structural-insert tests)", () => {
+    load([{ ...makeNode("root"), data: { label: "root", sticky: true } }], []);
     const upId = useEditorStore.getState().addDirectionalNode("root", "up")!;
     const upNode = useEditorStore.getState().nodes.find((n) => n.id === upId);
     expect(upNode?.position.y).toBeLessThan(0);
@@ -951,7 +952,8 @@ describe("editor-store addDirectionalNode (directional arrow buttons)", () => {
     expect(downNode?.position.y).toBeGreaterThan(0);
   });
 
-  it("stacks multiple up-clicks without overlapping", () => {
+  it("stacks multiple up-clicks on a sticky without overlapping", () => {
+    load([{ ...makeNode("root"), data: { label: "root", sticky: true } }], []);
     const id1 = useEditorStore.getState().addDirectionalNode("root", "up")!;
     const id2 = useEditorStore.getState().addDirectionalNode("root", "up")!;
     const n1 = useEditorStore.getState().nodes.find((n) => n.id === id1)!;

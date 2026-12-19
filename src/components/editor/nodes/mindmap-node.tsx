@@ -26,9 +26,6 @@ import {
   type AddDirection,
 } from "@/components/editor/nodes/node-chrome";
 
-// Idea cards get left/right "+" only until up/down become structural siblings
-// (W1.8) — the old up/down link-node behaviour must never ship on idea cards.
-const CARD_DIRECTIONS: readonly AddDirection[] = ["left", "right"];
 
 // A freshly-focused contentEditable places its caret at the browser's own default
 // spot (typically the very start), ignoring wherever the double-click that opened
@@ -795,7 +792,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         </div>
       )}
 
-      {renderChrome(CARD_DIRECTIONS)}
+      {renderChrome(ALL_DIRECTIONS)}
 
       {/* Same treatment as the image node's resizer above: rendered LAST so its
           corner handles sit above the connection strips (which would otherwise

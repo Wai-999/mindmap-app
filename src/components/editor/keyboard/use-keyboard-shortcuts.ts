@@ -21,6 +21,21 @@ const ARROW_DIRECTIONS: Record<string, NavDirection> = {
   ArrowRight: "right",
 };
 
+/**
+ * Keyboard focus follows a keyboard-driven selection change. A clicked node keeps
+ * focus, and React Flow's own Enter/Space on the focused node re-selects it — so
+ * after arrowing away, Enter would snap back and add the sibling to the clicked
+ * node instead of the one now selected. Only moves focus that is already on a node.
+ */
+function focusFollowsSelection(id: string) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.classList.contains("react-flow__node")) return;
+  const next = Array.from(document.querySelectorAll<HTMLElement>(".react-flow__node")).find(
+    (el) => el.dataset.id === id,
+  );
+  next?.focus({ preventScroll: true });
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA";
@@ -120,6 +135,16 @@ export function useKeyboardShortcuts(endpoint: string) {
       // Direction is resolved geometrically (see spatial-nav.ts), not from the
       // tree structure, since a hierarchy edge can render to either side of its
       // parent and the canvas also supports top-down/radial layouts.
+      // Cmd/Ctrl+Arrow adds an idea in that direction (the same as the node's "+"
+      // on that side); plain arrows below keep navigating.
+      if (isMod && e.key in ARROW_DIRECTIONS && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        if (store.selectedNodeId && !hiddenIds.has(store.selectedNodeId)) {
+          store.addDirectionalNode(store.selectedNodeId, ARROW_DIRECTIONS[e.key]);
+        }
+        return;
+      }
+
       if (e.key in ARROW_DIRECTIONS) {
         e.preventDefault();
         const direction = ARROW_DIRECTIONS[e.key];
@@ -132,12 +157,18 @@ export function useKeyboardShortcuts(endpoint: string) {
           // Cold start — nothing selected yet, so there's no origin point to
           // navigate from. A root reads as the natural place to begin.
           const first = getRootNodes(navigable, store.edges)[0] ?? navigable[0];
-          if (first) store.selectNode(first.id);
+          if (first) {
+            store.selectNode(first.id);
+            focusFollowsSelection(first.id);
+          }
           return;
         }
 
         const nextId = findNodeInDirection(navigable, store.selectedNodeId, direction);
-        if (nextId) store.selectNode(nextId);
+        if (nextId) {
+          store.selectNode(nextId);
+          focusFollowsSelection(nextId);
+        }
         return;
       }
 
@@ -184,7 +215,24 @@ export function useKeyboardShortcuts(endpoint: string) {
       }
     }
 
+    // A clicked node keeps keyboard focus, and React Flow's own keydown handler on
+    // it nudges the selected node 5px on EVERY arrow key and marks the event
+    // handled — so arrows (documented as "move selection") and Cmd/Ctrl+Arrow
+    // ("add an idea") would only nudge. For those keys the app's handler runs first
+    // and React Flow's nudge is stopped; Alt/Option+Arrow still reaches it, so
+    // keyboard moving remains. (A multi-selection box keeps nudging as a group.)
+    function handleFocusedNodeArrow(e: KeyboardEvent) {
+      if (!(e.key in ARROW_DIRECTIONS) || e.altKey) return;
+      if (!(e.target instanceof Element) || !e.target.classList.contains("react-flow__node")) return;
+      e.stopPropagation();
+      handleKeyDown(e);
+    }
+
+    window.addEventListener("keydown", handleFocusedNodeArrow, true);
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleFocusedNodeArrow, true);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [endpoint]);
 }

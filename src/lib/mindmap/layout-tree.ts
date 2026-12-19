@@ -53,6 +53,19 @@ function layoutOneTree(
     .id((d) => d.id)
     .parentId((d) => d.parentId)(flat);
 
+  // Order-stable: siblings keep the order they're in on screen (top to bottom, or
+  // left to right for a top-to-bottom tree), ties broken by their order in the tree —
+  // so an idea inserted between two siblings stays between them instead of jumping
+  // to the end, and tidying twice changes nothing.
+  const along = new Map(subNodes.map((n) => [n.id, direction === "LR" ? n.position.y : n.position.x]));
+  const siblingIndex = new Map<string, number>();
+  for (const n of subNodes) getChildIds(subEdges, n.id).forEach((childId, i) => siblingIndex.set(childId, i));
+  stratified.sort(
+    (a, b) =>
+      (along.get(a.data.id) ?? 0) - (along.get(b.data.id) ?? 0) ||
+      (siblingIndex.get(a.data.id) ?? 0) - (siblingIndex.get(b.data.id) ?? 0),
+  );
+
   // Breadth: with a 1px node size, d3 places neighbours exactly `separation` px apart
   // (centre to centre) — the default-card pitch, or more when the two cards' own
   // half-extents plus a gap need it. Cousins keep d3's customary double spacing.

@@ -64,10 +64,7 @@ describe("node chrome", () => {
     load([node("n", 0, 0, KIND_DATA[kind])]);
     useEditorStore.setState({ selectedNodeIds: ["n"], selectedNodeId: "n" });
     const view = renderCanvas();
-    const expected =
-      kind === "card"
-        ? ["Add idea to the left", "Add idea to the right"]
-        : ["Add idea above", "Add idea below", "Add idea to the left", "Add idea to the right"];
+    const expected = ["Add idea above", "Add idea below", "Add idea to the left", "Add idea to the right"];
     expect(addButtons(view.container, "n")).toEqual(expected);
     expect(view.container.querySelector('[data-id="n"] [data-node-chrome="info"]')).not.toBeNull();
     cleanup();
@@ -88,7 +85,7 @@ describe("node chrome", () => {
       fireEvent.pointerEnter(card);
     });
     const preview = view.container.querySelectorAll('[data-id="n"] [data-node-chrome="add"]');
-    expect(preview).toHaveLength(2);
+    expect(preview).toHaveLength(4);
     expect(preview[0].className).toContain("opacity-60");
 
     act(() => useEditorStore.setState({ selectedNodeIds: ["n"], selectedNodeId: "n", editingNodeId: "n" }));
@@ -104,7 +101,7 @@ describe("node chrome", () => {
       fireEvent.pointerEnter(view.container.querySelector('[data-id="b"] .group')!);
     });
     expect(addButtons(view.container, "a")).toEqual([]);
-    expect(addButtons(view.container, "b")).toHaveLength(2);
+    expect(addButtons(view.container, "b")).toHaveLength(4);
   });
 
   it("the chevron sits on the knot: left for a left branch, right for a right one, bottom for top-to-bottom", () => {

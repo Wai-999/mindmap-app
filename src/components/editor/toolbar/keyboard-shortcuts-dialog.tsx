@@ -24,6 +24,7 @@ interface Shortcut {
 // files in sync when either changes, this list isn't generated from the other.
 const SHORTCUTS: Shortcut[] = [
   { keys: ["↑", "↓", "←", "→"], description: "Move selection to the nearest idea in that direction" },
+  { keys: ["⌘", "↑ ↓ ← →"], description: "Add an idea in that direction (Ctrl on Windows)" },
   { keys: ["Tab"], description: "Add a child idea" },
   { keys: ["Enter"], description: "Add a sibling idea" },
   { keys: ["⇧", "Enter"], description: "New line while editing an idea's text" },

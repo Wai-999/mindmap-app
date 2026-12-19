@@ -5,10 +5,13 @@ import type { NodeChange, EdgeChange } from "@xyflow/react";
 
 import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeSize, AttachmentRecord } from "@/types/mindmap";
 import { generateNodeId, generateEdgeId } from "@/lib/mindmap/id";
-import { getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
+import { getChildIds, getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
 import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
+import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
+import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
+import { DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT, DEFAULT_NODE_WIDTH as NEW_CARD_WIDTH } from "@/lib/mindmap/defaults";
 import { useHistoryStore } from "@/store/history-store";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
@@ -113,6 +116,9 @@ interface EditorState {
   // vertically), so those create a link connection instead — still visually "in that
   // direction," just not part of the structural tree.
   addDirectionalNode: (nodeId: string, direction: "up" | "down" | "left" | "right") => string | null;
+  // A new idea card right before/after refId among its parent's children (null for a
+  // root, which has no siblings): one undo step, selected and in edit mode.
+  insertSibling: (refId: string, where: "before" | "after") => string | null;
   // A new independent primary idea — no parent edge. Also the fallback target when
   // addSiblingNode is called on a root (a root's "sibling" is a new root).
   // `at` is a flow-coordinate point to center the new idea on (e.g. a double-clicked
@@ -228,6 +234,157 @@ function positionBelow(nodes: MindmapNode[], edges: MindmapEdge[], node: Mindmap
     return child ? child.position.x === node.position.x && child.position.y > node.position.y : false;
   }).length;
   return { x: node.position.x, y: node.position.y + height + 24 + stacked * 70 };
+}
+
+// ── Structural insertion (up/down "+" on idea cards, Enter, Cmd/Ctrl+Arrow) ──────────
+
+function nodeExtent(node: MindmapNode, axis: StackAxis): number {
+  return axis === "y"
+    ? (node.height ?? node.measured?.height ?? DEFAULT_NODE_HEIGHT[node.data.size ?? "medium"])
+    : (node.width ?? node.measured?.width ?? NEW_CARD_WIDTH);
+}
+
+// Siblings stack vertically in left-right (and radial) trees, horizontally in
+// top-to-bottom ones — "before/after" follows the stack.
+function stackAxis(nodes: MindmapNode[], edges: MindmapEdge[], nodeId: string): StackAxis {
+  return getTreeLayoutModes(nodes, edges).get(nodeId) === "TB" ? "x" : "y";
+}
+
+const STACK_GAP = 24;
+// Root first/last child: one sibling pitch beyond the current end of that side's stack.
+const ROOT_STACK_PITCH = 90;
+
+interface Insertion {
+  nodes: MindmapNode[];
+  edges: MindmapEdge[];
+  id: string;
+}
+
+/**
+ * A new idea card inserted right before/after `refId` among its parent's children:
+ * placed in line with it (24px clear of it — and, before it, 16px clear of the
+ * previous sibling), with every later same-side sibling and its subtree moved along
+ * just enough to fit (makeRoom). The node and its hierarchy edge are spliced next to
+ * the reference's own, so the outline, exports and Tidy keep this order.
+ */
+function planSiblingInsert(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  refId: string,
+  where: "before" | "after",
+): Insertion | null {
+  const ref = nodes.find((n) => n.id === refId);
+  const parentId = getParentId(edges, refId);
+  const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
+  if (!ref || !parentId || !parent) return null;
+
+  const axis = stackAxis(nodes, edges, refId);
+  const newSize = axis === "y" ? NEW_CARD_HEIGHT : NEW_CARD_WIDTH;
+  const refStart = ref.position[axis];
+  const side = sideOf(ref, parent);
+  const stack = getChildIds(edges, parentId)
+    .map((id) => nodes.find((n) => n.id === id))
+    .filter((n): n is MindmapNode => !!n && (axis === "x" || sideOf(n, parent) === side));
+
+  let insertAt: number;
+  let laterIds: string[];
+  if (where === "after") {
+    insertAt = refStart + nodeExtent(ref, axis) + STACK_GAP;
+    laterIds = stack.filter((n) => n.id !== refId && n.position[axis] > refStart).map((n) => n.id);
+  } else {
+    const previous = stack
+      .filter((n) => n.id !== refId && n.position[axis] < refStart)
+      .sort((a, b) => b.position[axis] - a.position[axis])[0];
+    const desired = refStart - newSize - STACK_GAP;
+    insertAt = previous
+      ? Math.max(desired, previous.position[axis] + nodeExtent(previous, axis) + MAKE_ROOM_GAP)
+      : desired;
+    laterIds = stack.filter((n) => n.position[axis] >= refStart).map((n) => n.id);
+  }
+
+  const id = generateNodeId();
+  const newNode: MindmapNode = {
+    id,
+    type: "mindmapNode",
+    position: axis === "y" ? { x: ref.position.x, y: insertAt } : { x: insertAt, y: ref.position.y },
+    data: { label: "", color: resolveNewNodeColor(nodes, edges, parentId) },
+  };
+  const newEdge: MindmapEdge = { id: generateEdgeId(parentId, id), type: "mindmapEdge", source: parentId, target: id };
+
+  const nextNodes = [...makeRoom(nodes, edges, laterIds, insertAt, newSize, axis)];
+  const nodeIndex = nextNodes.findIndex((n) => n.id === refId);
+  nextNodes.splice(where === "before" ? nodeIndex : nodeIndex + 1, 0, newNode);
+  const nextEdges = [...edges];
+  const edgeIndex = nextEdges.findIndex((e) => isHierarchyEdge(e) && e.target === refId);
+  nextEdges.splice(where === "before" ? edgeIndex : edgeIndex + 1, 0, newEdge);
+
+  return { nodes: nextNodes, edges: nextEdges, id };
+}
+
+/**
+ * Up/down on a root: a new FIRST (up) or LAST (down) child, at the top/bottom end of
+ * its stack of branches (left-right trees), or the left/right end of the row
+ * (top-to-bottom trees).
+ */
+function planRootEndChild(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  rootId: string,
+  end: "first" | "last",
+): Insertion | null {
+  const root = nodes.find((n) => n.id === rootId);
+  if (!root) return null;
+
+  const axis = stackAxis(nodes, edges, rootId);
+  const children = getChildIds(edges, rootId)
+    .map((id) => nodes.find((n) => n.id === id))
+    .filter((n): n is MindmapNode => !!n);
+  // "First/last" is read off the stack the user can see: when every branch is on one
+  // side, that side; only a two-sided (or empty) root falls back to the balancing rule.
+  const usedSides = new Set(children.map((n) => sideOf(n, root)));
+  const side = usedSides.size === 1 ? [...usedSides][0] : pickChildSide(nodes, edges, rootId);
+  const stack = children.filter((n) => axis === "x" || sideOf(n, root) === side);
+
+  let position: { x: number; y: number };
+  if (stack.length === 0) {
+    const beside = computeChildPosition(root, side, 0);
+    position =
+      axis === "y"
+        ? { x: beside.x, y: root.position.y + (end === "first" ? -ROOT_STACK_PITCH : ROOT_STACK_PITCH) }
+        : { x: root.position.x, y: root.position.y + nodeExtent(root, "y") + ROOT_STACK_PITCH };
+  } else {
+    const sorted = [...stack].sort((a, b) => a.position[axis] - b.position[axis]);
+    const anchor = end === "first" ? sorted[0] : sorted[sorted.length - 1];
+    const pitch = axis === "y" ? ROOT_STACK_PITCH : NEW_CARD_WIDTH + STACK_GAP;
+    const along =
+      end === "first"
+        ? anchor.position[axis] - pitch
+        : anchor.position[axis] + Math.max(pitch, nodeExtent(anchor, axis) + STACK_GAP);
+    position = axis === "y" ? { x: anchor.position.x, y: along } : { x: along, y: anchor.position.y };
+  }
+
+  const id = generateNodeId();
+  const newNode: MindmapNode = {
+    id,
+    type: "mindmapNode",
+    position,
+    data: { label: "", color: resolveNewNodeColor(nodes, edges, rootId) },
+  };
+  const newEdge: MindmapEdge = { id: generateEdgeId(rootId, id), type: "mindmapEdge", source: rootId, target: id };
+
+  const nextEdges = [...edges];
+  const firstChildEdge = nextEdges.findIndex((e) => isHierarchyEdge(e) && e.source === rootId);
+  if (end === "first" && firstChildEdge !== -1) nextEdges.splice(firstChildEdge, 0, newEdge);
+  else nextEdges.push(newEdge);
+
+  return { nodes: [...nodes, newNode], edges: nextEdges, id };
+}
+
+// Text boxes, stickies, images and files keep their original up/down behaviour (a
+// linked note in that direction); only idea cards treat up/down as tree structure.
+function isIdeaCard(node: MindmapNode): boolean {
+  const d = node.data;
+  return !d.textOnly && !d.sticky && !d.imageOnly && !d.fileOnly;
 }
 
 function commitHistory(nodes: MindmapNode[], edges: MindmapEdge[]) {
@@ -539,23 +696,29 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       const parentId = getParentId(state.edges, nodeId);
       if (!parentId) return get().addRootNode();
+      if (!state.nodes.some((n) => n.id === nodeId)) return get().addChildNode(parentId);
+      // Directly beneath the node the user actually selected — same side, same column,
+      // height-aware gap — spliced right after it in the sibling order, with the
+      // siblings below moved down just enough to fit.
+      return get().insertSibling(nodeId, "after");
+    },
 
-      const reference = state.nodes.find((n) => n.id === nodeId);
-      if (!reference) return get().addChildNode(parentId);
-
-      // Land the new idea directly beneath the node the user actually selected —
-      // same side, same column — instead of wherever addChildNode's own count-based
-      // stacking would append it (which recomputes the root's L/R balance from
-      // scratch and can send the new idea to the OTHER side from the one the user
-      // was just working in). Passing an explicit `at` makes addChildNode infer that
-      // same side itself (at.x vs. the parent's x) and skip its own placement math.
-      // Height-aware gap — not a fixed constant — so a large or manually-resized
-      // reference node doesn't get its new sibling drawn on top of it.
-      const referenceHeight =
-        reference.height ?? reference.measured?.height ?? DEFAULT_NODE_HEIGHT[reference.data.size ?? "medium"];
-      const gap = 24;
-      const at = { x: reference.position.x, y: reference.position.y + referenceHeight + gap };
-      return get().addChildNode(parentId, at);
+    insertSibling: (refId, where) => {
+      const state = get();
+      if (state.readOnly) return null;
+      const plan = planSiblingInsert(state.nodes, state.edges, refId, where);
+      if (!plan) return null;
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        selectedNodeId: plan.id,
+        selectedNodeIds: [plan.id],
+        editingNodeId: plan.id,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return plan.id;
     },
 
     addRootNode: (at) => {
@@ -647,10 +810,28 @@ export const useEditorStore = create<EditorState>()(
         return get().addChildNode(nodeId, undefined, direction);
       }
 
-      // Up/down: a link connection, not a hierarchy child — the LR tree layout has
-      // no vertical-branching concept to fit these into, so they can't become real
-      // tree children the way left/right can without inventing a whole new layout
-      // dimension. Still visually "in that direction," just not structural.
+      // Idea cards: up/down are structure. On a branch node, a sibling right above /
+      // below it; on a root (no siblings), a first / last child.
+      if (isIdeaCard(node)) {
+        const where = direction === "up" ? "before" : "after";
+        if (getParentId(state.edges, nodeId)) return get().insertSibling(nodeId, where);
+        const plan = planRootEndChild(state.nodes, state.edges, nodeId, direction === "up" ? "first" : "last");
+        if (!plan) return null;
+        commitHistory(state.nodes, state.edges);
+        set((s) => ({
+          nodes: plan.nodes,
+          edges: plan.edges,
+          selectedNodeId: plan.id,
+          selectedNodeIds: [plan.id],
+          editingNodeId: plan.id,
+          dirty: true,
+          revision: s.revision + 1,
+        }));
+        return plan.id;
+      }
+
+      // Other kinds, up/down: a linked note in that direction (a link edge, not a
+      // hierarchy child) — unchanged from before up/down became structural on cards.
       const GAP = 180;
       const STACK = 70;
       const existingInDirection = state.edges.filter((e) => {
