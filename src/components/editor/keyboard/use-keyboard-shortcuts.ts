@@ -9,6 +9,7 @@ import { deleteNodeWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
+import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
 
 /** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
@@ -105,6 +106,13 @@ export function useKeyboardShortcuts(endpoint: string) {
       if (e.key === "Tab" && e.shiftKey) return;
 
       const hiddenIds = getHiddenIds(store.nodes, store.edges);
+
+      // L connects the selected ideas (2 or more); with one selected it's left alone.
+      if (key === "l" && !isMod && !e.altKey && store.selectedNodeIds.length >= 2) {
+        e.preventDefault();
+        connectSelectedWithToast();
+        return;
+      }
 
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedEdgeId) {
         e.preventDefault();

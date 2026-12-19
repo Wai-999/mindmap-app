@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import {
   ReactFlow,
   Background,
@@ -26,9 +27,13 @@ import { MindmapEdge } from "@/components/editor/edges/mindmap-edge";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import { blockerMessage, connectionBlocker, resolveConnectEnd } from "@/lib/mindmap/connections";
 import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 
 export const CONNECTION_DRAG_THRESHOLD_PX = 6;
+
+// The line that follows the pointer while connecting: dashed like the link it makes.
+const CONNECTION_LINE_STYLE = { stroke: "var(--primary)", strokeWidth: 2, strokeDasharray: "6 4" };
 
 const nodeTypes = { mindmapNode: MindmapNode };
 const edgeTypes = { mindmapEdge: MindmapEdge };
@@ -48,6 +53,7 @@ export function MindmapCanvas() {
   const commitBeforeDrag = useEditorStore((s) => s.commitBeforeDrag);
   const addLinkEdge = useEditorStore((s) => s.addLinkEdge);
   const addLinkedNode = useEditorStore((s) => s.addLinkedNode);
+  const addChildNode = useEditorStore((s) => s.addChildNode);
   const addRootNode = useEditorStore((s) => s.addRootNode);
   const reconnectLinkEdge = useEditorStore((s) => s.reconnectLinkEdge);
   const { screenToFlowPosition } = useReactFlow();
@@ -148,7 +154,10 @@ export function MindmapCanvas() {
       // drop's targetHandle would be "drop", a handle that only exists while a
       // connection drag is in progress; persisting it leaves React Flow unable to
       // re-resolve the edge's anchors on the next node move (stale, frozen path).
-      addLinkEdge(connection.source, connection.target);
+      if (addLinkEdge(connection.source, connection.target)) return;
+      // Refused (one connection per pair) — say why instead of silently doing nothing.
+      const blocker = connectionBlocker(useEditorStore.getState().edges, connection.source, connection.target);
+      if (blocker) toast(blockerMessage(blocker));
     },
     [readOnly, addLinkEdge],
   );
@@ -167,14 +176,27 @@ export function MindmapCanvas() {
   // parent's right. Ties together "connect from anywhere" and "new idea where the
   // cursor is" into the one gesture most mind-mapping tools use to spin off a
   // related-but-independent idea.
+  //
+  // Which kind of idea depends on where the drag began (resolveConnectEnd): the
+  // left/right "+" make a child — like clicking them, just placed where dropped —
+  // while the up/down "+" and the border strips keep making a linked idea. Letting
+  // go back on (or right around) the starting node does nothing.
   const handleConnectEnd: OnConnectEnd = useCallback(
     (event, connectionState) => {
-      if (readOnly || connectionState.isValid || !connectionState.fromNode) return;
+      const from = connectionState.fromNode;
+      if (readOnly || connectionState.isValid || !from) return;
       const point = "changedTouches" in event ? event.changedTouches[0] : event;
       const position = screenToFlowPosition({ x: point.clientX, y: point.clientY });
-      addLinkedNode(connectionState.fromNode.id, position);
+      const action = resolveConnectEnd(connectionState.fromHandle?.id, position, {
+        x: from.internals.positionAbsolute.x,
+        y: from.internals.positionAbsolute.y,
+        width: from.measured?.width ?? from.width ?? 0,
+        height: from.measured?.height ?? from.height ?? 0,
+      });
+      if (action === "child") addChildNode(from.id, position);
+      else if (action === "linked") addLinkedNode(from.id, position);
     },
-    [readOnly, addLinkedNode, screenToFlowPosition],
+    [readOnly, addChildNode, addLinkedNode, screenToFlowPosition],
   );
 
   // Grabbing an existing link edge's endpoint and dragging it to a different node —
@@ -235,6 +257,7 @@ export function MindmapCanvas() {
       // jitter) must not start a connection — and so must not spawn a linked idea
       // where it was released.
       connectionDragThreshold={CONNECTION_DRAG_THRESHOLD_PX}
+      connectionLineStyle={CONNECTION_LINE_STYLE}
       onReconnect={handleReconnect}
       isValidConnection={isValidConnection}
       connectionMode={ConnectionMode.Loose}

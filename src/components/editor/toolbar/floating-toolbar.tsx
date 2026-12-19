@@ -2,11 +2,12 @@
 
 import type { ReactNode } from "react";
 import { toast } from "sonner";
-import { Plus, GitBranch, Trash2, Undo2, Redo2, Focus } from "lucide-react";
+import { Plus, GitBranch, Trash2, Undo2, Redo2, Focus, Spline } from "lucide-react";
 
 import { useEditorStore } from "@/store/editor-store";
 import { useHistoryStore } from "@/store/history-store";
 import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
 import { NodeShapePicker } from "@/components/editor/nodes/node-shape-picker";
 import { NodeTextSizePicker } from "@/components/editor/nodes/node-text-size-picker";
@@ -73,6 +74,9 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
           <span className="text-muted-foreground px-2 text-xs font-medium whitespace-nowrap">
             {selectionCount} selected
           </span>
+          <ToolbarButton label="Connect selected (L)" onClick={() => connectSelectedWithToast()}>
+            <Spline className="size-4" />
+          </ToolbarButton>
           <NodeColorPicker nodeId={selectedNodeId} bulk />
           <ToolbarButton label="Delete selected" onClick={handleBulkDelete} destructive>
             <Trash2 className="size-4" />

@@ -2,18 +2,20 @@
 
 import { useRef, useState } from "react";
 import { useReactFlow, useStore } from "@xyflow/react";
-import { CirclePlus, Type, StickyNote, Paperclip, Loader2 } from "lucide-react";
+import { CirclePlus, Type, StickyNote, Paperclip, Loader2, Spline } from "lucide-react";
 import { toast } from "sonner";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/store/editor-store";
 import { computeViewportCenter } from "@/lib/mindmap/viewport-center";
+import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import type { AttachmentRecord } from "@/types/mindmap";
 
 interface InsertMenuProps {
@@ -33,6 +35,7 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
   const addFileNode = useEditorStore((s) => s.addFileNode);
   const addAttachment = useEditorStore((s) => s.addAttachment);
   const deleteNodeAndSubtree = useEditorStore((s) => s.deleteNodeAndSubtree);
+  const canConnect = useEditorStore((s) => s.selectedNodeIds.length >= 2);
   const { getViewport } = useReactFlow();
   const paneWidth = useStore((s) => s.width);
   const paneHeight = useStore((s) => s.height);
@@ -132,7 +135,8 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
             {uploading ? <Loader2 className="size-4 animate-spin" /> : <CirclePlus className="size-4" />}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="center">
+        {/* Sized to its items (not the 32px trigger) so labels and shortcuts fit on one line. */}
+        <DropdownMenuContent align="center" className="w-auto">
           <DropdownMenuItem onClick={() => addRootNode(viewportCenter())}>
             <CirclePlus /> Idea
           </DropdownMenuItem>
@@ -144,6 +148,15 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => inputRef.current?.click()}>
             <Paperclip /> Files…
+          </DropdownMenuItem>
+          {/* Joins the selected ideas; to connect from one idea, drag its "+" instead. */}
+          <DropdownMenuItem
+            disabled={!canConnect}
+            className="whitespace-nowrap"
+            onClick={() => connectSelectedWithToast()}
+          >
+            <Spline /> Connection line
+            <DropdownMenuShortcut className="pl-4 tracking-normal">{canConnect ? "L" : "select 2+"}</DropdownMenuShortcut>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

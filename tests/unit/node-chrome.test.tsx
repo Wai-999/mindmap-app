@@ -153,3 +153,50 @@ describe("placement: the '+' that points back at the node's own parent", () => {
     expect(pos(fromRoot).x).toBeLessThan(0);
   });
 });
+
+describe("the '+' are connection handles that still add on click", () => {
+  beforeEach(() => {
+    load([node("a", 0, 0), node("b", 400, 0)]);
+    useEditorStore.setState({ selectedNodeIds: ["a"], selectedNodeId: "a" });
+  });
+
+  it("each '+' is a source handle (plus-<side>) that can start but not end a connection, exposed as a button", () => {
+    const view = renderCanvas();
+    const handles = [...view.container.querySelectorAll('[data-id="a"] [data-node-chrome="add"]')];
+    expect(handles.map((h) => h.getAttribute("data-handleid")).sort()).toEqual([
+      "plus-down",
+      "plus-left",
+      "plus-right",
+      "plus-up",
+    ]);
+    for (const h of handles) {
+      expect(h.classList.contains("react-flow__handle")).toBe(true);
+      expect(h.classList.contains("source")).toBe(true);
+      expect(h.classList.contains("connectableend")).toBe(false);
+      expect(h.getAttribute("role")).toBe("button");
+      expect(h.getAttribute("tabindex")).toBe("0");
+    }
+  });
+
+  it("a click adds the child (and doesn't start React Flow's click-to-connect)", () => {
+    const view = renderCanvas();
+    const right = view.container.querySelector('[data-id="a"] [aria-label="Add idea to the right"]')!;
+    act(() => {
+      fireEvent.click(right);
+    });
+    const { nodes, edges } = useEditorStore.getState();
+    expect(nodes).toHaveLength(3);
+    const child = nodes.find((n) => !["a", "b"].includes(n.id))!;
+    expect(edges.find((e) => e.target === child.id)).toMatchObject({ source: "a" });
+    expect(edges.find((e) => e.target === child.id)?.data?.kind).not.toBe("link");
+  });
+
+  it("Enter or Space on a focused '+' adds too", () => {
+    const view = renderCanvas();
+    const below = view.container.querySelector<HTMLElement>('[data-id="a"] [aria-label="Add idea below"]')!;
+    act(() => {
+      fireEvent.keyDown(below, { key: "Enter" });
+    });
+    expect(useEditorStore.getState().nodes).toHaveLength(3);
+  });
+});

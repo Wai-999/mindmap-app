@@ -11,6 +11,7 @@ import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
+import { connectionBlocker, planSelectedConnections } from "@/lib/mindmap/connections";
 import { DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT, DEFAULT_NODE_WIDTH as NEW_CARD_WIDTH } from "@/lib/mindmap/defaults";
 import { useHistoryStore } from "@/store/history-store";
 
@@ -137,6 +138,10 @@ interface EditorState {
   // becoming a strict parent/child relationship. Returns the new node's id, or null
   // if rejected (missing source node, or readOnly).
   addLinkedNode: (fromNodeId: string, position: { x: number; y: number }) => string | null;
+  // "Connect selected": links each selected idea to the primary (last-selected) one —
+  // for two, a single link — skipping pairs already connected. One undo step;
+  // returns how many links were added.
+  connectSelectedNodes: () => number;
   // A standalone file node placed on the canvas — parentless, like a root. `label`
   // is the original filename, kept for the outline view/exports. `isImage` (the
   // upload's mime type, checked by the caller) decides which of the two render
@@ -758,6 +763,33 @@ export const useEditorStore = create<EditorState>()(
       return id;
     },
 
+    connectSelectedNodes: () => {
+      const state = get();
+      if (state.readOnly) return 0;
+      const present = new Set(state.nodes.map((n) => n.id));
+      const pairs = planSelectedConnections(
+        state.edges,
+        state.selectedNodeIds.filter((id) => present.has(id)),
+        state.selectedNodeId,
+      );
+      if (pairs.length === 0) return 0;
+
+      commitHistory(state.nodes, state.edges);
+      const newEdges: MindmapEdge[] = pairs.map(([source, target]) => ({
+        id: generateEdgeId(source, target),
+        type: "mindmapEdge",
+        source,
+        target,
+        data: { kind: "link" },
+      }));
+      set((s) => ({
+        edges: [...s.edges, ...newEdges],
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return newEdges.length;
+    },
+
     addLinkedNode: (fromNodeId, position) => {
       const state = get();
       if (state.readOnly) return null;
@@ -971,19 +1003,13 @@ export const useEditorStore = create<EditorState>()(
     addLinkEdge: (source, target, sourceHandle, targetHandle) => {
       const state = get();
       if (state.readOnly) return null;
-      if (source === target) return null;
       if (!state.nodes.some((n) => n.id === source) || !state.nodes.some((n) => n.id === target)) {
         return null;
       }
       // One connection per unordered pair, regardless of kind — a second link between
       // nodes already connected (by hierarchy or an earlier link) would just overlap
       // the existing line with nothing new to show.
-      const alreadyConnected = state.edges.some(
-        (e) =>
-          (e.source === source && e.target === target) ||
-          (e.source === target && e.target === source),
-      );
-      if (alreadyConnected) return null;
+      if (connectionBlocker(state.edges, source, target)) return null;
 
       commitHistory(state.nodes, state.edges);
 

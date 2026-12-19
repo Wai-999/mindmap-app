@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { Position } from "@xyflow/react";
+import { Handle, Position, useNodeId, useUpdateNodeInternals } from "@xyflow/react";
 import { ChevronRight, Info, Plus } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { PLUS_HANDLE_PREFIX } from "@/lib/mindmap/connections";
 
 // The per-node controls that float around a card: the "+" on each side, the (i)
 // details button and the collapse chevron. They used to be stacked ad hoc per node
@@ -44,12 +45,25 @@ const ADD_LABEL: Record<AddDirection, string> = {
   right: "Add idea to the right",
 };
 
+// "!" because each "+" is a React Flow Handle, and React Flow's stylesheet (outside
+// any cascade layer) would otherwise pin it to the edge with its own offsets.
 const ADD_POSITION: Record<AddDirection, { normal: string; beyondKnot: string }> = {
-  up: { normal: "-top-9 left-1/2 -translate-x-1/2", beyondKnot: "-top-11 left-1/2 -translate-x-1/2" },
-  down: { normal: "-bottom-9 left-1/2 -translate-x-1/2", beyondKnot: "-bottom-11 left-1/2 -translate-x-1/2" },
-  left: { normal: "top-1/2 -left-9 -translate-y-1/2", beyondKnot: "top-1/2 -left-11 -translate-y-1/2" },
-  right: { normal: "top-1/2 -right-9 -translate-y-1/2", beyondKnot: "top-1/2 -right-11 -translate-y-1/2" },
+  up: { normal: "-top-9! left-1/2! -translate-x-1/2", beyondKnot: "-top-11! left-1/2! -translate-x-1/2" },
+  down: { normal: "-bottom-9! left-1/2! -translate-x-1/2", beyondKnot: "-bottom-11! left-1/2! -translate-x-1/2" },
+  left: { normal: "top-1/2! -left-9! -translate-y-1/2", beyondKnot: "top-1/2! -left-11! -translate-y-1/2" },
+  right: { normal: "top-1/2! -right-9! -translate-y-1/2", beyondKnot: "top-1/2! -right-11! -translate-y-1/2" },
 };
+
+const HANDLE_POSITION: Record<AddDirection, Position> = {
+  up: Position.Top,
+  down: Position.Bottom,
+  left: Position.Left,
+  right: Position.Right,
+};
+
+// Undo React Flow's own handle look (a 6px dot centred on the edge by `transform`).
+const HANDLE_RESET =
+  "transform-none! size-6! min-h-0! min-w-0! rounded-full! border! border-border! bg-background! cursor-pointer!";
 
 const KNOT_POSITION: Record<AddDirection, string> = {
   up: "-top-3 left-1/2 -translate-x-1/2",
@@ -71,6 +85,13 @@ const CIRCLE =
 // Touch: an invisible 40px target around the 24px circle.
 const COARSE_HIT_AREA = "pointer-coarse:before:absolute pointer-coarse:before:-inset-2 pointer-coarse:before:content-['']";
 
+/**
+ * The "+" on each side. Each one is also a connection handle: click it to add an
+ * idea on that side; drag it onto another idea to connect the two (or onto empty
+ * canvas for a new idea there — see resolveConnectEnd). They mount and unmount
+ * with hover/selection, so React Flow is told to re-measure the node's handles
+ * each time — a handle it hasn't measured can't start a connection.
+ */
 export function SideAddButtons({
   directions,
   knot,
@@ -84,27 +105,51 @@ export function SideAddButtons({
   dimmed: boolean;
   onAdd: (direction: AddDirection) => void;
 }) {
+  const nodeId = useNodeId();
+  const updateNodeInternals = useUpdateNodeInternals();
+  const layoutKey = `${directions.join(",")}|${knot ?? ""}`;
+  useEffect(() => {
+    if (!nodeId) return;
+    updateNodeInternals(nodeId);
+    return () => updateNodeInternals(nodeId);
+  }, [nodeId, updateNodeInternals, layoutKey]);
+
   return (
     <>
       {directions.map((direction) => (
-        <button
+        <Handle
           key={direction}
-          type="button"
+          type="source"
+          id={`${PLUS_HANDLE_PREFIX}${direction}`}
+          position={HANDLE_POSITION[direction]}
+          // A connection can start here but never end here — it ends on a node.
+          isConnectableEnd={false}
+          role="button"
+          tabIndex={0}
           data-node-chrome="add"
           aria-label={ADD_LABEL[direction]}
+          title={`${ADD_LABEL[direction]} — or drag to another idea to connect`}
           className={cn(
             CIRCLE,
+            HANDLE_RESET,
             COARSE_HIT_AREA,
             direction === knot ? ADD_POSITION[direction].beyondKnot : ADD_POSITION[direction].normal,
             dimmed && "opacity-60 hover:opacity-100",
           )}
+          // Replaces React Flow's click-to-connect: a click (no drag) adds an idea.
           onClick={(e) => {
             e.stopPropagation();
             onAdd(direction);
           }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            e.stopPropagation();
+            onAdd(direction);
+          }}
         >
-          <Plus className="size-3.5" />
-        </button>
+          <Plus className="pointer-events-none size-3.5" />
+        </Handle>
       ))}
     </>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, NodeResizeControl, useConnection, type NodeProps } from "@xyflow/react";
 import { StickyNote, CheckSquare, Square, ImageIcon, File as FileIcon } from "lucide-react";
 
@@ -78,6 +78,47 @@ const HANDLE_STRIPS: { id: string; position: Position; style: React.CSSPropertie
   { id: "left", position: Position.Left, style: { ...STRIP_BASE, left: -5, top: 0, width: 10, height: "100%" } },
   { id: "right", position: Position.Right, style: { ...STRIP_BASE, right: -5, left: "auto", top: 0, width: 10, height: "100%" } },
 ];
+
+/**
+ * The whole-node drop target shown on every other node while a connection is being
+ * dragged, plus the ring that marks the one under the pointer. React Flow can't
+ * report the hovered node for this handle (it only knows handles it has measured,
+ * and this one exists only during the drag), so the ring follows the pointer
+ * itself. Mounted fresh for each drag, so the hover state never goes stale.
+ */
+function ConnectionDropTarget() {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <>
+      {hovered && (
+        <div
+          aria-hidden
+          data-drop-target
+          className="ring-primary pointer-events-none absolute -inset-1.5 z-20 rounded-2xl ring-2"
+        />
+      )}
+      <Handle
+        type="target"
+        id="drop"
+        position={Position.Left}
+        isConnectableStart={false}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: "none",
+          width: "100%",
+          height: "100%",
+          borderRadius: 12,
+          background: "transparent",
+          border: "none",
+          zIndex: 10,
+        }}
+      />
+    </>
+  );
+}
 
 const CORNER_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 
@@ -240,12 +281,13 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // that stacking several rings isn't worth the extra visual complexity.
   const remoteSelectors = useRemoteSelectors(id);
   const remoteSelectorTitle = remoteSelectors[0] ? `Selected by ${remoteSelectors[0].name}` : undefined;
-  // True while the user is dragging a connection that started on a DIFFERENT node —
-  // used to turn this node's entire body into a drop target for the duration, so a
-  // link can end anywhere on the node, not just on its border strips.
-  const isConnectionTarget = useConnection(
-    (c) => c.inProgress && c.fromNode?.id !== id,
+  // This node's part in a connection drag, if one is in progress: "source" (it
+  // started here) or "target" (any other node). Every target turns its whole body
+  // into a drop target for the duration, so a link can end anywhere on it.
+  const connectionRole = useConnection((c) =>
+    !c.inProgress ? null : c.fromNode?.id === id ? "source" : "target",
   );
+  const isConnectionTarget = connectionRole === "target";
 
   const readOnly = useEditorStore((s) => s.readOnly);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
@@ -318,25 +360,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
       {HANDLE_STRIPS.map((strip) => (
         <Handle key={strip.id} type="source" id={strip.id} position={strip.position} style={strip.style} />
       ))}
-      {isConnectionTarget && (
-        <Handle
-          type="target"
-          id="drop"
-          position={Position.Left}
-          isConnectableStart={false}
-          style={{
-            position: "absolute",
-            inset: 0,
-            transform: "none",
-            width: "100%",
-            height: "100%",
-            borderRadius: 12,
-            background: "transparent",
-            border: "none",
-            zIndex: 10,
-          }}
-        />
-      )}
+      {isConnectionTarget && <ConnectionDropTarget />}
     </>
   );
 
@@ -345,7 +369,10 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // and never while editing, dragging or read-only. The chevron shows on any kind of
   // node with children — read-only viewers can still fold branches locally.
   const knot = childCount > 0 ? directionOfPosition(knotPosition ?? Position.Right) : null;
-  const showAdds = !readOnly && !isEditing && !dragging && (selected || hovered);
+  // Kept mounted while a connection drags out of one of them — unmounting the "+" it
+  // started from would cut the drag off.
+  const showAdds =
+    !readOnly && !isEditing && !dragging && (selected || hovered || connectionRole === "source");
   const renderChrome = (directions: readonly AddDirection[]) => (
     <>
       <InfoButton visible={selected} atBottom={knot === "up"} onOpen={() => setInspectorNode(id)} />
