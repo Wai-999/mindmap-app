@@ -11,10 +11,10 @@
 ## Slices
 | Slice | Status | Commit |
 |---|---|---|
-| W1.0 test harness | pending | |
-| W1.1 keyboard scope | pending | |
-| W1.2 desktop guards/port/backup/first paint | pending | |
-| W1.3 save pipeline | pending | |
+| W1.0 test harness | done | bf244fe |
+| W1.1 keyboard scope | done | 6aaf106 |
+| W1.2 desktop guards/port/backup/first paint | done | e40f0b8 |
+| W1.3 save pipeline | done | 87501e6 |
 | W1.4 Burmese typography | pending | |
 | W1.5 EditableLabel | pending | |
 | W1.6 branch-side docking | pending | |
@@ -31,4 +31,4 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.0
+W1.4 Burmese typography

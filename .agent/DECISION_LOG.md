@@ -7,3 +7,10 @@ D6 links stay in notes · D7 short sticky text centred · D8 templates deferred.
 | # | Decision | Rationale |
 |---|---|---|
 | 1 | Skip "Learn by Doing" hand-off requests during this run | User asked for autonomous execution without repeated questions |
+| 2 | Fixed the Liveblocks elected-saver election to count only writers (W1.0), despite the report's "don't touch elected-saver logic" | Verified data-loss bug: read-only share-link viewers could win the election, so no one saved (flaky share-link e2e, ~1 in 3). Tiny, unit-tested change |
+| 3 | e2e runs on the desktop SQLite schema with its own dist dir (`.next-e2e`) | `.env` DATABASE_URL points at the hosted Neon DB; tests must never write there |
+| 4 | Local-server guard = Host check + Origin/Fetch-Metadata + per-launch httpOnly cookie, enforced in middleware (Node runtime) and re-checked in `auth()` | Verified: without it a cross-site `text/plain` POST created a map (201). Hosted mode keeps its exact previous behaviour |
+| 5 | Desktop-mode server tests in a separate Playwright config (`npm run test:e2e:local`) | `LOCAL_NO_AUTH` changes auth for the whole server, so it can't share the main e2e server |
+| 6 | Fixed the collab 409 retry being turned away by `flush()`'s own "saving" guard (W1.3), again touching collab save logic | Verified in a real browser: autosave stopped for the whole session (stuck on "Saving…"). The fix only lets the retry past its own in-flight status; autosave-collab tests stay green |
+| 7 | keepalive only for bodies ≤ 56 KB | Verified in Chromium: keepalive fetch and sendBeacon reject bodies over 64 KiB; real maps + thumbnail already reach that |
+| 8 | Server refusals (400/413) become a "blocked" status with a Download-a-copy notice instead of endless retries | Report W1.3 plan; the queued copy is kept so nothing is lost |

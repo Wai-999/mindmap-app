@@ -3,3 +3,10 @@
 | When | Command | Result |
 |---|---|---|
 | baseline | typecheck / lint / vitest | pass / pass / 315 pass |
+| W1.0 | e2e (SQLite harness) | 7/7 pass; share-link e2e 5/5 after the writer-only election fix (was ~1 in 3 failing) |
+| W1.1 | typecheck / lint / vitest | pass / pass / 328 pass |
+| W1.2 | vitest; `npm run test:e2e:local` | 352 pass; 7/7 guard checks pass. Control run with the guard removed: cross-site POST → 201 (vulnerable) |
+| W1.3 | Chromium keepalive probe | keepalive fetch and sendBeacon reject bodies > 64 KiB (63 KB ok, 65 KB rejected) |
+| W1.3 | `tests/e2e/save-trust.spec.ts` before fix | FAIL: stuck on "Saving…" after an app switch mid-edit (live room) |
+| W1.3 | `tests/unit/autosave-trust.test.ts` against old autosave | 10/11 fail (the 11th is the "real conflicts still reported" guard) |
+| W1.3 | typecheck / lint / vitest / save-trust e2e / e2e:local | pass / pass / 369 pass / pass / 9/9 pass |
