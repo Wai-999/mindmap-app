@@ -3,6 +3,11 @@ import path from "node:path";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The e2e suite runs its dev server on the desktop app's SQLite Prisma client
+  // (see tests/e2e/global-setup.ts). A separate build dir keeps that server from
+  // reusing a dev cache compiled against the default Postgres client, and keeps the
+  // e2e build from polluting the normal .next cache.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   turbopack: {
     root: path.join(__dirname),
   },

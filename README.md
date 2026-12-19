@@ -89,7 +89,9 @@ provider works.
 - **E2E** (Playwright): register → create a mindmap → add nodes via keyboard → reload → confirm
   persistence; create a share link and confirm `VIEW` vs `EDIT` behavior for a logged-out visitor.
   Each run gets its own throwaway SQLite database (`tests/e2e/.tmp/e2e.db`), so it never touches
-  your dev data.
+  your dev data. The e2e server runs on the desktop app's SQLite schema
+  (`prisma/local/schema.prisma`); setup generates that Prisma client and teardown restores the
+  default one. **Stop any running dev server before `npm run test:e2e`.**
 
 Not covered, deliberately: visual regression, load testing, a cross-browser matrix, and an
 automated accessibility audit.

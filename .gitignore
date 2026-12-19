@@ -19,6 +19,7 @@ tests/e2e/.tmp/
 
 # next.js
 /.next/
+/.next-e2e/
 /out/
 
 # production

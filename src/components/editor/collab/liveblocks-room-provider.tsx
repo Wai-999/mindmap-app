@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { useEditorStore } from "@/store/editor-store";
 import { useLiveblocksStore } from "@/store/liveblocks-store";
-import { isElectedSaver } from "@/lib/liveblocks/elect-saver";
+import { isElectedSaver, writerConnectionIds } from "@/lib/liveblocks/elect-saver";
 import { roomActiveRef, isElectedSaverRef, shareTokenRef } from "@/lib/liveblocks/collab-state";
 import { NODE_COLORS } from "@/lib/mindmap/defaults";
 import { LiveblocksBridge } from "@/components/editor/collab/liveblocks-bridge";
@@ -62,10 +62,7 @@ export function LiveblocksRoomProvider({
       const state = useLiveblocksStore.getState();
       const self = state.liveblocks.room?.getSelf();
       if (!self) return true;
-      return isElectedSaver(
-        self.connectionId,
-        state.liveblocks.others.map((other) => other.connectionId),
-      );
+      return isElectedSaver(self.connectionId, writerConnectionIds(state.liveblocks.others));
     };
 
     return () => {
