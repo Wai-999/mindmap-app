@@ -1,4 +1,4 @@
-import { mindmapContentSchema } from "@/lib/validations/mindmap";
+import { storedContentSchema } from "@/lib/validations/mindmap";
 import type { MindmapContent } from "@/types/mindmap";
 
 // Bumped whenever the stored envelope needs an explicit upcast step in
@@ -20,6 +20,17 @@ export class MindmapContentDecodeError extends Error {
   }
 }
 
+// A map saved by a NEWER version of the app, in an envelope format this version
+// can't read. Still a MindmapContentDecodeError (so every caller keeps failing
+// closed — no empty map, no overwrite), with a message that says what to do.
+export class MindmapContentTooNewError extends MindmapContentDecodeError {
+  constructor(public readonly version: number) {
+    super();
+    this.name = "MindmapContentTooNewError";
+    this.message = "This mindmap was made by a newer version of Mindmap. Update the app to open it.";
+  }
+}
+
 export function encodeContent(content: MindmapContent): string {
   return JSON.stringify({ version: CONTENT_FORMAT_VERSION, content });
 }
@@ -37,10 +48,20 @@ export function decodeContent(raw: string): MindmapContent {
   }
 
   const envelope = parsed as { version?: unknown; content?: unknown } | null;
-  const candidate =
-    envelope && typeof envelope === "object" && "version" in envelope ? envelope.content : parsed;
+  const isEnvelope = !!envelope && typeof envelope === "object" && "version" in envelope;
+  if (isEnvelope && typeof envelope.version === "number" && envelope.version > CONTENT_FORMAT_VERSION) {
+    throw new MindmapContentTooNewError(envelope.version);
+  }
+  const candidate = isEnvelope ? envelope.content : parsed;
 
-  const result = mindmapContentSchema.safeParse(candidate);
+  // Forward-compatible read: fields and shapes from newer versions are kept, so a
+  // save from this version doesn't strip them (see storedContentSchema).
+  const result = storedContentSchema.safeParse(candidate);
   if (!result.success) throw new MindmapContentDecodeError(result.error);
   return result.data;
+}
+
+/** What an API route tells the client when stored content can't be read. */
+export function decodeErrorMessage(err: MindmapContentDecodeError): string {
+  return err instanceof MindmapContentTooNewError ? err.message : "This mindmap's saved content could not be read";
 }

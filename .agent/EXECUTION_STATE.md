@@ -1,0 +1,40 @@
+# Execution state — Wave 1 (Freeform-style tidy pass)
+
+- Branch: `wave-1-freeform-tidy` (from `main` @ 17f9f56)
+- Spec: `docs/research/freeform-power-upgrade-report.md` §4 Wave 1 + §7 build prompt
+- Constraints from the user (2026-12-19): preserve maps/features/data; separate branch; run tests;
+  **no push, release, deploy or reinstall without explicit approval**; report defaults D1–D8 as assumed.
+
+## Baseline (before any change)
+- typecheck: pass · lint: pass · vitest: 35 files / 315 tests pass
+
+## Slices
+| Slice | Status | Commit |
+|---|---|---|
+| W1.0 test harness | done | bf244fe |
+| W1.1 keyboard scope | done | 6aaf106 |
+| W1.2 desktop guards/port/backup/first paint | done | e40f0b8 |
+| W1.3 save pipeline | done | 87501e6 |
+| W1.4 Burmese typography | done | 0a0b134 |
+| W1.5 EditableLabel | done | 3ae295b |
+| W1.6 branch-side docking + size-aware Tidy | done | e309ab4 |
+| W1.7 node chrome | done | c9d78de |
+| W1.8 structural up/down | done | d32b87a |
+| W1.9 connections | done | accfc0f |
+| W1.10 tokens/dark/theme | done | 2b50ffe |
+| W1.11 contrast/swatches | done | d03df6e |
+| W1.12 stickies | done | 2b1b56a |
+| W1.13 shapes/forward-compat | done | 9100c5e |
+| W1.14 mini-toolbar | done | 1a0af3b (+ fix 998e64e) |
+| W1.15 selection/cursors | done | 0212a2b |
+| W1.16 dock diet | done | 62a409e + tooltip hints |
+| W1.17 hint/welcome | done | 88e4747 |
+
+## Next executable task
+Wave 1 COMPLETE (see COMPLETION_REPORT.md). Waiting for the user's approval to merge into main, push, and rebuild/reinstall the desktop app. Wave 2 not started.
+
+## Verification environment
+`desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
+`tests/e2e-local/.tmp/preview/`, LOCAL_NO_AUTH, port 3400, Liveblocks off. Never `preview_start dev`
+(its DATABASE_URL is the hosted database). The preview generates the SQLite Prisma client: run
+`npx prisma generate` (or an e2e teardown) afterwards to restore the Postgres client.

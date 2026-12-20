@@ -6,8 +6,10 @@ import { X } from "lucide-react";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
 import { getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
+import { getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { branchStrokeColor } from "@/lib/mindmap/color";
 
 export function MindmapEdge({
   id,
@@ -24,8 +26,12 @@ export function MindmapEdge({
   const isLink = data?.kind === "link";
   const readOnly = useEditorStore((s) => s.readOnly);
   const isSelected = useEditorStore((s) => s.selectedEdgeId === id);
-  const color = useEditorStore(
-    (s) => s.nodes.find((n) => n.id === source)?.data.color ?? "var(--muted-foreground)",
+  // Parent's colour, or the child's under a pastel note (see branchStrokeColor).
+  const color = useEditorStore((s) =>
+    branchStrokeColor(
+      s.nodes.find((n) => n.id === source)?.data,
+      s.nodes.find((n) => n.id === target)?.data,
+    ),
   );
   // Dims in focus mode when either endpoint is outside the focused subtree. The
   // selector returns a plain boolean, so this edge only re-renders when its dim state
@@ -45,6 +51,12 @@ export function MindmapEdge({
   // including after being dragged anywhere by hand. Sibling edges leaving the same
   // source toward the same side automatically share one exit point this way, with no
   // extra bookkeeping needed (see floating-edge.ts).
+  // Hierarchy edges dock by their tree's layout (one knot per side — see
+  // edge-docking.ts); free-form link edges keep the dominant-side rule above. A
+  // primitive selector, so an edge re-renders only if its tree's mode actually flips.
+  const treeMode = useEditorStore((s) =>
+    isLink ? null : (getTreeLayoutModes(s.nodes, s.edges).get(source) ?? "LR"),
+  );
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
 
@@ -62,7 +74,9 @@ export function MindmapEdge({
       width: targetNode.measured.width ?? 0,
       height: targetNode.measured.height ?? 0,
     };
-    const params = getFloatingEdgeParams(sourceRect, targetRect);
+    const params = treeMode
+      ? resolveHierarchyEdgeParams(sourceRect, targetRect, treeMode)
+      : getFloatingEdgeParams(sourceRect, targetRect);
     pathParams = {
       sourceX: params.sx,
       sourceY: params.sy,
@@ -101,7 +115,7 @@ export function MindmapEdge({
         <EdgeLabelRenderer>
           <button
             type="button"
-            className="nodrag nopan absolute flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
+            className="nodrag nopan absolute flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-elev-1 hover:text-foreground"
             style={{
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               pointerEvents: "all",

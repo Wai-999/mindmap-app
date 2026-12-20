@@ -89,7 +89,9 @@ provider works.
 - **E2E** (Playwright): register → create a mindmap → add nodes via keyboard → reload → confirm
   persistence; create a share link and confirm `VIEW` vs `EDIT` behavior for a logged-out visitor.
   Each run gets its own throwaway SQLite database (`tests/e2e/.tmp/e2e.db`), so it never touches
-  your dev data.
+  your dev data. The e2e server runs on the desktop app's SQLite schema
+  (`prisma/local/schema.prisma`); setup generates that Prisma client and teardown restores the
+  default one. **Stop any running dev server before `npm run test:e2e`.**
 
 Not covered, deliberately: visual regression, load testing, a cross-browser matrix, and an
 automated accessibility audit.
@@ -160,8 +162,15 @@ macOS without needing Wine (an NSIS installer would, so this ships a zip instead
 wizard).
 
 **First launch (macOS):** macOS will warn "Apple could not verify this app" — that's expected, since
-this isn't signed with a paid Apple Developer certificate. Right-click the app → **Open** → **Open**
-again in the dialog (only needed once). After that it opens normally.
+this isn't signed with a paid Apple Developer certificate. On macOS 15 (Sequoia) and later the old
+right-click → Open shortcut no longer works: try opening the app once, then go to **System Settings →
+Privacy & Security**, scroll down and click **Open Anyway** next to the Mindmap message, and confirm
+(only needed once). After that it opens normally.
+
+**Desktop data safety:** every launch copies `mindmap.db` into `backups/launch-<time>/` in the app's
+data folder before the local server starts (the newest five are kept). The local server only answers
+the app's own window: requests from other programs, including web pages in your normal browser, are
+refused.
 
 **First launch (Windows):** Windows Defender SmartScreen may warn about an unrecognized app (same
 unsigned-app situation as macOS) — click **More info** → **Run anyway**. Unzip the whole folder

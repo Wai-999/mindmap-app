@@ -1,28 +1,45 @@
 "use client";
 
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, NodeResizeControl, useConnection, type NodeProps } from "@xyflow/react";
-import {
-  ChevronRight,
-  Info,
-  StickyNote,
-  CheckSquare,
-  Square,
-  ImageIcon,
-  File as FileIcon,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-} from "lucide-react";
+import { StickyNote, CheckSquare, Square, ImageIcon, File as FileIcon } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
 import { getChildIds, getDescendantIds } from "@/lib/mindmap/tree-utils";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
-import { dynamicFontSize, readableTextColor } from "@/lib/mindmap/node-style";
+import {
+  dynamicFontSize,
+  effectiveFontSize,
+  labelFontSize,
+  readableTextColor,
+  stickyTextCentered,
+} from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
+import { myanmarTextProps } from "@/lib/i18n/script";
+import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
+import { EditableLabel } from "@/components/editor/nodes/editable-label";
+import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { getPrimaryFanSide } from "@/lib/mindmap/edge-docking";
+import {
+  ALL_DIRECTIONS,
+  CollapseToggle,
+  InfoButton,
+  SideAddButtons,
+  directionOfPosition,
+  useNodeHover,
+  type AddDirection,
+} from "@/components/editor/nodes/node-chrome";
+import {
+  POLYGON_SHAPES,
+  SHAPE_ASPECT,
+  SHAPE_DEFAULT_WIDTH,
+  SHAPE_POINTS,
+  SHAPE_SAFE_ZONE,
+  toKnownShape,
+} from "@/lib/mindmap/shapes";
+
 
 // A freshly-focused contentEditable places its caret at the browser's own default
 // spot (typically the very start), ignoring wherever the double-click that opened
@@ -34,6 +51,19 @@ import { cn } from "@/lib/utils";
 // Chromium/WebKit have caretRangeFromPoint, Firefox has the standards-track
 // caretPositionFromPoint — hence the runtime `typeof` checks rather than trusting
 // the types.
+export function placeCaretAtEnd(el: HTMLElement) {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+// A double-click that lands beside the text (a note's empty paper, a card's
+// padding) puts the caret at the end — where you'd carry on typing — rather than
+// wherever focus() happens to leave it (the start).
 function placeCaretAtClickPoint(el: HTMLElement) {
   const point = consumeEditClickPoint();
   if (!point) return;
@@ -43,50 +73,18 @@ function placeCaretAtClickPoint(el: HTMLElement) {
 
   if (typeof document.caretRangeFromPoint === "function") {
     const range = document.caretRangeFromPoint(point.x, point.y);
-    if (!range || !el.contains(range.startContainer)) return;
+    if (!range || !el.contains(range.startContainer)) return placeCaretAtEnd(el);
     selection.removeAllRanges();
     selection.addRange(range);
   } else if (typeof document.caretPositionFromPoint === "function") {
     const pos = document.caretPositionFromPoint(point.x, point.y);
-    if (!pos || !el.contains(pos.offsetNode)) return;
+    if (!pos || !el.contains(pos.offsetNode)) return placeCaretAtEnd(el);
     const range = document.createRange();
     range.setStart(pos.offsetNode, pos.offset);
     range.collapse(true);
     selection.removeAllRanges();
     selection.addRange(range);
   }
-}
-
-// Shift+Enter's "new line" — a real <br> element at the caret (replacing any current
-// selection), not a bare "\n" text node. A trailing "\n" text node with nothing after
-// it is ambiguous for browsers to resolve a caret position around (whitespace at the
-// very end of an editable region isn't reliably addressable), so a keystroke typed
-// right after the break lands BEFORE it instead of after — <br> is a real rendered
-// element and doesn't have that boundary quirk, which is why execCommand's own
-// "insertLineBreak" uses one internally. getEditableText (below) walks child nodes to
-// turn each <br> back into "\n" when the edit commits.
-function insertLineBreakAtCaret() {
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return;
-  const range = selection.getRangeAt(0);
-  range.deleteContents();
-  const br = document.createElement("br");
-  range.insertNode(br);
-  range.setStartAfter(br);
-  range.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(range);
-}
-
-// Plain `.textContent` would silently drop every line break (a <br> contributes
-// nothing to it), collapsing multi-line labels back into one line on commit.
-function getEditableText(el: HTMLElement): string {
-  let text = "";
-  for (const node of Array.from(el.childNodes)) {
-    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? "";
-    else if (node.nodeName === "BR") text += "\n";
-  }
-  return text;
 }
 
 // One invisible ~10px strip per side, together covering the node's whole border.
@@ -108,7 +106,52 @@ const HANDLE_STRIPS: { id: string; position: Position; style: React.CSSPropertie
   { id: "right", position: Position.Right, style: { ...STRIP_BASE, right: -5, left: "auto", top: 0, width: 10, height: "100%" } },
 ];
 
+/**
+ * The whole-node drop target shown on every other node while a connection is being
+ * dragged, plus the ring that marks the one under the pointer. React Flow can't
+ * report the hovered node for this handle (it only knows handles it has measured,
+ * and this one exists only during the drag), so the ring follows the pointer
+ * itself. Mounted fresh for each drag, so the hover state never goes stale.
+ */
+function ConnectionDropTarget() {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <>
+      {hovered && (
+        <div
+          aria-hidden
+          data-drop-target
+          className="ring-primary pointer-events-none absolute -inset-1.5 z-20 rounded-2xl ring-2"
+        />
+      )}
+      <Handle
+        type="target"
+        id="drop"
+        position={Position.Left}
+        isConnectableStart={false}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: "none",
+          width: "100%",
+          height: "100%",
+          borderRadius: 12,
+          background: "transparent",
+          border: "none",
+          zIndex: 10,
+        }}
+      />
+    </>
+  );
+}
+
 const CORNER_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
+
+// How a selected idea with no border of its own to recolour (a text box) shows it's
+// selected: a 2px primary outline, 2px out from the text.
+export const SELECTION_OUTLINE = "outline-2 outline-offset-2 outline-primary";
 
 // A node resizes only from its 4 corners — no separate top/bottom/left/right edge
 // handles (NodeResizer renders all 8 by default) — so a drag always scales both
@@ -117,6 +160,13 @@ const CORNER_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"
 // old NodeResizer-based ones did: dragging still works from these exact hit areas,
 // just without a square cluttering a node that isn't being resized right now — the
 // node's own border already shows selection.
+//
+// Invisible and corner-only is what was asked for on 4 Jul 2026 ("remove these
+// square icons that show resizable, but left function"; "constraint the resizable
+// drag place just at 4 conners") — keep it that way unless that changes. The
+// diagonal resize cursors (nwse/nesw) come from React Flow's own stylesheet for
+// these corner controls (checked in the browser for W1.15), so hovering a corner
+// still says "you can resize here" without drawing anything.
 function CornerResizeHandles({
   color,
   minWidth,
@@ -162,57 +212,7 @@ const SIZE_PAD: Record<NodeSize, string> = { small: "px-3 py-1.5", medium: "px-4
 // derived from the image's own aspect ratio (object-contain, capped max-height).
 const SIZE_IMAGE_WIDTH: Record<NodeSize, number> = { small: 150, medium: 240, large: 360 };
 
-// Point lists for every non-rectangular shape, in a shared 0-100 viewBox — the same
-// technique already established for the diamond: an SVG polygon drawn behind the
-// card's content, with preserveAspectRatio="none" so it stretches to whatever the
-// node's actual (possibly manually resized) box is, rather than staying square.
-const POLYGON_SHAPES = new Set(["diamond", "triangle", "pentagon", "parallelogram", "chevron"]);
-const SHAPE_POINTS: Record<string, string> = {
-  diamond: "50,3 97,50 50,97 3,50",
-  triangle: "50,3 97,97 3,97",
-  pentagon: "50,3 96,35 78,89 22,89 4,35",
-  parallelogram: "20,10 100,10 80,90 0,90",
-  chevron: "0,25 60,25 60,5 100,50 60,95 60,75 0,75",
-};
-// The largest axis-aligned rectangle that fits inside each polygon above, as
-// fractions of the box's own width/height (with a little extra margin beyond the
-// true geometric maximum for breathing room) — content is padded by exactly these
-// fractions so a label stays inside the visible outline instead of overflowing
-// past its slanted edges. Worked out per shape from SHAPE_POINTS:
-// - diamond: vertices at the box's edge-midpoints, so the biggest inscribed
-//   rectangle is exactly the centered 50%-width/50%-height box.
-// - triangle: apex up, base at the bottom — the biggest rectangle sitting on the
-//   base is 50% of the base width and the bottom 50% of the height.
-// - pentagon: the lower (flat-bottomed) trapezoid section is the safe area — its
-//   narrowest point (the base, 56% wide) bounds the whole section from the
-//   shoulder line down.
-// - parallelogram: a full-height band clear of both slanted sides.
-// - chevron: the rectangular body to the left of the arrowhead.
-const SHAPE_SAFE_ZONE: Record<string, { top: number; right: number; bottom: number; left: number }> = {
-  diamond: { top: 0.28, right: 0.28, bottom: 0.28, left: 0.28 },
-  triangle: { top: 0.54, right: 0.27, bottom: 0.08, left: 0.27 },
-  pentagon: { top: 0.37, right: 0.24, bottom: 0.13, left: 0.24 },
-  parallelogram: { top: 0.12, right: 0.22, bottom: 0.12, left: 0.22 },
-  chevron: { top: 0.28, right: 0.44, bottom: 0.28, left: 0.06 },
-};
-// A polygon shape can't shrink-wrap its label the way a plain rectangle does — the
-// safe-zone padding above only keeps content inside the outline if the box's own
-// size is actually known, which shrink-to-fit sizing can't give us. So an
-// un-resized polygon node gets a fixed default size instead (still scaled by the
-// small/medium/large preset), and only grows from there once manually resized.
-const SHAPE_DEFAULT_WIDTH: Record<NodeSize, number> = { small: 130, medium: 170, large: 230 };
-// Height-to-width ratio of that default box, per shape — diamond/pentagon read
-// naturally square-ish, triangle a touch shorter, parallelogram/chevron are
-// intentionally wide rather than square.
-const SHAPE_ASPECT: Record<string, number> = {
-  diamond: 1,
-  triangle: 0.86,
-  pentagon: 0.95,
-  parallelogram: 0.55,
-  chevron: 0.5,
-};
-
-function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
+function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // Selection is driven entirely by our own store (selectedNodeId), not React Flow's
   // internal node.selected flag — store actions like addChildNode change selection
   // programmatically without going through RF's click handling, so RF's own flag
@@ -222,14 +222,18 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   // useShallow guard is needed.
   const selected = useEditorStore((s) => s.selectedNodeIds.includes(id));
   const label = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.label ?? "");
+  const myanmar = myanmarTextProps(label);
   const color = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.color);
   const collapsed = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.collapsed ?? false);
-  const shape = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.shape ?? "rounded");
+  // An unknown shape (from a newer version) draws as rounded but stays in the data.
+  const shape = toKnownShape(useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.shape));
   const size = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.size ?? "medium");
   // Set only once the user adjusts it via NodeTextSizePicker — takes priority over
   // both the size preset and dynamicFontSize's box-driven calc below, in every
   // render branch that shows the label as real (scalable) text.
   const explicitFontSize = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fontSize);
+  // A text box's own text colour (absent = the theme's); see textColor in the schema.
+  const textColorOverride = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.textColor);
   const icon = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.icon);
   const imageOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.imageOnly ?? false);
   const fileOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fileOnly ?? false);
@@ -241,6 +245,13 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   // that point.
   const explicitWidth = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.width);
   const explicitHeight = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.height);
+  // What labelFontSize needs: the one rule for "what size is this label drawn at",
+  // shared with the text-size control (W1.14).
+  const sizeInput = {
+    data: { fontSize: explicitFontSize, size, sticky, label },
+    width: explicitWidth,
+    height: explicitHeight,
+  };
   const note = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.note);
   const task = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.task);
   // First image attachment only — a small cover thumbnail, not a gallery, matching
@@ -257,6 +268,10 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     collapsed ? getDescendantIds(s.edges, id).length : 0,
   );
   const isEditing = useEditorStore((s) => s.editingNodeId === id);
+  // The side this node's child branches leave from (the "knot"), where its collapse
+  // chevron sits — a primitive (Position string or null), from a memoised map.
+  const knotPosition = useEditorStore((s) => getPrimaryFanSide(s.nodes, s.edges, id));
+  const { hovered, hoverProps } = useNodeHover(id);
   // Remote collaborators (if any) who currently have this node selected — [] in
   // solo mode. Only the first is rendered as a ring (with their name in its title,
   // so it isn't just an anonymous color once more than one collaborator is
@@ -264,12 +279,13 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   // that stacking several rings isn't worth the extra visual complexity.
   const remoteSelectors = useRemoteSelectors(id);
   const remoteSelectorTitle = remoteSelectors[0] ? `Selected by ${remoteSelectors[0].name}` : undefined;
-  // True while the user is dragging a connection that started on a DIFFERENT node —
-  // used to turn this node's entire body into a drop target for the duration, so a
-  // link can end anywhere on the node, not just on its border strips.
-  const isConnectionTarget = useConnection(
-    (c) => c.inProgress && c.fromNode?.id !== id,
+  // This node's part in a connection drag, if one is in progress: "source" (it
+  // started here) or "target" (any other node). Every target turns its whole body
+  // into a drop target for the duration, so a link can end anywhere on it.
+  const connectionRole = useConnection((c) =>
+    !c.inProgress ? null : c.fromNode?.id === id ? "source" : "target",
   );
+  const isConnectionTarget = connectionRole === "target";
 
   const readOnly = useEditorStore((s) => s.readOnly);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
@@ -280,6 +296,9 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   const addDirectionalNode = useEditorStore((s) => s.addDirectionalNode);
 
   const editableRef = useRef<HTMLDivElement>(null);
+  // A sticky note re-fits and re-aligns its text while it's typed, so it follows
+  // the live text during an edit (null = use the committed label).
+  const [liveText, setLiveText] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isEditing || !editableRef.current) return;
@@ -303,10 +322,35 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     return () => cancelAnimationFrame(frame);
   }, [isEditing, id]);
 
-  function commitEdit() {
-    const text = (editableRef.current ? getEditableText(editableRef.current) : "").trim();
-    updateNodeLabel(id, text);
+  // Polygon shapes have a fixed box (see SHAPE_DEFAULT_WIDTH), so their label is
+  // shrunk until it fits the shape's safe zone instead of spilling past the outline
+  // and being clipped — a long label, or Burmese with its taller lines, used to.
+  // Computed up here because hooks can't sit after the early returns below.
+  const polygonRef = useRef<HTMLDivElement>(null);
+  const polygonRowRef = useRef<HTMLDivElement>(null);
+  const isPolygonCard = POLYGON_SHAPES.has(shape) && !imageOnly && !fileOnly && !textOnly && !sticky;
+  const polygonBoxWidth = explicitWidth != null && explicitHeight != null ? explicitWidth : SHAPE_DEFAULT_WIDTH[size];
+  const polygonBoxHeight =
+    explicitWidth != null && explicitHeight != null ? explicitHeight : polygonBoxWidth * (SHAPE_ASPECT[shape] ?? 1);
+  const fittedPolygonFontSize = useFitFontSize(
+    polygonRef,
+    polygonRowRef,
+    dynamicFontSize(polygonBoxHeight),
+    isPolygonCard && explicitFontSize == null,
+    `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}`,
+  );
+
+  function commitEdit(rawText: string) {
+    const text = rawText.trim();
     setEditingNode(null);
+    // A text box with nothing in it is invisible on the canvas — instead of leaving an
+    // empty node lying around, remove it (through the normal delete path, so Undo
+    // brings it back). Cards and stickies keep their visible "Empty idea/note" frame.
+    if (textOnly && text === "" && !useEditorStore.getState().edges.some((e) => e.source === id)) {
+      deleteNodeWithUndo(id, "Empty text box removed");
+      return;
+    }
+    updateNodeLabel(id, text);
   }
 
   // Shared by both render paths: the four invisible border strips that let a
@@ -317,94 +361,38 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
       {HANDLE_STRIPS.map((strip) => (
         <Handle key={strip.id} type="source" id={strip.id} position={strip.position} style={strip.style} />
       ))}
-      {isConnectionTarget && (
-        <Handle
-          type="target"
-          id="drop"
-          position={Position.Left}
-          isConnectableStart={false}
-          style={{
-            position: "absolute",
-            inset: 0,
-            transform: "none",
-            width: "100%",
-            height: "100%",
-            borderRadius: 12,
-            background: "transparent",
-            border: "none",
-            zIndex: 10,
-          }}
-        />
-      )}
+      {isConnectionTarget && <ConnectionDropTarget />}
     </>
   );
 
-  const infoButton = (
-    <button
-      type="button"
-      className="absolute -top-3 -right-3 flex size-6 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground group-hover:opacity-100"
-      onClick={(e) => {
-        e.stopPropagation();
-        setInspectorNode(id);
-      }}
-      aria-label="Open details"
-    >
-      <Info className="size-3.5" />
-    </button>
-  );
-
-  // One-tap "add something in this exact direction," shown only while selected —
-  // complements (doesn't replace) dragging from the border strips above. Left/right
-  // add a real hierarchy child on that explicit side; up/down add a link connection,
-  // since the LR tree layout has no vertical-branching concept. Positioned further
-  // out than the existing corner info button and the right-side collapse toggle so
-  // none of the three ever overlap.
-  const directionalArrows = selected && !readOnly && (
+  // The floating controls (see node-chrome.tsx for the layout rules). The "+" set is
+  // mounted only for the selected node, or as a 60% preview on the one hovered node,
+  // and never while editing, dragging or read-only. The chevron shows on any kind of
+  // node with children — read-only viewers can still fold branches locally.
+  const knot = childCount > 0 ? directionOfPosition(knotPosition ?? Position.Right) : null;
+  // Kept mounted while a connection drags out of one of them — unmounting the "+" it
+  // started from would cut the drag off.
+  const showAdds =
+    !readOnly && !isEditing && !dragging && (selected || hovered || connectionRole === "source");
+  const renderChrome = (directions: readonly AddDirection[]) => (
     <>
-      <button
-        type="button"
-        className="absolute -top-9 left-1/2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "up");
-        }}
-        aria-label="Add idea above"
-      >
-        <ArrowUp className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        className="absolute -bottom-9 left-1/2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "down");
-        }}
-        aria-label="Add idea below"
-      >
-        <ArrowDown className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        className="absolute top-1/2 -left-9 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "left");
-        }}
-        aria-label="Add idea to the left"
-      >
-        <ArrowLeft className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        className="absolute top-1/2 -right-9 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-        onClick={(e) => {
-          e.stopPropagation();
-          addDirectionalNode(id, "right");
-        }}
-        aria-label="Add idea to the right"
-      >
-        <ArrowRight className="size-3.5" />
-      </button>
+      <InfoButton visible={selected} atBottom={knot === "up"} onOpen={() => setInspectorNode(id)} />
+      {knot && (
+        <CollapseToggle
+          side={knot}
+          collapsed={collapsed}
+          hiddenCount={hiddenDescendantCount}
+          onToggle={() => toggleCollapsed(id)}
+        />
+      )}
+      {showAdds && (
+        <SideAddButtons
+          directions={directions}
+          knot={knot}
+          dimmed={!selected}
+          onAdd={(direction) => addDirectionalNode(id, direction)}
+        />
+      )}
     </>
   );
 
@@ -418,6 +406,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     const hasExplicitSize = explicitWidth != null && explicitHeight != null;
     return (
       <div
+        {...hoverProps}
         className={cn("group relative", hasExplicitSize && "size-full")}
         title={remoteSelectorTitle}
         style={{
@@ -461,8 +450,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
             <ImageIcon className="size-6 animate-pulse" />
           </div>
         )}
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
         {/* Rendered LAST so its corner handles sit above the connection strips in
             DOM order — the strips have pointer-events:all and would otherwise
             intercept a corner drag (starting a new connection instead of resizing).
@@ -498,7 +486,8 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     return (
       <div
-        className="group relative flex items-center gap-2 rounded-lg border-2 bg-card px-3 py-2 shadow-sm transition-shadow hover:shadow-md"
+        {...hoverProps}
+        className="group relative flex items-center gap-2 rounded-lg border-2 bg-card px-3 py-2 shadow-elev-1 transition-shadow hover:shadow-elev-2"
         title={remoteSelectorTitle}
         style={{
           borderColor: selected ? (color ?? "var(--primary)") : "var(--border)",
@@ -513,8 +502,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           <div className="max-w-[180px] truncate text-sm font-medium">{label || "Untitled file"}</div>
           {fileSize != null && <div className="text-muted-foreground text-xs">{sizeLabel}</div>}
         </div>
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
       </div>
     );
   }
@@ -529,12 +517,21 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
     // Once manually resized, the text tracks the box's actual height instead of
     // staying frozen at the small/medium/large preset (same treatment as the
     // main card render path below) — unless the user has set an explicit size.
-    const fontSize = explicitFontSize ?? (hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
+    const fontSize = labelFontSize(sizeInput);
     return (
       <div
-        className={cn("group relative", hasExplicitSize && "size-full")}
+        {...hoverProps}
+        className={cn(
+          "group relative",
+          hasExplicitSize && "size-full",
+          selected && SELECTION_OUTLINE,
+          // Outside a collaborator's ring (which takes the 2–4px band) when both show.
+          selected && remoteSelectors[0] && "outline-offset-[6px]",
+        )}
         title={remoteSelectorTitle}
+        data-label-px={effectiveFontSize(sizeInput)}
         style={{
+          color: textColorOverride,
           boxShadow: remoteSelectors[0]
             ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
             : undefined,
@@ -544,44 +541,31 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
       >
         {connectionHandles}
         {isEditing ? (
-          <div
+          <EditableLabel
             ref={editableRef}
-            contentEditable
-            suppressContentEditableWarning
+            initialText={label}
             className={cn(
               "leading-snug whitespace-pre-wrap outline-none",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : cn("min-w-[4ch]", SIZE_WIDTH[size]),
             )}
-            onBlur={commitEdit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) insertLineBreakAtCaret();
-                else (e.target as HTMLDivElement).blur();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                (e.target as HTMLDivElement).blur();
-              }
-              e.stopPropagation();
-            }}
-          >
-            {label}
-          </div>
+            onCommit={commitEdit}
+          />
         ) : (
           <span
+            lang={myanmar.lang}
             className={cn(
               "block leading-snug break-words whitespace-pre-wrap",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
               !label && "text-muted-foreground italic",
+              myanmar.className,
             )}
           >
             {label || "Empty text"}
           </span>
         )}
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
             color={color ?? "var(--primary)"}
@@ -600,67 +584,91 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   // computed for contrast against whichever palette color this note has.
   if (sticky) {
     const hasExplicitSize = explicitWidth != null && explicitHeight != null;
+    // Old notes without a colour keep the amber they've always shown.
     const bg = color ?? "#f59e0b";
     const textColor = readableTextColor(bg);
-    // Once manually resized, the text tracks the box's actual height instead of
-    // staying frozen at the small/medium/large preset (same treatment as the
-    // main card render path below) — unless the user has set an explicit size.
-    const fontSize = explicitFontSize ?? (hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
+    const text = isEditing && liveText !== null ? liveText : label;
+    // A sized note (every new one is 180×180) fits its text to the paper; an old
+    // content-sized note keeps its S/M/L preset. An explicit text size wins.
+    const fontSize = labelFontSize(sizeInput, { text });
+    const centered = stickyTextCentered(text);
+    const ring = remoteSelectors[0]
+      ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
+      : selected
+        ? `0 0 0 2px var(--card), 0 0 0 4px ${bg}`
+        : null;
+    // Pressing the note's empty paper while typing would blur the editor (ending
+    // the edit); keep editing and move the caret to the end instead. Capture
+    // phase: React Flow's drag handler on the node wrapper stops the mousedown
+    // from bubbling, so a bubble-phase onMouseDown here would never run.
+    const keepEditingOnPaper = (e: React.MouseEvent<HTMLDivElement>) => {
+      const el = editableRef.current;
+      const target = e.target as HTMLElement;
+      if (!isEditing || !el || el.contains(target)) return;
+      if (target.closest("[data-node-chrome], .react-flow__handle, .react-flow__resize-control")) return;
+      e.preventDefault();
+      el.focus();
+      placeCaretAtEnd(el);
+    };
+    const labelClass = cn(
+      "block w-full leading-snug break-words whitespace-pre-wrap",
+      centered ? "text-center" : "text-left",
+      !fontSize && SIZE_TEXT[size],
+      !hasExplicitSize && SIZE_WIDTH[size],
+    );
     return (
       <div
-        className={cn("group relative rounded-lg p-4", hasExplicitSize && "size-full")}
+        {...hoverProps}
+        className={cn(
+          // A grid centres the text block vertically without making the editable
+          // itself a flex box (flex inside contentEditable misplaces the caret).
+          "group relative grid place-items-center rounded-lg p-4 font-semibold",
+          hasExplicitSize && "size-full",
+        )}
         title={remoteSelectorTitle}
+        data-label-px={effectiveFontSize(sizeInput, { text })}
         style={{
           backgroundColor: bg,
           color: textColor,
-          boxShadow: remoteSelectors[0]
-            ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
-            : selected
-              ? `0 0 0 2px var(--card), 0 0 0 4px ${bg}`
-              : undefined,
+          // Selection/collaborator rings first, then the paper's own lift.
+          boxShadow: ring ? `${ring}, var(--elev-note)` : "var(--elev-note)",
           fontSize,
         }}
+        onMouseDownCapture={keepEditingOnPaper}
       >
+        {/* Lifted corners: two soft shadows tucked under the bottom corners, tilted
+            outwards. They sit behind the note's paper (negative z inside React
+            Flow's node wrapper, which is its own stacking context), so only the
+            shadow peeking out below each corner shows. */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute bottom-2.5 left-2 -z-10 h-1/4 w-2/5 -rotate-[4deg] rounded-lg shadow-[0_10px_12px_-2px_oklch(0_0_0/0.22)] dark:shadow-[0_10px_12px_-2px_oklch(0_0_0/0.6)]"
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-2 bottom-2.5 -z-10 h-1/4 w-2/5 rotate-[4deg] rounded-lg shadow-[0_10px_12px_-2px_oklch(0_0_0/0.22)] dark:shadow-[0_10px_12px_-2px_oklch(0_0_0/0.6)]"
+        />
         {connectionHandles}
         {isEditing ? (
-          <div
+          <EditableLabel
             ref={editableRef}
-            contentEditable
-            suppressContentEditableWarning
-            className={cn(
-              "leading-snug whitespace-pre-wrap outline-none",
-              !fontSize && SIZE_TEXT[size],
-              hasExplicitSize ? "size-full" : cn("min-w-[6ch]", SIZE_WIDTH[size]),
-            )}
-            onBlur={commitEdit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) insertLineBreakAtCaret();
-                else (e.target as HTMLDivElement).blur();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                (e.target as HTMLDivElement).blur();
-              }
-              e.stopPropagation();
+            initialText={label}
+            className={cn(labelClass, "min-w-[6ch] outline-none")}
+            onTextChange={setLiveText}
+            onCommit={(t) => {
+              setLiveText(null);
+              commitEdit(t);
             }}
-          >
-            {label}
-          </div>
+          />
         ) : (
           <span
-            className={cn(
-              "block leading-snug break-words whitespace-pre-wrap",
-              !fontSize && SIZE_TEXT[size],
-              hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
-              !label && "italic opacity-60",
-            )}
+            lang={myanmar.lang}
+            className={cn(labelClass, !label && "italic opacity-60", myanmar.className)}
           >
             {label || "Empty note"}
           </span>
         )}
-        {infoButton}
-        {directionalArrows}
+        {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
             color={textColor}
@@ -704,15 +712,17 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   // rectangle/pill card, which only switches to dynamic sizing once manually
   // resized (hasExplicitSize) and otherwise keeps its original preset look. Either
   // way, an explicit user-set size takes priority over both.
-  const computedFontSize =
-    explicitFontSize ??
-    (isPolygon ? dynamicFontSize(polygonHeight) : hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
+  const computedFontSize = labelFontSize(sizeInput, { fitted: isPolygon ? fittedPolygonFontSize : undefined });
 
   return (
     <div
+      {...hoverProps}
+      ref={isPolygon ? polygonRef : undefined}
       className={cn(
         "group relative text-card-foreground transition-shadow",
-        isPolygon ? "overflow-hidden" : hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
+        // `isolate` (not overflow-hidden) keeps the shape SVG's -z-10 inside this card
+        // without clipping the chrome that floats outside it; the label row clips.
+        isPolygon ? "isolate" : hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
         isPolygon ? undefined : SIZE_TEXT[size],
         isPolygon
           ? "bg-transparent"
@@ -724,9 +734,10 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
         // A polygon's shadow is drawn by its own SVG below instead (a box-shadow
         // here would fall across the invisible rectangular bounding box, not the
         // shape's actual silhouette).
-        !isPolygon && (selected ? "shadow-md" : "shadow-sm hover:shadow-md"),
+        !isPolygon && (selected ? "shadow-elev-2" : "shadow-elev-1 hover:shadow-elev-2"),
       )}
       title={remoteSelectorTitle}
+      data-label-px={computedFontSize ?? effectiveFontSize(sizeInput)}
       style={{
         // A polygon's outline is drawn by its own SVG below instead — this div stays
         // borderless so no rectangular edge shows through its points.
@@ -759,15 +770,28 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           className="pointer-events-none absolute inset-0 -z-10 size-full"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
-          style={{ filter: "drop-shadow(0 1px 2px rgb(0 0 0 / 0.12))" }}
+          style={{ filter: "var(--elev-filter)" }}
         >
-          <polygon
-            points={SHAPE_POINTS[shape]}
-            className="fill-card"
-            stroke={selected ? (color ?? "var(--primary)") : "var(--border)"}
-            strokeWidth={selected ? 3 : 2}
-            vectorEffect="non-scaling-stroke"
-          />
+          {shape === "ellipse" ? (
+            <ellipse
+              cx={50}
+              cy={50}
+              rx={48.5}
+              ry={48.5}
+              className="fill-card"
+              stroke={selected ? (color ?? "var(--primary)") : "var(--border)"}
+              strokeWidth={selected ? 3 : 2}
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : (
+            <polygon
+              points={SHAPE_POINTS[shape]}
+              className="fill-card"
+              stroke={selected ? (color ?? "var(--primary)") : "var(--border)"}
+              strokeWidth={selected ? 3 : 2}
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
         </svg>
       )}
 
@@ -798,7 +822,10 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           <img src={imageUrl} alt="" className="mb-2 h-16 w-full rounded-md object-cover" />
         ))}
 
-      <div className={cn("flex items-center gap-2", isPolygon && "size-full justify-center")}>
+      <div
+        ref={isPolygon ? polygonRowRef : undefined}
+        className={cn("flex items-center gap-2", isPolygon && "size-full justify-center overflow-hidden")}
+      >
         {icon ? (
           // An emoji/icon replaces the color dot when set — a bigger, at-a-glance
           // marker. leading-none keeps it vertically centered with the label text.
@@ -812,35 +839,24 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
           />
         )}
         {isEditing ? (
-          <div
+          <EditableLabel
             ref={editableRef}
-            contentEditable
-            suppressContentEditableWarning
+            initialText={label}
+            polygon={isPolygon}
             className={cn(
               "min-w-[2ch] flex-1 leading-snug whitespace-pre-wrap outline-none",
               isPolygon && "text-center",
             )}
-            onBlur={commitEdit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) insertLineBreakAtCaret();
-                else (e.target as HTMLDivElement).blur();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                (e.target as HTMLDivElement).blur();
-              }
-              e.stopPropagation();
-            }}
-          >
-            {label}
-          </div>
+            onCommit={commitEdit}
+          />
         ) : (
           <span
+            lang={myanmar.lang}
             className={cn(
               "flex-1 leading-snug break-words whitespace-pre-wrap",
               isPolygon && "text-center",
               !label && "text-muted-foreground italic",
+              myanmarTextProps(label, { polygon: isPolygon }).className,
             )}
           >
             {label || "Empty idea"}
@@ -860,28 +876,7 @@ function MindmapNodeImpl({ id }: NodeProps<MindmapNodeType>) {
         </div>
       )}
 
-      {infoButton}
-
-      {childCount > 0 && (
-        <button
-          type="button"
-          className={cn(
-            "absolute top-1/2 -right-3 flex size-6 -translate-y-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm transition-colors hover:text-foreground",
-            collapsed && "border-primary text-primary",
-          )}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleCollapsed(id);
-          }}
-          aria-label={collapsed ? "Expand branch" : "Collapse branch"}
-        >
-          {collapsed ? (
-            <span className="text-[10px] font-semibold">{hiddenDescendantCount}</span>
-          ) : (
-            <ChevronRight className="size-3.5 -rotate-90" />
-          )}
-        </button>
-      )}
+      {renderChrome(ALL_DIRECTIONS)}
 
       {/* Same treatment as the image node's resizer above: rendered LAST so its
           corner handles sit above the connection strips (which would otherwise

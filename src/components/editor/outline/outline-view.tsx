@@ -7,6 +7,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useEditorStore } from "@/store/editor-store";
 import { getRootNodes, getChildIds } from "@/lib/mindmap/tree-utils";
 import { cn } from "@/lib/utils";
+import { myanmarTextProps } from "@/lib/i18n/script";
 
 function OutlineRow({ nodeId, depth }: { nodeId: string; depth: number }) {
   const storedLabel = useEditorStore((s) => s.nodes.find((n) => n.id === nodeId)?.data.label ?? "");
@@ -67,7 +68,8 @@ function OutlineRow({ nodeId, depth }: { nodeId: string; depth: number }) {
             setIsFocused(false);
             if (draft !== storedLabel) updateNodeLabel(nodeId, draft);
           }}
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+          lang={myanmarTextProps(displayValue).lang}
+          className={cn("min-w-0 flex-1 bg-transparent text-sm outline-none", myanmarTextProps(displayValue).className)}
         />
       </div>
       {!collapsed && childIds.length > 0 && (

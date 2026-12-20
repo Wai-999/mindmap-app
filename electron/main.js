@@ -5,12 +5,19 @@
 // Fully local/offline by design: this spawns its own Next.js server and its own
 // SQLite database file on the user's own machine (see ensureFirstRunSetup below) —
 // no account or data is shared with any other install or the hosted web deployment.
-const { app, BrowserWindow, dialog, utilityProcess } = require("electron");
+const { app, BrowserWindow, dialog, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
 const { execFileSync } = require("node:child_process");
 const net = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const {
+  resolvePort,
+  backupStamp,
+  backupsToDelete,
+  clampBounds,
+  classifyNavigation,
+} = require("./desktop-utils");
 
 const CONFIG_ENV_TEMPLATE = `# Optional settings for Mindmap. Uncomment and fill in any of these, then quit and
 # reopen the app, to enable the matching feature. Leave everything commented to run
@@ -35,9 +42,16 @@ const CONFIG_ENV_TEMPLATE = `# Optional settings for Mindmap. Uncomment and fill
 // on-disk folder (~/Library/Application Support/Mindmap on macOS, %APPDATA%\Mindmap
 // on Windows) matches what's documented.
 app.setName("Mindmap");
+// Testing only: run against a throwaway data folder instead of the real one (also
+// gives the test run its own single-instance lock, so it can't touch a running copy).
+if (process.env.MINDMAP_USER_DATA_DIR) {
+  app.setPath("userData", path.resolve(process.env.MINDMAP_USER_DATA_DIR));
+}
 
 let serverProcess = null;
 let mainWindow = null;
+// Origin of the page the window is allowed to show (set once the server is up).
+let appOrigin = null;
 
 function getResourcesRoot() {
   // Packaged: electron-builder's extraResources land in Contents/Resources (macOS)
@@ -72,6 +86,54 @@ function getFreePort() {
   });
 }
 
+function isPortFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
+}
+
+function readConfig(userDataDir) {
+  const configPath = path.join(userDataDir, "config.json");
+  try {
+    return fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, "utf8")) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeConfig(userDataDir, config) {
+  fs.writeFileSync(path.join(userDataDir, "config.json"), JSON.stringify(config, null, 2));
+}
+
+// Copies the database (and any WAL/SHM side files from an unclean shutdown, so the
+// copy is consistent) aside before the server opens it. Runs before the server is
+// forked, and the single-instance lock means no other process has the file open.
+// Keeps the newest five. Never blocks startup: a failed backup is only logged.
+let backedUpThisLaunch = false;
+function backupDatabase(userDataDir, dbPath) {
+  if (backedUpThisLaunch) return;
+  backedUpThisLaunch = true;
+  try {
+    if (!fs.existsSync(dbPath)) return;
+    const backupsDir = path.join(userDataDir, "backups");
+    const target = path.join(backupsDir, `launch-${backupStamp(new Date())}`);
+    fs.mkdirSync(target, { recursive: true });
+    for (const suffix of ["", "-wal", "-shm"]) {
+      if (fs.existsSync(dbPath + suffix)) {
+        fs.copyFileSync(dbPath + suffix, path.join(target, path.basename(dbPath) + suffix));
+      }
+    }
+    for (const old of backupsToDelete(fs.readdirSync(backupsDir), 5)) {
+      fs.rmSync(path.join(backupsDir, old), { recursive: true, force: true });
+    }
+  } catch (err) {
+    console.error("Launch backup failed:", err);
+  }
+}
+
 // Hand-rolled on purpose — a handful of `key=value` lines doesn't need the `dotenv`
 // package, and this only ever reads a file this same app wrote the template for.
 function parseEnvFile(filePath) {
@@ -101,11 +163,9 @@ function ensureFirstRunSetup(userDataDir) {
     fs.copyFileSync(getTemplateDbPath(), dbPath);
   }
 
-  const configPath = path.join(userDataDir, "config.json");
-  let config = {};
-  if (fs.existsSync(configPath)) {
-    config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-  }
+  backupDatabase(userDataDir, dbPath);
+
+  const config = readConfig(userDataDir);
   if (!config.nextAuthSecret) {
     config.nextAuthSecret = crypto.randomBytes(32).toString("base64");
   }
@@ -138,15 +198,25 @@ function ensureFirstRunSetup(userDataDir) {
     delete config.extractedVersion; // retire the old version-based key
   }
 
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+  writeConfig(userDataDir, config);
 
-  return { dbPath, nextAuthSecret: config.nextAuthSecret, envPath, serverPath: path.join(appDir, "server.js") };
+  return { config, dbPath, nextAuthSecret: config.nextAuthSecret, envPath, serverPath: path.join(appDir, "server.js") };
 }
 
-async function startServer(userDataDir) {
-  const { dbPath, nextAuthSecret, envPath, serverPath } = ensureFirstRunSetup(userDataDir);
-  const port = await getFreePort();
+async function startServer(userDataDir, { forceNewPort = false } = {}) {
+  const { config, dbPath, nextAuthSecret, envPath, serverPath } = ensureFirstRunSetup(userDataDir);
+  const { port, changed } = await resolvePort(forceNewPort ? undefined : config.port, {
+    isPortFree,
+    getFreePort,
+    randomInt: (n) => crypto.randomInt(n),
+  });
+  if (changed) writeConfig(userDataDir, { ...readConfig(userDataDir), port });
   const userEnv = parseEnvFile(envPath);
+  const origin = `http://127.0.0.1:${port}`;
+  // Per-launch secret, handed to the server via env and to this app's own window as
+  // an httpOnly cookie (see createWindow). Requests without it are refused by the
+  // local-server guard (src/lib/local-guard.ts) — e.g. from the user's web browser.
+  const launchSecret = crypto.randomBytes(32).toString("base64url");
 
   // utilityProcess.fork (not child_process.spawn of the Electron binary) is
   // Electron's supported, cross-platform way to run a Node script inside a
@@ -164,14 +234,17 @@ async function startServer(userDataDir) {
       HOSTNAME: "127.0.0.1",
       DATABASE_URL: `file:${dbPath}`,
       NEXTAUTH_SECRET: nextAuthSecret,
-      NEXTAUTH_URL: `http://127.0.0.1:${port}`,
+      NEXTAUTH_URL: origin,
       // Auth.js v5 only auto-trusts the request Host header when AUTH_URL/
       // AUTH_TRUST_HOST is set or NODE_ENV isn't "production" (see
-      // @auth/core/lib/utils/env.js) — none of which hold here otherwise, since this
-      // runs on a random loopback port with NODE_ENV=production. Safe to trust
-      // unconditionally: the server only ever binds 127.0.0.1, so no external request
-      // could spoof the Host header in the first place.
+      // @auth/core/lib/utils/env.js). Binding 127.0.0.1 alone does NOT make the Host
+      // header trustworthy — a page in the user's own browser can reach this port,
+      // and DNS rebinding can send any Host. The local-server guard
+      // (src/lib/local-guard.ts, run by middleware for every request) rejects any
+      // Host other than this exact loopback origin, which is what makes trusting it safe.
       AUTH_TRUST_HOST: "true",
+      LOCAL_ORIGIN: origin,
+      LOCAL_LAUNCH_SECRET: launchSecret,
       // One person, own machine — see LOCAL_NO_AUTH in src/lib/auth.ts. Auto-logs
       // into a single local account instead of showing a sign-in screen there's
       // nothing to actually protect from.
@@ -191,7 +264,34 @@ async function startServer(userDataDir) {
   child.stderr.pipe(serverLog, { end: false });
 
   serverProcess = child;
-  return port;
+  return { port, origin, launchSecret, child };
+}
+
+// Resolves once the server accepts connections; rejects early if the child exits
+// first (e.g. the port was taken between our probe and its listen — EADDRINUSE).
+function waitForServerOrExit(port, child) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onExit = (code) => {
+      if (settled) return;
+      settled = true;
+      reject(Object.assign(new Error(`Local server exited early (code ${code})`), { serverExited: true }));
+    };
+    child.once("exit", onExit);
+    waitForServer(port).then(
+      () => {
+        if (settled) return;
+        settled = true;
+        child.removeListener("exit", onExit);
+        resolve();
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      },
+    );
+  });
 }
 
 function waitForServer(port, { attempts = 40, intervalMs = 250 } = {}) {
@@ -213,19 +313,64 @@ function waitForServer(port, { attempts = 40, intervalMs = 250 } = {}) {
   });
 }
 
+function lockNavigation(win) {
+  // Links inside notes must open in the user's browser, not replace the editor
+  // (and never navigate the app window to an arbitrary site or scheme).
+  win.webContents.on("will-navigate", (event, url) => {
+    const verdict = classifyNavigation(url, appOrigin);
+    if (verdict === "allow") return;
+    event.preventDefault();
+    if (verdict === "external") void shell.openExternal(url);
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    const verdict = classifyNavigation(url, appOrigin);
+    if (verdict === "allow") return { action: "allow" };
+    if (verdict === "external") void shell.openExternal(url);
+    return { action: "deny" };
+  });
+}
+
+function rememberWindowBounds(win, userDataDir) {
+  win.on("close", () => {
+    try {
+      const config = readConfig(userDataDir);
+      config.window = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+      writeConfig(userDataDir, config);
+    } catch (err) {
+      console.error("Could not save window position:", err);
+    }
+  });
+}
+
 async function createWindow() {
+  const userDataDir = app.getPath("userData");
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const savedWindow = readConfig(userDataDir).window;
+  const bounds = clampBounds(
+    savedWindow,
+    screen.getAllDisplays().map((d) => d.workArea),
+  );
+
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    ...(bounds ?? {}),
     minWidth: 900,
     minHeight: 600,
     title: "Mindmap",
-    backgroundColor: "#0a0a0a",
+    // Shown only once the first frame is painted, on a background matching the OS
+    // appearance — no white or black flash at launch.
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
+  if (savedWindow?.maximized) mainWindow.maximize();
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  lockNavigation(mainWindow);
+  rememberWindowBounds(mainWindow, userDataDir);
 
   mainWindow.loadFile(path.join(__dirname, "loading.html"));
   mainWindow.on("closed", () => {
@@ -237,13 +382,37 @@ async function createWindow() {
     if (startUrl) {
       // electron:dev — point at an already-running `npm run dev` server instead of
       // spawning the standalone build, for a fast main-process/window testing loop.
+      appOrigin = new URL(startUrl).origin;
       await mainWindow.loadURL(startUrl);
       return;
     }
 
-    const port = await startServer(app.getPath("userData"));
-    await waitForServer(port);
-    await mainWindow.loadURL(`http://127.0.0.1:${port}`);
+    // macOS keeps the app (and its server) running after the last window closes;
+    // re-opening from the Dock just needs a new window on the same server.
+    if (serverProcess && appOrigin) {
+      await mainWindow.loadURL(appOrigin);
+      return;
+    }
+
+    let server = await startServer(userDataDir);
+    try {
+      await waitForServerOrExit(server.port, server.child);
+    } catch (err) {
+      if (!err.serverExited) throw err;
+      // Most likely the saved port was grabbed between our probe and the server's
+      // listen (EADDRINUSE). Retry once on a fresh port.
+      server = await startServer(userDataDir, { forceNewPort: true });
+      await waitForServerOrExit(server.port, server.child);
+    }
+    appOrigin = server.origin;
+    await session.defaultSession.cookies.set({
+      url: server.origin,
+      name: "mm_launch",
+      value: server.launchSecret,
+      httpOnly: true,
+      sameSite: "strict",
+    });
+    await mainWindow.loadURL(server.origin);
   } catch (err) {
     dialog.showErrorBox(
       "Mindmap couldn't start",

@@ -3,15 +3,32 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { applyNodeChanges, applyEdgeChanges } from "@xyflow/react";
 import type { NodeChange, EdgeChange } from "@xyflow/react";
 
-import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeSize, AttachmentRecord } from "@/types/mindmap";
+import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeShape, NodeSize, AttachmentRecord } from "@/types/mindmap";
 import { generateNodeId, generateEdgeId } from "@/lib/mindmap/id";
-import { getParentId, getSubtreeIds, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
-import { pickChildSide, countChildrenOnSide, type BranchSide } from "@/lib/mindmap/branch-side";
+import { getChildIds, getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
+import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
+import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
+import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
+import { connectionBlocker, planSelectedConnections } from "@/lib/mindmap/connections";
+import {
+  DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT,
+  DEFAULT_NODE_WIDTH as NEW_CARD_WIDTH,
+  NOTE_DEFAULT_COLOR,
+  NOTE_DEFAULT_SIZE,
+} from "@/lib/mindmap/defaults";
+import { POLYGON_SHAPES, SHAPE_ASPECT, SHAPE_DEFAULT_WIDTH } from "@/lib/mindmap/shapes";
 import { useHistoryStore } from "@/store/history-store";
 
-export type SaveStatus = "idle" | "saving" | "saved" | "error";
+// "offline": the browser reports no network — edits are queued locally and sent on reconnect.
+// "blocked": the server refused the content itself (400 invalid / 413 too large);
+// retrying the same content can't succeed, so autosave waits for the next edit.
+export type SaveStatus = "idle" | "saving" | "saved" | "error" | "offline" | "blocked";
+
+
+const STYLE_KEYS = ["color", "textColor", "size", "fontSize", "shape", "icon"] as const;
+export type NodeStylePatch = Partial<Pick<MindmapNodeData, (typeof STYLE_KEYS)[number]>>;
 
 interface EditorState {
   mindmapId: string | null;
@@ -83,6 +100,10 @@ interface EditorState {
   updateNodeShape: (id: string, shape: MindmapNodeData["shape"]) => void;
   updateNodeSize: (id: string, size: MindmapNodeData["size"]) => void;
   updateNodeFontSize: (id: string, fontSize: MindmapNodeData["fontSize"]) => void;
+  // Any mix of a node's look (colour, text colour, size, text size, shape, icon) in
+  // one undo step; a no-op (no history, no save) when nothing actually changes. The
+  // single-field updaters above are shorthands for it.
+  updateNodeStyle: (id: string, patch: NodeStylePatch) => void;
   updateNodeIcon: (id: string, icon: MindmapNodeData["icon"]) => void;
   updateNodeNote: (id: string, note: string) => void;
   updateNodeTask: (id: string, task: MindmapNodeData["task"]) => void;
@@ -110,6 +131,9 @@ interface EditorState {
   // vertically), so those create a link connection instead — still visually "in that
   // direction," just not part of the structural tree.
   addDirectionalNode: (nodeId: string, direction: "up" | "down" | "left" | "right") => string | null;
+  // A new idea card right before/after refId among its parent's children (null for a
+  // root, which has no siblings): one undo step, selected and in edit mode.
+  insertSibling: (refId: string, where: "before" | "after") => string | null;
   // A new independent primary idea — no parent edge. Also the fallback target when
   // addSiblingNode is called on a root (a root's "sibling" is a new root).
   // `at` is a flow-coordinate point to center the new idea on (e.g. a double-clicked
@@ -128,6 +152,10 @@ interface EditorState {
   // becoming a strict parent/child relationship. Returns the new node's id, or null
   // if rejected (missing source node, or readOnly).
   addLinkedNode: (fromNodeId: string, position: { x: number; y: number }) => string | null;
+  // "Connect selected": links each selected idea to the primary (last-selected) one —
+  // for two, a single link — skipping pairs already connected. One undo step;
+  // returns how many links were added.
+  connectSelectedNodes: () => number;
   // A standalone file node placed on the canvas — parentless, like a root. `label`
   // is the original filename, kept for the outline view/exports. `isImage` (the
   // upload's mime type, checked by the caller) decides which of the two render
@@ -148,6 +176,9 @@ interface EditorState {
   // straight into edit mode, same as addTextNode. `at` centers it on a point
   // (cursor/viewport), else falls back to the same computed spot addRootNode uses.
   addStickyNote: (at?: { x: number; y: number }) => string | null;
+  // A standalone shape (Insert ▸ Shapes): a parentless idea in that shape, centred
+  // on the point, selected and ready to type into. "rounded" is the plain card.
+  addShapeNode: (shape: NodeShape, at?: { x: number; y: number }) => string | null;
   removeLinkEdge: (edgeId: string) => void;
   // Re-targets an existing link edge's endpoints (dragging one end to a different
   // node) — never applies to hierarchy edges, which only change via the structural
@@ -155,7 +186,9 @@ interface EditorState {
   reconnectLinkEdge: (edgeId: string, newSource: string, newTarget: string) => void;
   deleteNodeAndSubtree: (nodeId: string) => void;
   duplicateSubtree: (nodeId: string) => string | null;
-  applyLayout: (positions: Record<string, { x: number; y: number }>) => void;
+  // `mode` (when given) is stamped onto every affected root's data.layout in the same
+  // step, so branch lines dock the way that layout reads (see edge-docking.ts).
+  applyLayout: (positions: Record<string, { x: number; y: number }>, mode?: "LR" | "TB" | "radial") => void;
   // Wholesale swap for import — unlike loadMindmap, this is a real edit: it commits
   // history (so import is one Undo away) and marks the canvas dirty for autosave,
   // rather than treating the new content as "just synced from the server."
@@ -189,6 +222,21 @@ interface EditorState {
 // Exported for the unit tests that assert cursor-relative placement.
 export const ROOT_AT_CURSOR_OFFSET = { x: 60, y: 21 };
 
+// Where a new standalone item of size w×h goes: centred on the point it was asked
+// for (or the last pointer position on the canvas), else below everything.
+function standalonePosition(
+  nodes: MindmapNode[],
+  at: { x: number; y: number } | undefined,
+  w: number,
+  h: number,
+): { x: number; y: number } {
+  const cursor = at ?? getLastCanvasPoint();
+  if (cursor) return { x: cursor.x - w / 2, y: cursor.y - h / 2 };
+  const minX = nodes.length > 0 ? Math.min(...nodes.map((n) => n.position.x)) : 0;
+  const maxY = nodes.length > 0 ? Math.max(...nodes.map((n) => n.position.y)) : 0;
+  return { x: minX, y: maxY + 160 };
+}
+
 // Fallback rendered height per size preset, used only when a reference node hasn't
 // been measured yet (React Flow's ResizeObserver fills in node.measured after first
 // render, which covers every realistic case here — the reference node was already on
@@ -204,6 +252,176 @@ function computeChildPosition(parent: MindmapNode, side: BranchSide, siblingsOnS
     x: parent.position.x + sign * horizontalGap,
     y: parent.position.y + siblingsOnSameSide * verticalGap,
   };
+}
+
+// The "+" on the side of a (non-root) node that points back at its own parent: the
+// usual sideways step would drop the new child onto the grandparent's branch, so it
+// goes directly below the node instead (stacked under any already placed there).
+function facesOwnParent(nodes: MindmapNode[], edges: MindmapEdge[], node: MindmapNode, side: BranchSide) {
+  const parentId = getParentId(edges, node.id);
+  const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
+  return parent ? sideOf(parent, node) === side : false;
+}
+
+function positionBelow(nodes: MindmapNode[], edges: MindmapEdge[], node: MindmapNode) {
+  const height = node.measured?.height ?? node.height ?? DEFAULT_NODE_HEIGHT[node.data.size ?? "medium"];
+  const stacked = edges.filter((e) => {
+    if (e.source !== node.id || !isHierarchyEdge(e)) return false;
+    const child = nodes.find((n) => n.id === e.target);
+    return child ? child.position.x === node.position.x && child.position.y > node.position.y : false;
+  }).length;
+  return { x: node.position.x, y: node.position.y + height + 24 + stacked * 70 };
+}
+
+// ── Structural insertion (up/down "+" on idea cards, Enter, Cmd/Ctrl+Arrow) ──────────
+
+function nodeExtent(node: MindmapNode, axis: StackAxis): number {
+  return axis === "y"
+    ? (node.height ?? node.measured?.height ?? DEFAULT_NODE_HEIGHT[node.data.size ?? "medium"])
+    : (node.width ?? node.measured?.width ?? NEW_CARD_WIDTH);
+}
+
+// Siblings stack vertically in left-right (and radial) trees, horizontally in
+// top-to-bottom ones — "before/after" follows the stack.
+function stackAxis(nodes: MindmapNode[], edges: MindmapEdge[], nodeId: string): StackAxis {
+  return getTreeLayoutModes(nodes, edges).get(nodeId) === "TB" ? "x" : "y";
+}
+
+const STACK_GAP = 24;
+// Root first/last child: one sibling pitch beyond the current end of that side's stack.
+const ROOT_STACK_PITCH = 90;
+
+interface Insertion {
+  nodes: MindmapNode[];
+  edges: MindmapEdge[];
+  id: string;
+}
+
+/**
+ * A new idea card inserted right before/after `refId` among its parent's children:
+ * placed in line with it (24px clear of it — and, before it, 16px clear of the
+ * previous sibling), with every later same-side sibling and its subtree moved along
+ * just enough to fit (makeRoom). The node and its hierarchy edge are spliced next to
+ * the reference's own, so the outline, exports and Tidy keep this order.
+ */
+function planSiblingInsert(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  refId: string,
+  where: "before" | "after",
+): Insertion | null {
+  const ref = nodes.find((n) => n.id === refId);
+  const parentId = getParentId(edges, refId);
+  const parent = parentId ? nodes.find((n) => n.id === parentId) : undefined;
+  if (!ref || !parentId || !parent) return null;
+
+  const axis = stackAxis(nodes, edges, refId);
+  const newSize = axis === "y" ? NEW_CARD_HEIGHT : NEW_CARD_WIDTH;
+  const refStart = ref.position[axis];
+  const side = sideOf(ref, parent);
+  const stack = getChildIds(edges, parentId)
+    .map((id) => nodes.find((n) => n.id === id))
+    .filter((n): n is MindmapNode => !!n && (axis === "x" || sideOf(n, parent) === side));
+
+  let insertAt: number;
+  let laterIds: string[];
+  if (where === "after") {
+    insertAt = refStart + nodeExtent(ref, axis) + STACK_GAP;
+    laterIds = stack.filter((n) => n.id !== refId && n.position[axis] > refStart).map((n) => n.id);
+  } else {
+    const previous = stack
+      .filter((n) => n.id !== refId && n.position[axis] < refStart)
+      .sort((a, b) => b.position[axis] - a.position[axis])[0];
+    const desired = refStart - newSize - STACK_GAP;
+    insertAt = previous
+      ? Math.max(desired, previous.position[axis] + nodeExtent(previous, axis) + MAKE_ROOM_GAP)
+      : desired;
+    laterIds = stack.filter((n) => n.position[axis] >= refStart).map((n) => n.id);
+  }
+
+  const id = generateNodeId();
+  const newNode: MindmapNode = {
+    id,
+    type: "mindmapNode",
+    position: axis === "y" ? { x: ref.position.x, y: insertAt } : { x: insertAt, y: ref.position.y },
+    data: { label: "", color: resolveNewNodeColor(nodes, edges, parentId) },
+  };
+  const newEdge: MindmapEdge = { id: generateEdgeId(parentId, id), type: "mindmapEdge", source: parentId, target: id };
+
+  const nextNodes = [...makeRoom(nodes, edges, laterIds, insertAt, newSize, axis)];
+  const nodeIndex = nextNodes.findIndex((n) => n.id === refId);
+  nextNodes.splice(where === "before" ? nodeIndex : nodeIndex + 1, 0, newNode);
+  const nextEdges = [...edges];
+  const edgeIndex = nextEdges.findIndex((e) => isHierarchyEdge(e) && e.target === refId);
+  nextEdges.splice(where === "before" ? edgeIndex : edgeIndex + 1, 0, newEdge);
+
+  return { nodes: nextNodes, edges: nextEdges, id };
+}
+
+/**
+ * Up/down on a root: a new FIRST (up) or LAST (down) child, at the top/bottom end of
+ * its stack of branches (left-right trees), or the left/right end of the row
+ * (top-to-bottom trees).
+ */
+function planRootEndChild(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  rootId: string,
+  end: "first" | "last",
+): Insertion | null {
+  const root = nodes.find((n) => n.id === rootId);
+  if (!root) return null;
+
+  const axis = stackAxis(nodes, edges, rootId);
+  const children = getChildIds(edges, rootId)
+    .map((id) => nodes.find((n) => n.id === id))
+    .filter((n): n is MindmapNode => !!n);
+  // "First/last" is read off the stack the user can see: when every branch is on one
+  // side, that side; only a two-sided (or empty) root falls back to the balancing rule.
+  const usedSides = new Set(children.map((n) => sideOf(n, root)));
+  const side = usedSides.size === 1 ? [...usedSides][0] : pickChildSide(nodes, edges, rootId);
+  const stack = children.filter((n) => axis === "x" || sideOf(n, root) === side);
+
+  let position: { x: number; y: number };
+  if (stack.length === 0) {
+    const beside = computeChildPosition(root, side, 0);
+    position =
+      axis === "y"
+        ? { x: beside.x, y: root.position.y + (end === "first" ? -ROOT_STACK_PITCH : ROOT_STACK_PITCH) }
+        : { x: root.position.x, y: root.position.y + nodeExtent(root, "y") + ROOT_STACK_PITCH };
+  } else {
+    const sorted = [...stack].sort((a, b) => a.position[axis] - b.position[axis]);
+    const anchor = end === "first" ? sorted[0] : sorted[sorted.length - 1];
+    const pitch = axis === "y" ? ROOT_STACK_PITCH : NEW_CARD_WIDTH + STACK_GAP;
+    const along =
+      end === "first"
+        ? anchor.position[axis] - pitch
+        : anchor.position[axis] + Math.max(pitch, nodeExtent(anchor, axis) + STACK_GAP);
+    position = axis === "y" ? { x: anchor.position.x, y: along } : { x: along, y: anchor.position.y };
+  }
+
+  const id = generateNodeId();
+  const newNode: MindmapNode = {
+    id,
+    type: "mindmapNode",
+    position,
+    data: { label: "", color: resolveNewNodeColor(nodes, edges, rootId) },
+  };
+  const newEdge: MindmapEdge = { id: generateEdgeId(rootId, id), type: "mindmapEdge", source: rootId, target: id };
+
+  const nextEdges = [...edges];
+  const firstChildEdge = nextEdges.findIndex((e) => isHierarchyEdge(e) && e.source === rootId);
+  if (end === "first" && firstChildEdge !== -1) nextEdges.splice(firstChildEdge, 0, newEdge);
+  else nextEdges.push(newEdge);
+
+  return { nodes: [...nodes, newNode], edges: nextEdges, id };
+}
+
+// Text boxes, stickies, images and files keep their original up/down behaviour (a
+// linked note in that direction); only idea cards treat up/down as tree structure.
+function isIdeaCard(node: MindmapNode): boolean {
+  const d = node.data;
+  return !d.textOnly && !d.sticky && !d.imageOnly && !d.fileOnly;
 }
 
 function commitHistory(nodes: MindmapNode[], edges: MindmapEdge[]) {
@@ -347,71 +565,28 @@ export const useEditorStore = create<EditorState>()(
       }));
     },
 
-    updateNodeColor: (id, color) => {
+    updateNodeColor: (id, color) => get().updateNodeStyle(id, { color }),
+
+    updateNodeShape: (id, shape) => get().updateNodeStyle(id, { shape }),
+
+    updateNodeSize: (id, size) => get().updateNodeStyle(id, { size }),
+
+    updateNodeFontSize: (id, fontSize) => get().updateNodeStyle(id, { fontSize }),
+
+    updateNodeIcon: (id, icon) => get().updateNodeStyle(id, { icon }),
+
+    updateNodeStyle: (id, patch) => {
       const state = get();
       if (state.readOnly) return;
       const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.color === color) return;
+      if (!target) return;
+      const changes = STYLE_KEYS.filter((k) => k in patch && patch[k] !== target.data[k]);
+      if (changes.length === 0) return;
 
       commitHistory(state.nodes, state.edges);
+      const next = Object.fromEntries(changes.map((k) => [k, patch[k]]));
       set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, color } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeShape: (id, shape) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.shape === shape) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, shape } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeSize: (id, size) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.size === size) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, size } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeFontSize: (id, fontSize) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.fontSize === fontSize) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, fontSize } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeIcon: (id, icon) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.icon === icon) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, icon } } : n)),
+        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...next } } : n)),
         dirty: true,
         revision: s.revision + 1,
       }));
@@ -474,14 +649,18 @@ export const useEditorStore = create<EditorState>()(
       // root's direct children alternate left/right; a deeper node's children all
       // continue the same direction its own branch already established.
       const side: BranchSide = at
-        ? (at.x < parent.position.x ? "left" : "right")
+        ? sideOf({ position: at }, parent)
         : (forcedSide ?? pickChildSide(state.nodes, state.edges, parentId));
       const siblingsOnSameSide = countChildrenOnSide(state.nodes, state.edges, parentId, side);
       const id = generateNodeId();
       const newNode: MindmapNode = {
         id,
         type: "mindmapNode",
-        position: at ?? computeChildPosition(parent, side, siblingsOnSameSide),
+        position:
+          at ??
+          (forcedSide && facesOwnParent(state.nodes, state.edges, parent, forcedSide)
+            ? positionBelow(state.nodes, state.edges, parent)
+            : computeChildPosition(parent, side, siblingsOnSameSide)),
         data: {
           label: "",
           color: resolveNewNodeColor(state.nodes, state.edges, parentId),
@@ -511,23 +690,29 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       const parentId = getParentId(state.edges, nodeId);
       if (!parentId) return get().addRootNode();
+      if (!state.nodes.some((n) => n.id === nodeId)) return get().addChildNode(parentId);
+      // Directly beneath the node the user actually selected — same side, same column,
+      // height-aware gap — spliced right after it in the sibling order, with the
+      // siblings below moved down just enough to fit.
+      return get().insertSibling(nodeId, "after");
+    },
 
-      const reference = state.nodes.find((n) => n.id === nodeId);
-      if (!reference) return get().addChildNode(parentId);
-
-      // Land the new idea directly beneath the node the user actually selected —
-      // same side, same column — instead of wherever addChildNode's own count-based
-      // stacking would append it (which recomputes the root's L/R balance from
-      // scratch and can send the new idea to the OTHER side from the one the user
-      // was just working in). Passing an explicit `at` makes addChildNode infer that
-      // same side itself (at.x vs. the parent's x) and skip its own placement math.
-      // Height-aware gap — not a fixed constant — so a large or manually-resized
-      // reference node doesn't get its new sibling drawn on top of it.
-      const referenceHeight =
-        reference.height ?? reference.measured?.height ?? DEFAULT_NODE_HEIGHT[reference.data.size ?? "medium"];
-      const gap = 24;
-      const at = { x: reference.position.x, y: reference.position.y + referenceHeight + gap };
-      return get().addChildNode(parentId, at);
+    insertSibling: (refId, where) => {
+      const state = get();
+      if (state.readOnly) return null;
+      const plan = planSiblingInsert(state.nodes, state.edges, refId, where);
+      if (!plan) return null;
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        selectedNodeId: plan.id,
+        selectedNodeIds: [plan.id],
+        editingNodeId: plan.id,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return plan.id;
     },
 
     addRootNode: (at) => {
@@ -565,6 +750,33 @@ export const useEditorStore = create<EditorState>()(
       }));
 
       return id;
+    },
+
+    connectSelectedNodes: () => {
+      const state = get();
+      if (state.readOnly) return 0;
+      const present = new Set(state.nodes.map((n) => n.id));
+      const pairs = planSelectedConnections(
+        state.edges,
+        state.selectedNodeIds.filter((id) => present.has(id)),
+        state.selectedNodeId,
+      );
+      if (pairs.length === 0) return 0;
+
+      commitHistory(state.nodes, state.edges);
+      const newEdges: MindmapEdge[] = pairs.map(([source, target]) => ({
+        id: generateEdgeId(source, target),
+        type: "mindmapEdge",
+        source,
+        target,
+        data: { kind: "link" },
+      }));
+      set((s) => ({
+        edges: [...s.edges, ...newEdges],
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return newEdges.length;
     },
 
     addLinkedNode: (fromNodeId, position) => {
@@ -619,10 +831,28 @@ export const useEditorStore = create<EditorState>()(
         return get().addChildNode(nodeId, undefined, direction);
       }
 
-      // Up/down: a link connection, not a hierarchy child — the LR tree layout has
-      // no vertical-branching concept to fit these into, so they can't become real
-      // tree children the way left/right can without inventing a whole new layout
-      // dimension. Still visually "in that direction," just not structural.
+      // Idea cards: up/down are structure. On a branch node, a sibling right above /
+      // below it; on a root (no siblings), a first / last child.
+      if (isIdeaCard(node)) {
+        const where = direction === "up" ? "before" : "after";
+        if (getParentId(state.edges, nodeId)) return get().insertSibling(nodeId, where);
+        const plan = planRootEndChild(state.nodes, state.edges, nodeId, direction === "up" ? "first" : "last");
+        if (!plan) return null;
+        commitHistory(state.nodes, state.edges);
+        set((s) => ({
+          nodes: plan.nodes,
+          edges: plan.edges,
+          selectedNodeId: plan.id,
+          selectedNodeIds: [plan.id],
+          editingNodeId: plan.id,
+          dirty: true,
+          revision: s.revision + 1,
+        }));
+        return plan.id;
+      }
+
+      // Other kinds, up/down: a linked note in that direction (a link edge, not a
+      // hierarchy child) — unchanged from before up/down became structural on cards.
       const GAP = 180;
       const STACK = 70;
       const existingInDirection = state.edges.filter((e) => {
@@ -728,22 +958,21 @@ export const useEditorStore = create<EditorState>()(
 
       commitHistory(state.nodes, state.edges);
 
-      // Same cursor-preferred placement as addRootNode/addFileNode/addTextNode.
-      const cursor = at ?? getLastCanvasPoint();
-      const minX = state.nodes.length > 0 ? Math.min(...state.nodes.map((n) => n.position.x)) : 0;
-      const maxY = state.nodes.length > 0 ? Math.max(...state.nodes.map((n) => n.position.y)) : 0;
-      const position = cursor
-        ? { x: cursor.x - ROOT_AT_CURSOR_OFFSET.x, y: cursor.y - ROOT_AT_CURSOR_OFFSET.y }
-        : { x: minX, y: maxY + 160 };
+      // Centred on the point: a note is a 180px square, not a one-line card.
+      const position = standalonePosition(state.nodes, at, NOTE_DEFAULT_SIZE, NOTE_DEFAULT_SIZE);
 
       const id = generateNodeId();
       const newNode: MindmapNode = {
         id,
         type: "mindmapNode",
         position,
+        // A square of note paper: an explicit size, so its text fits itself to the
+        // note (stickyFontSize) and it can be resized like any other box.
+        width: NOTE_DEFAULT_SIZE,
+        height: NOTE_DEFAULT_SIZE,
         // sticky renders as a solid block of this color — unlike other node kinds,
         // the color here isn't just an accent, it's the whole visible fill.
-        data: { label: "", sticky: true, color: resolveNewRootColor(state.nodes, state.edges) },
+        data: { label: "", sticky: true, color: NOTE_DEFAULT_COLOR },
       };
 
       // Selects straight into edit mode, same as addTextNode.
@@ -759,22 +988,53 @@ export const useEditorStore = create<EditorState>()(
       return id;
     },
 
+    addShapeNode: (shape, at) => {
+      const state = get();
+      if (state.readOnly) return null;
+
+      commitHistory(state.nodes, state.edges);
+
+      // Drawn shapes have a fixed default box (see SHAPE_DEFAULT_WIDTH); plain
+      // cards size to their text, so centre on a typical new card instead.
+      const drawn = POLYGON_SHAPES.has(shape);
+      const w = drawn ? SHAPE_DEFAULT_WIDTH.medium : NEW_CARD_WIDTH;
+      const h = drawn ? w * (SHAPE_ASPECT[shape] ?? 1) : NEW_CARD_HEIGHT;
+
+      const id = generateNodeId();
+      const newNode: MindmapNode = {
+        id,
+        type: "mindmapNode",
+        position: standalonePosition(state.nodes, at, w, h),
+        data: {
+          label: "",
+          color: resolveNewRootColor(state.nodes, state.edges),
+          // "rounded" is stored as absent, same as the Change shape picker does.
+          ...(shape !== "rounded" ? { shape } : {}),
+        },
+      };
+
+      set((s) => ({
+        nodes: [...s.nodes, newNode],
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        editingNodeId: id,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+
+      return id;
+    },
+
     addLinkEdge: (source, target, sourceHandle, targetHandle) => {
       const state = get();
       if (state.readOnly) return null;
-      if (source === target) return null;
       if (!state.nodes.some((n) => n.id === source) || !state.nodes.some((n) => n.id === target)) {
         return null;
       }
       // One connection per unordered pair, regardless of kind — a second link between
       // nodes already connected (by hierarchy or an earlier link) would just overlap
       // the existing line with nothing new to show.
-      const alreadyConnected = state.edges.some(
-        (e) =>
-          (e.source === source && e.target === target) ||
-          (e.source === target && e.target === source),
-      );
-      if (alreadyConnected) return null;
+      if (connectionBlocker(state.edges, source, target)) return null;
 
       commitHistory(state.nodes, state.edges);
 
@@ -984,13 +1244,19 @@ export const useEditorStore = create<EditorState>()(
       return rootCloneId;
     },
 
-    applyLayout: (positions) => {
+    applyLayout: (positions, mode) => {
       const state = get();
       if (state.readOnly) return;
       commitHistory(state.nodes, state.edges);
 
+      const stampRoots = mode
+        ? new Set(state.nodes.filter((n) => positions[n.id] && isRootNode(state.edges, n.id)).map((n) => n.id))
+        : new Set<string>();
       set((s) => ({
-        nodes: s.nodes.map((n) => (positions[n.id] ? { ...n, position: positions[n.id] } : n)),
+        nodes: s.nodes.map((n) => {
+          const moved = positions[n.id] ? { ...n, position: positions[n.id] } : n;
+          return stampRoots.has(n.id) && mode ? { ...moved, data: { ...moved.data, layout: mode } } : moved;
+        }),
         dirty: true,
         revision: s.revision + 1,
       }));

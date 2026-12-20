@@ -48,7 +48,7 @@ export function MindmapCardMenu({
           <Button
             variant="secondary"
             size="icon"
-            className="size-8 shadow"
+            className="size-8 shadow-elev-1"
             aria-label="Mindmap actions"
           >
             <MoreVertical className="size-4" />

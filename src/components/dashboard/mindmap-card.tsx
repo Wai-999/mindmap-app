@@ -28,7 +28,7 @@ export function MindmapCard({
   onTagsChange,
 }: MindmapCardProps) {
   return (
-    <div className="group bg-card relative overflow-hidden rounded-xl border transition-shadow hover:shadow-md">
+    <div className="group bg-card relative overflow-hidden rounded-xl border transition-shadow hover:shadow-elev-2">
       <Link href={`/mindmap/${mindmap.id}`} className="block">
         <div className="bg-muted flex aspect-4/3 items-center justify-center overflow-hidden">
           {mindmap.thumbnail ? (

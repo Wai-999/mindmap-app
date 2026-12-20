@@ -9,6 +9,11 @@ import { deleteNodeWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
+import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
+import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
+
+/** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
+export const OPEN_SHORTCUTS_EVENT = "mindmap:open-shortcuts";
 
 const ARROW_DIRECTIONS: Record<string, NavDirection> = {
   ArrowUp: "up",
@@ -16,6 +21,21 @@ const ARROW_DIRECTIONS: Record<string, NavDirection> = {
   ArrowLeft: "left",
   ArrowRight: "right",
 };
+
+/**
+ * Keyboard focus follows a keyboard-driven selection change. A clicked node keeps
+ * focus, and React Flow's own Enter/Space on the focused node re-selects it — so
+ * after arrowing away, Enter would snap back and add the sibling to the clicked
+ * node instead of the one now selected. Only moves focus that is already on a node.
+ */
+function focusFollowsSelection(id: string) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !active.classList.contains("react-flow__node")) return;
+  const next = Array.from(document.querySelectorAll<HTMLElement>(".react-flow__node")).find(
+    (el) => el.dataset.id === id,
+  );
+  next?.focus({ preventScroll: true });
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -28,24 +48,36 @@ export function useKeyboardShortcuts(endpoint: string) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const store = useEditorStore.getState();
-      if (store.readOnly) return;
-
       const editing = isEditableTarget(e.target);
       const isMod = e.metaKey || e.ctrlKey;
+      const key = keyOf(e);
 
       // Force-save works everywhere, even mid-edit — Cmd+S is reflexive muscle memory
       // and should feel meaningful even though autosave already covers the user.
-      if (isMod && e.key.toLowerCase() === "s") {
+      if (isMod && key === "s" && !isComposingKey(e)) {
         e.preventDefault();
-        void forceSave(endpoint);
+        if (!store.readOnly) void forceSave(endpoint);
         return;
       }
 
-      // Undo/redo work everywhere except while actively typing a label, where native
-      // contentEditable undo should take over instead.
-      if (isMod && !editing && e.key.toLowerCase() === "z") {
+      // Menus, dialogs, the presentation overlay and IME composition own their keys.
+      if (shouldIgnoreShortcut(e)) return;
+
+      // "?" opens the shortcuts cheatsheet — also on view-only maps, so it's checked
+      // before the read-only early return below.
+      if (!editing && !isMod && isHelpKey(e)) {
         e.preventDefault();
-        if (e.shiftKey) store.redo();
+        window.dispatchEvent(new CustomEvent(OPEN_SHORTCUTS_EVENT));
+        return;
+      }
+
+      if (store.readOnly) return;
+
+      // Undo/redo work everywhere except while actively typing a label, where native
+      // contentEditable undo should take over instead. Ctrl+Y is Windows' redo.
+      if (isMod && !editing && (key === "z" || (key === "y" && e.ctrlKey && !e.metaKey))) {
+        e.preventDefault();
+        if (key === "y" || e.shiftKey) store.redo();
         else store.undo();
         return;
       }
@@ -65,6 +97,23 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
+      // Everything below edits or navigates the canvas, so it only applies when focus
+      // is on the canvas/page — not a focused toolbar button or other control.
+      if (!isCanvasScope(e.target)) return;
+
+      // Shift+Tab is the browser's "focus previous control" — leave it alone rather
+      // than treating it as Tab (which would add a child).
+      if (e.key === "Tab" && e.shiftKey) return;
+
+      const hiddenIds = getHiddenIds(store.nodes, store.edges);
+
+      // L connects the selected ideas (2 or more); with one selected it's left alone.
+      if (key === "l" && !isMod && !e.altKey && store.selectedNodeIds.length >= 2) {
+        e.preventDefault();
+        connectSelectedWithToast();
+        return;
+      }
+
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedEdgeId) {
         e.preventDefault();
         removeLinkEdgeWithUndo(store.selectedEdgeId);
@@ -74,8 +123,14 @@ export function useKeyboardShortcuts(endpoint: string) {
       // A marquee/Cmd-click selection of several nodes deletes as one undoable step.
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedNodeIds.length > 1) {
         e.preventDefault();
-        const count = store.selectedNodeIds.length;
-        store.deleteSelectedNodes();
+        // Never delete ideas the user can't currently see (inside a collapsed branch).
+        const visibleSelection = store.selectedNodeIds.filter((id) => !hiddenIds.has(id));
+        if (visibleSelection.length === 0) return;
+        if (visibleSelection.length !== store.selectedNodeIds.length) {
+          store.setSelectedNodeIds(visibleSelection);
+        }
+        const count = visibleSelection.length;
+        useEditorStore.getState().deleteSelectedNodes();
         toast(`${count} ideas deleted`, {
           action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
         });
@@ -88,12 +143,21 @@ export function useKeyboardShortcuts(endpoint: string) {
       // Direction is resolved geometrically (see spatial-nav.ts), not from the
       // tree structure, since a hierarchy edge can render to either side of its
       // parent and the canvas also supports top-down/radial layouts.
+      // Cmd/Ctrl+Arrow adds an idea in that direction (the same as the node's "+"
+      // on that side); plain arrows below keep navigating.
+      if (isMod && e.key in ARROW_DIRECTIONS && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        if (store.selectedNodeId && !hiddenIds.has(store.selectedNodeId)) {
+          store.addDirectionalNode(store.selectedNodeId, ARROW_DIRECTIONS[e.key]);
+        }
+        return;
+      }
+
       if (e.key in ARROW_DIRECTIONS) {
         e.preventDefault();
         const direction = ARROW_DIRECTIONS[e.key];
 
-        const hidden = getHiddenIds(store.nodes, store.edges);
-        const { nodes: visible } = filterVisible(store.nodes, store.edges, hidden);
+        const { nodes: visible } = filterVisible(store.nodes, store.edges, hiddenIds);
         const focusedSet = getFocusedSubtree(store.edges, store.focusedNodeId);
         const navigable = focusedSet ? visible.filter((n) => focusedSet.has(n.id)) : visible;
 
@@ -101,17 +165,23 @@ export function useKeyboardShortcuts(endpoint: string) {
           // Cold start — nothing selected yet, so there's no origin point to
           // navigate from. A root reads as the natural place to begin.
           const first = getRootNodes(navigable, store.edges)[0] ?? navigable[0];
-          if (first) store.selectNode(first.id);
+          if (first) {
+            store.selectNode(first.id);
+            focusFollowsSelection(first.id);
+          }
           return;
         }
 
         const nextId = findNodeInDirection(navigable, store.selectedNodeId, direction);
-        if (nextId) store.selectNode(nextId);
+        if (nextId) {
+          store.selectNode(nextId);
+          focusFollowsSelection(nextId);
+        }
         return;
       }
 
       const selectedId = store.selectedNodeId;
-      if (!selectedId) return;
+      if (!selectedId || hiddenIds.has(selectedId)) return;
 
       // F2 (the conventional rename key — Windows Explorer, and most desktop
       // mind-mapping tools) opens the selected node for editing. Deliberately a
@@ -146,14 +216,31 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
-      if (isMod && e.key.toLowerCase() === "d") {
+      if (isMod && key === "d") {
         e.preventDefault();
         store.duplicateSubtree(selectedId);
         return;
       }
     }
 
+    // A clicked node keeps keyboard focus, and React Flow's own keydown handler on
+    // it nudges the selected node 5px on EVERY arrow key and marks the event
+    // handled — so arrows (documented as "move selection") and Cmd/Ctrl+Arrow
+    // ("add an idea") would only nudge. For those keys the app's handler runs first
+    // and React Flow's nudge is stopped; Alt/Option+Arrow still reaches it, so
+    // keyboard moving remains. (A multi-selection box keeps nudging as a group.)
+    function handleFocusedNodeArrow(e: KeyboardEvent) {
+      if (!(e.key in ARROW_DIRECTIONS) || e.altKey) return;
+      if (!(e.target instanceof Element) || !e.target.classList.contains("react-flow__node")) return;
+      e.stopPropagation();
+      handleKeyDown(e);
+    }
+
+    window.addEventListener("keydown", handleFocusedNodeArrow, true);
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleFocusedNodeArrow, true);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [endpoint]);
 }

@@ -13,6 +13,7 @@ import { PresenceAvatars } from "@/components/editor/collab/presence-avatars";
 import { PresentButton } from "@/components/editor/presentation/present-button";
 import { VersionHistoryPanel } from "@/components/editor/versions/version-history-panel";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
 
 interface EditorHeaderProps {
   viewMode: "canvas" | "outline";
@@ -40,8 +41,8 @@ export function EditorHeader({ viewMode, onToggleViewMode }: EditorHeaderProps) 
   return (
     <header className="bg-background flex h-14 shrink-0 items-center justify-between border-b px-3">
       <div className="flex min-w-0 items-center gap-1">
-        <Button variant="ghost" size="icon" className="size-9 shrink-0" asChild>
-          <Link href="/dashboard">
+        <Button variant="ghost" size="icon-lg" className="shrink-0" asChild>
+          <Link href="/dashboard" aria-label="Back to all mind maps" title="Back to all mind maps">
             <ArrowLeft className="size-4" />
           </Link>
         </Button>
@@ -52,6 +53,8 @@ export function EditorHeader({ viewMode, onToggleViewMode }: EditorHeaderProps) 
             onChange={(e) => setDraftTitle(e.target.value)}
             onBlur={commitTitle}
             onKeyDown={(e) => {
+              // Enter that confirms an IME candidate must not also finish the rename.
+              if (isComposingKey(e.nativeEvent)) return;
               if (e.key === "Enter") e.currentTarget.blur();
               if (e.key === "Escape") {
                 setDraftTitle(title);
@@ -74,8 +77,7 @@ export function EditorHeader({ viewMode, onToggleViewMode }: EditorHeaderProps) 
         <PresenceAvatars />
         <Button
           variant="ghost"
-          size="icon"
-          className="size-9"
+          size="icon-lg"
           onClick={onToggleViewMode}
           aria-label={viewMode === "canvas" ? "Switch to outline view" : "Switch to canvas view"}
           title={viewMode === "canvas" ? "Switch to outline view" : "Switch to canvas view"}

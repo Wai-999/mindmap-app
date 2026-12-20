@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-response";
 import { updateMindmapSchema } from "@/lib/validations/mindmap";
-import { decodeContent, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
+import { decodeContent, decodeErrorMessage, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
 import { applyMindmapUpdate } from "@/lib/mindmap/update-content";
 
 interface RouteParams {
@@ -29,7 +29,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     });
   } catch (err) {
     if (err instanceof MindmapContentDecodeError) {
-      return jsonError("This mindmap's saved content could not be read", 500);
+      return jsonError(decodeErrorMessage(err), 500);
     }
     throw err;
   }
@@ -64,7 +64,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return jsonOk({ updatedAt: result.updatedAt });
   } catch (err) {
     if (err instanceof MindmapContentDecodeError) {
-      return jsonError("This mindmap's saved content could not be read", 500);
+      return jsonError(decodeErrorMessage(err), 500);
     }
     throw err;
   }

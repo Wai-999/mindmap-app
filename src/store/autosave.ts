@@ -1,6 +1,7 @@
 import { useEditorStore } from "@/store/editor-store";
 import { captureThumbnail } from "@/lib/mindmap/capture-thumbnail";
 import { roomActiveRef, isElectedSaverRef } from "@/lib/liveblocks/collab-state";
+import { canonicalContent, sameContent } from "@/lib/mindmap/canonical-content";
 import type { MindmapContent } from "@/types/mindmap";
 
 // A save that fails outright (network error, or a non-2xx/409 response) is queued
@@ -68,6 +69,54 @@ function recoverPendingSave(endpoint: string) {
 
 const DEBOUNCE_MS = 800;
 const FALLBACK_INTERVAL_MS = 10_000;
+
+// Chromium refuses a keepalive request outright (TypeError "Failed to fetch") once the
+// in-flight keepalive bodies exceed 64 KiB — verified in Chromium for this app, and real
+// maps plus a dashboard thumbnail already reach that. keepalive only matters if the page
+// dies mid-request, so it's used only below a safe margin; larger saves use a plain
+// fetch, and the pending-save queue (written before every send) covers a dying page.
+const KEEPALIVE_BODY_LIMIT = 56_000;
+
+// The autosave session currently mounted (one editor at a time). Lets work that
+// finishes later — a save completing, a retry from the status pill — reach the right
+// endpoint, and never a map the user has since navigated away from.
+let activeSession: { endpoint: string; scheduleFlush: () => void } | null = null;
+
+// Set when the server refused content as invalid/too large (400/413): re-sending the
+// same content can't succeed, so autosave stays quiet until the next edit.
+let blockedAtRevision: number | null = null;
+
+// The last few contents this tab sent, so a 409 can tell "the server holds something
+// *we* wrote" (an unload beacon that landed while the page lived on, a request whose
+// response was lost) apart from a real edit made elsewhere. Snapshots are the store's
+// own immutable arrays, so keeping a handful costs little.
+const RECENT_SENDS = 5;
+const recentSends = new Map<string, MindmapContent[]>();
+
+function rememberSent(endpoint: string, content: MindmapContent) {
+  const list = recentSends.get(endpoint) ?? [];
+  list.push(content);
+  if (list.length > RECENT_SENDS) list.shift();
+  recentSends.set(endpoint, list);
+}
+
+function wasSentByThisTab(endpoint: string, serverContent: unknown): boolean {
+  const target = canonicalContent(serverContent);
+  if (target === null) return false;
+  return (recentSends.get(endpoint) ?? []).some((sent) => canonicalContent(sent) === target);
+}
+
+function isOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
+export interface SaveBlockedDetail {
+  status: number;
+}
 // Rasterizing the whole canvas (html-to-image cloning every node's DOM) is the one
 // genuinely expensive part of a save — cheap enough to not notice once in a while,
 // but doing it on every single debounced save (as often as every 800ms while
@@ -97,13 +146,16 @@ export interface ConflictDetail {
 
 // endpoint is the full PATCH URL — either the owner route (/api/mindmaps/[id]) or the
 // public share-link route (/api/shared/[token]) when editing through a shared link.
-// includeThumbnail is skipped on the unload/visibility-change flush path, where the
-// priority is getting the content save out before the page disappears, not spending
-// extra time rasterizing a preview image. isRetry is set only by the 409-conflict
-// retry-once path below — never by a normal caller.
+// includeThumbnail is skipped when the page is being hidden, where the priority is
+// getting the content save out, not spending extra time rasterizing a preview image.
+// isRetry is set only by the 409 retry-once paths below — never by a normal caller.
 async function flush(endpoint: string, includeThumbnail = true, isRetry = false) {
   const state = useEditorStore.getState();
-  if (!state.dirty || state.saveStatus === "saving") return;
+  if (!state.dirty) return;
+  // A retry runs from inside the in-flight save, so it must not be turned away by that
+  // save's own "saving" status (it used to be — which silently stopped all saving).
+  if (state.saveStatus === "saving" && !isRetry) return;
+  if (state.saveStatus === "blocked" && state.revision === blockedAtRevision) return;
 
   // While a Liveblocks room is live, only the elected saver actually PATCHes the DB —
   // everyone else already has every edit via Storage sync, so their UI is never stale,
@@ -121,7 +173,18 @@ async function flush(endpoint: string, includeThumbnail = true, isRetry = false)
   }
 
   const revisionAtFlushStart = state.revision;
+  const mindmapAtFlushStart = state.mindmapId;
   const content: MindmapContent = { nodes: state.nodes, edges: state.edges };
+  const pending: PendingSave = { content, title: state.title, clientUpdatedAt: state.lastSyncedUpdatedAt };
+
+  // Queued BEFORE sending: if the tab dies mid-request, the next open recovers this —
+  // or discards it as stale if the request did land (see recoverPendingSave).
+  writePendingSave(endpoint, pending);
+
+  if (isOffline()) {
+    useEditorStore.setState({ saveStatus: "offline" });
+    return;
+  }
 
   useEditorStore.getState().markSaving();
 
@@ -132,21 +195,40 @@ async function flush(endpoint: string, includeThumbnail = true, isRetry = false)
   if (shouldCaptureThumbnail) lastThumbnailAt = Date.now();
   const thumbnail = shouldCaptureThumbnail ? await captureThumbnailWhenIdle() : null;
 
+  const body = JSON.stringify({ ...pending, thumbnail });
+  rememberSent(endpoint, content);
+
   try {
     const res = await fetch(endpoint, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      keepalive: true,
-      body: JSON.stringify({
-        title: state.title,
-        content,
-        clientUpdatedAt: state.lastSyncedUpdatedAt,
-        thumbnail,
-      }),
+      keepalive: byteLength(body) <= KEEPALIVE_BODY_LIMIT,
+      body,
     });
 
+    // The user opened a different map while this was in flight — its result says
+    // nothing about the map now in the store.
+    if (useEditorStore.getState().mindmapId !== mindmapAtFlushStart) return;
+
     if (res.status === 409) {
-      const body = (await res.json().catch(() => null)) as ConflictDetail | null;
+      const conflict = (await res.json().catch(() => null)) as ConflictDetail | null;
+
+      // The server's copy is one this tab wrote itself — not someone else's edit.
+      // Adopt its timestamp: done if it's exactly what we just tried to save,
+      // otherwise send the newer content once on top of it.
+      if (conflict && wasSentByThisTab(endpoint, conflict.content)) {
+        useEditorStore.setState({ lastSyncedUpdatedAt: conflict.updatedAt });
+        if (sameContent(content, conflict.content)) {
+          useEditorStore.getState().markSaved(conflict.updatedAt, revisionAtFlushStart);
+          clearPendingSave(endpoint);
+          rescheduleIfStillDirty(endpoint);
+          return;
+        }
+        if (!isRetry) {
+          await flush(endpoint, includeThumbnail, true);
+          return;
+        }
+      }
 
       // While a room is live, this client's content is already the CRDT-merged result
       // everyone in the room agrees on — a 409 here means some *other*, non-room
@@ -154,8 +236,8 @@ async function flush(endpoint: string, includeThumbnail = true, isRetry = false)
       // Retrying once against the server's own updatedAt is correct (not a silent
       // data-loss risk) specifically because the content being saved already reflects
       // every room member's edits, unlike the conflicting writer's content.
-      if (roomActiveRef.current && !isRetry && body) {
-        useEditorStore.setState({ lastSyncedUpdatedAt: body.updatedAt });
+      if (roomActiveRef.current && !isRetry && conflict) {
+        useEditorStore.setState({ lastSyncedUpdatedAt: conflict.updatedAt });
         await flush(endpoint, includeThumbnail, true);
         return;
       }
@@ -165,42 +247,61 @@ async function flush(endpoint: string, includeThumbnail = true, isRetry = false)
       // save from an earlier failed attempt is now provably stale (see
       // recoverPendingSave's own staleness check), so there's nothing left to keep.
       clearPendingSave(endpoint);
-      if (body) {
-        window.dispatchEvent(new CustomEvent<ConflictDetail>("mindmap:conflict", { detail: body }));
+      if (conflict) {
+        window.dispatchEvent(new CustomEvent<ConflictDetail>("mindmap:conflict", { detail: conflict }));
       }
+      return;
+    }
+
+    if (res.status === 400 || res.status === 413) {
+      // The content itself was refused; the queued copy stays so nothing is lost.
+      blockedAtRevision = revisionAtFlushStart;
+      useEditorStore.setState({ saveStatus: "blocked" });
+      window.dispatchEvent(new CustomEvent<SaveBlockedDetail>("mindmap:save-blocked", { detail: { status: res.status } }));
       return;
     }
 
     if (!res.ok) {
       useEditorStore.getState().markSaveError();
-      writePendingSave(endpoint, { content, title: state.title, clientUpdatedAt: state.lastSyncedUpdatedAt });
       return;
     }
 
-    const body = (await res.json()) as { updatedAt: string };
-    useEditorStore.getState().markSaved(body.updatedAt, revisionAtFlushStart);
+    const saved = (await res.json()) as { updatedAt: string };
+    useEditorStore.getState().markSaved(saved.updatedAt, revisionAtFlushStart);
     clearPendingSave(endpoint);
+    rescheduleIfStillDirty(endpoint);
   } catch {
-    useEditorStore.getState().markSaveError();
-    writePendingSave(endpoint, { content, title: state.title, clientUpdatedAt: state.lastSyncedUpdatedAt });
+    if (useEditorStore.getState().mindmapId !== mindmapAtFlushStart) return;
+    if (isOffline()) {
+      useEditorStore.setState({ saveStatus: "offline" });
+    } else {
+      useEditorStore.getState().markSaveError();
+    }
   }
 }
 
-// Used only for the beforeunload/visibilitychange path below, where the priority
-// is getting *something* durable out before the page disappears rather than
-// running the full flush() (which awaits a thumbnail capture and a JSON response
-// neither of which matter once the tab is gone). navigator.sendBeacon is built
-// for exactly this — the browser guarantees best-effort delivery even after the
-// page has already unloaded, unlike a plain fetch (even with keepalive: true,
-// which Chromium still caps to a small request-body size that a real mindmap can
-// exceed). We can't read a response from a beacon, so the queued pending-save
-// entry is written unconditionally and left for initAutosave's own
-// clientUpdatedAt check on next load to decide whether it was actually needed —
-// if this send did land, the server's updatedAt will have moved on and the
-// queued copy will correctly be recognized as stale and discarded then.
+// Edits made while a save was in flight used to wait for the 10 s fallback tick (the
+// debounce fired mid-save and was turned away). Pick them up at debounce speed instead.
+function rescheduleIfStillDirty(endpoint: string) {
+  if (!useEditorStore.getState().dirty) return;
+  if (activeSession?.endpoint === endpoint) activeSession.scheduleFlush();
+}
+
+// Used only when the page is actually going away (pagehide / beforeunload), where
+// the full flush() can't finish. navigator.sendBeacon is built for exactly this — the
+// browser delivers it even after the page has unloaded. It shares keepalive's 64 KiB
+// cap (sendBeacon just returns false above it), so the pending-save queue is written
+// first, unconditionally, and left for initAutosave's clientUpdatedAt check on next
+// load to decide whether it was needed: if the beacon landed, the server's updatedAt
+// has moved on and the queued copy is correctly recognized as stale and discarded.
+//
+// Page *hidden* (app switch, tab switch) is NOT this path: the page usually lives on,
+// and a beacon's response can't be read — the server's updatedAt would move without
+// this tab knowing, and the next save would report its own edit as "changed
+// elsewhere". The hidden case uses the normal flush instead (see initAutosave).
 function flushOnUnload(endpoint: string) {
   const state = useEditorStore.getState();
-  if (!state.dirty || state.saveStatus === "saving") return;
+  if (!state.dirty) return;
   if (roomActiveRef.current && !isElectedSaverRef.current()) {
     useEditorStore.setState({ dirty: false, saveStatus: "saved" });
     return;
@@ -209,12 +310,18 @@ function flushOnUnload(endpoint: string) {
   const content: MindmapContent = { nodes: state.nodes, edges: state.edges };
   writePendingSave(endpoint, { content, title: state.title, clientUpdatedAt: state.lastSyncedUpdatedAt });
 
+  // An in-flight save already carries this tab's base timestamp; a second write racing
+  // it would only collide. The queue above holds the newest content either way.
+  if (state.saveStatus === "saving") return;
+  if (state.saveStatus === "blocked" && state.revision === blockedAtRevision) return;
+
   const payload = JSON.stringify({
     title: state.title,
     content,
     clientUpdatedAt: state.lastSyncedUpdatedAt,
     thumbnail: null,
   });
+  rememberSent(endpoint, content);
 
   if (typeof navigator.sendBeacon === "function") {
     navigator.sendBeacon(endpoint, new Blob([payload], { type: "application/json" }));
@@ -231,6 +338,14 @@ function flushOnUnload(endpoint: string) {
 
 export function initAutosave(endpoint: string): () => void {
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+  blockedAtRevision = null;
+
+  function scheduleFlush() {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => void flush(endpoint), DEBOUNCE_MS);
+  }
+  const session = { endpoint, scheduleFlush };
+  activeSession = session;
 
   // loadMindmap has already run by this point (mindmap-editor-shell and
   // shared-mindmap-viewer both call it in an effect declared before this one, and
@@ -238,31 +353,61 @@ export function initAutosave(endpoint: string): () => void {
   // already reflects the freshly-loaded server state, so it's safe to check here.
   recoverPendingSave(endpoint);
 
-  const unsubscribe = useEditorStore.subscribe(
-    (s) => s.revision,
-    () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => void flush(endpoint), DEBOUNCE_MS);
-    },
-  );
+  const unsubscribe = useEditorStore.subscribe((s) => s.revision, scheduleFlush);
 
   const fallback = setInterval(() => void flush(endpoint), FALLBACK_INTERVAL_MS);
 
-  function handleVisibilityOrUnload() {
+  function handleVisibilityChange() {
+    if (document.visibilityState !== "hidden") return;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    void flush(endpoint, false);
+  }
+
+  // pagehide and beforeunload can both fire for one unload — send one beacon per edit state.
+  let beaconRevision: number | null = null;
+  function handlePageLeave() {
+    const { revision } = useEditorStore.getState();
+    if (revision === beaconRevision) return;
+    beaconRevision = revision;
     flushOnUnload(endpoint);
   }
-  window.addEventListener("beforeunload", handleVisibilityOrUnload);
-  document.addEventListener("visibilitychange", handleVisibilityOrUnload);
+
+  function handleOffline() {
+    if (useEditorStore.getState().saveStatus !== "saving") {
+      useEditorStore.setState({ saveStatus: "offline" });
+    }
+  }
+  function handleOnline() {
+    const { saveStatus, dirty } = useEditorStore.getState();
+    if (saveStatus === "offline") useEditorStore.setState({ saveStatus: dirty ? "idle" : "saved" });
+    void flush(endpoint);
+  }
+
+  window.addEventListener("pagehide", handlePageLeave);
+  window.addEventListener("beforeunload", handlePageLeave);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("offline", handleOffline);
+  window.addEventListener("online", handleOnline);
+  if (isOffline()) handleOffline();
 
   return () => {
     if (debounceTimer) clearTimeout(debounceTimer);
     clearInterval(fallback);
-    window.removeEventListener("beforeunload", handleVisibilityOrUnload);
-    document.removeEventListener("visibilitychange", handleVisibilityOrUnload);
+    window.removeEventListener("pagehide", handlePageLeave);
+    window.removeEventListener("beforeunload", handlePageLeave);
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    window.removeEventListener("offline", handleOffline);
+    window.removeEventListener("online", handleOnline);
+    if (activeSession === session) activeSession = null;
     unsubscribe();
   };
 }
 
 export function forceSave(endpoint: string): Promise<void> {
   return flush(endpoint);
+}
+
+/** "Retry" from the save-status pill: saves the open map now. */
+export function retrySave(): Promise<void> {
+  return activeSession ? flush(activeSession.endpoint) : Promise.resolve();
 }

@@ -20,8 +20,23 @@ import { parseJsonImport } from "@/lib/export/from-json";
 import { importFromMarkdown } from "@/lib/export/from-markdown";
 import type { MindmapContent } from "@/types/mindmap";
 
-export function ImportDialog() {
-  const [open, setOpen] = useState(false);
+// Opens from its own Import button, or — controlled through `open`/`onOpenChange`
+// with `showTrigger={false}` — from the dock's More menu.
+export function ImportDialog({
+  open: openProp,
+  onOpenChange,
+  showTrigger = true,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  showTrigger?: boolean;
+} = {}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => {
+    if (openProp === undefined) setOpenState(next);
+    onOpenChange?.(next);
+  };
   const [jsonText, setJsonText] = useState("");
   const [markdownText, setMarkdownText] = useState("");
   const replaceContent = useEditorStore((s) => s.replaceContent);
@@ -62,17 +77,19 @@ export function ImportDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-8 rounded-full"
-          aria-label="Import"
-          title="Import"
-        >
-          <Upload className="size-4" />
-        </Button>
-      </DialogTrigger>
+      {showTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 rounded-full"
+            aria-label="Import"
+            title="Import"
+          >
+            <Upload className="size-4" />
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Import into this mindmap</DialogTitle>

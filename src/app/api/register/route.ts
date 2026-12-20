@@ -6,7 +6,7 @@ import { registerSchema } from "@/lib/validations/auth";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
 import { rateLimit } from "@/lib/rate-limit";
 import { encodeContent } from "@/lib/mindmap/content-codec";
-import { buildWelcomeContent } from "@/lib/mindmap/templates";
+import { buildWelcomeContent, WELCOME_MAP_TITLE } from "@/lib/mindmap/templates";
 
 export async function POST(request: NextRequest) {
   const ip = request.headers.get("x-forwarded-for") ?? "unknown";
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
 
   await prisma.mindmap.create({
     data: {
-      title: "Welcome to Mindmap",
+      title: WELCOME_MAP_TITLE,
       content: encodeContent(buildWelcomeContent()),
       ownerId: user.id,
     },

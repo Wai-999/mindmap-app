@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { AttachmentRecord } from "@/types/mindmap";
+import { myanmarTextProps } from "@/lib/i18n/script";
 
 interface NodeInspectorPanelProps {
   // Base API path for this mindmap — /api/mindmaps/{id} for the owner, or
@@ -94,9 +95,14 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
   const task = node.data.task;
 
   return (
-    <div className="bg-card absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l shadow-lg">
+    <div className="bg-card absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l shadow-elev-3">
       <div className="flex items-center justify-between border-b px-4 py-3">
-        <span className="truncate text-sm font-medium">{node.data.label || "Untitled idea"}</span>
+        <span
+          lang={myanmarTextProps(node.data.label).lang}
+          className={cn("truncate text-sm font-medium", myanmarTextProps(node.data.label).className)}
+        >
+          {node.data.label || "Untitled idea"}
+        </span>
         <Button
           variant="ghost"
           size="icon"

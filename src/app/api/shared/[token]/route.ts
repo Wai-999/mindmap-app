@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { resolveShareAccess } from "@/lib/permissions";
 import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-response";
-import { decodeContent, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
+import { decodeContent, decodeErrorMessage, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
 import { updateMindmapSchema } from "@/lib/validations/mindmap";
 import { applyMindmapUpdate } from "@/lib/mindmap/update-content";
 
@@ -35,7 +35,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     });
   } catch (err) {
     if (err instanceof MindmapContentDecodeError) {
-      return jsonError("This mindmap's saved content could not be read", 500);
+      return jsonError(decodeErrorMessage(err), 500);
     }
     throw err;
   }
@@ -61,7 +61,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     updateResult = await applyMindmapUpdate(result.mindmap, parsed.data);
   } catch (err) {
     if (err instanceof MindmapContentDecodeError) {
-      return jsonError("This mindmap's saved content could not be read", 500);
+      return jsonError(decodeErrorMessage(err), 500);
     }
     throw err;
   }

@@ -26,7 +26,9 @@ interface ExportMenuProps {
   endpoint: string;
 }
 
-export function ExportMenu({ endpoint }: ExportMenuProps) {
+// The 7 export formats as menu items, shared by the Export menu and the dock's
+// More ▸ Export submenu.
+export function ExportMenuItems({ endpoint }: ExportMenuProps) {
   const title = useEditorStore((s) => s.title);
   const nodes = useEditorStore((s) => s.nodes);
   const edges = useEditorStore((s) => s.edges);
@@ -65,6 +67,34 @@ export function ExportMenu({ endpoint }: ExportMenuProps) {
   }
 
   return (
+    <>
+      <DropdownMenuItem onClick={() => handleExportImage("png")}>
+        <ImageIcon /> Export as PNG
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => handleExportImage("svg")}>
+        <ImageIcon /> Export as SVG
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleExportPdf}>
+        <FileType /> Export as PDF
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleExportJson}>
+        <FileJson /> Export as JSON
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleExportMarkdown}>
+        <FileText /> Export as Markdown
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleExportDocx}>
+        <FileText /> Export as Word (.docx)
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleExportPptx}>
+        <FileType /> Export as PowerPoint (.pptx)
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+export function ExportMenu({ endpoint }: ExportMenuProps) {
+  return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
@@ -78,27 +108,7 @@ export function ExportMenu({ endpoint }: ExportMenuProps) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center">
-        <DropdownMenuItem onClick={() => handleExportImage("png")}>
-          <ImageIcon /> Export as PNG
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => handleExportImage("svg")}>
-          <ImageIcon /> Export as SVG
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportPdf}>
-          <FileType /> Export as PDF
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportJson}>
-          <FileJson /> Export as JSON
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportMarkdown}>
-          <FileText /> Export as Markdown
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportDocx}>
-          <FileText /> Export as Word (.docx)
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportPptx}>
-          <FileType /> Export as PowerPoint (.pptx)
-        </DropdownMenuItem>
+        <ExportMenuItems endpoint={endpoint} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

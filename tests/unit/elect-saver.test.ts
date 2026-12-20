@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { isElectedSaver } from "@/lib/liveblocks/elect-saver";
+import { isElectedSaver, writerConnectionIds } from "@/lib/liveblocks/elect-saver";
 
 describe("isElectedSaver", () => {
   it("is always true when solo (no other connections)", () => {
@@ -25,5 +25,17 @@ describe("isElectedSaver", () => {
 
     const afterConnection1Leaves = [7];
     expect(isElectedSaver(4, afterConnection1Leaves)).toBe(true);
+  });
+});
+
+describe("writerConnectionIds", () => {
+  it("excludes read-only connections so a viewer can never be the elected saver", () => {
+    const others = [
+      { connectionId: 1, canWrite: false }, // view-link visitor (or its lingering ghost)
+      { connectionId: 7, canWrite: true },
+    ];
+    expect(writerConnectionIds(others)).toEqual([7]);
+    // Editor with id 4 must save, even though a lower-id viewer is in the room.
+    expect(isElectedSaver(4, writerConnectionIds(others))).toBe(true);
   });
 });

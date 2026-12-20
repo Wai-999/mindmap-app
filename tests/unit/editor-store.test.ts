@@ -5,6 +5,7 @@ import { useHistoryStore } from "@/store/history-store";
 import { getRootNodes, isRootNode } from "@/lib/mindmap/tree-utils";
 import { setLastCanvasPoint, clearLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
+import { NOTE_DEFAULT_COLOR } from "@/lib/mindmap/defaults";
 
 function makeNode(id: string): MindmapNode {
   return { id, type: "mindmapNode", position: { x: 0, y: 0 }, data: { label: id } };
@@ -528,25 +529,89 @@ describe("editor-store addTextNode (free-floating text)", () => {
   });
 });
 
+describe("editor-store addShapeNode (Insert ▸ Shapes, W1.13)", () => {
+  beforeEach(() => {
+    load([makeNode("root")], []);
+    clearLastCanvasPoint();
+  });
+
+  it("creates a parentless, empty idea in that shape, centred on the point, ready to type", () => {
+    const id = useEditorStore.getState().addShapeNode("ellipse", { x: 300, y: 200 })!;
+    const state = useEditorStore.getState();
+    const node = state.nodes.find((n) => n.id === id)!;
+    expect(node.data.shape).toBe("ellipse");
+    expect(node.data.label).toBe("");
+    expect(node.data.color).toBeDefined();
+    expect(isRootNode(state.edges, id)).toBe(true);
+    // A drawn shape's default box is 170 wide; the circle's is square.
+    expect(node.position).toEqual({ x: 300 - 85, y: 200 - 85 });
+    expect(state.selectedNodeIds).toEqual([id]);
+    expect(state.editingNodeId).toBe(id);
+  });
+
+  it("a wide shape is centred on its own (shorter) box", () => {
+    const id = useEditorStore.getState().addShapeNode("chevron", { x: 300, y: 200 })!;
+    const node = useEditorStore.getState().nodes.find((n) => n.id === id)!;
+    expect(node.position).toEqual({ x: 300 - 85, y: 200 - 42.5 });
+  });
+
+  it("Rounded is the plain card: stored without a shape, like the Change shape picker does", () => {
+    const id = useEditorStore.getState().addShapeNode("rounded", { x: 0, y: 0 })!;
+    const node = useEditorStore.getState().nodes.find((n) => n.id === id)!;
+    expect("shape" in node.data).toBe(false);
+  });
+
+  it("with no point, goes below everything", () => {
+    load([{ ...makeNode("root"), position: { x: 40, y: 100 } }], []);
+    const id = useEditorStore.getState().addShapeNode("diamond")!;
+    expect(useEditorStore.getState().nodes.find((n) => n.id === id)!.position).toEqual({ x: 40, y: 260 });
+  });
+
+  it("does nothing when read-only, and is one Undo away otherwise", () => {
+    load([makeNode("root")], [], true);
+    expect(useEditorStore.getState().addShapeNode("pill", { x: 0, y: 0 })).toBeNull();
+    load([makeNode("root")], []);
+    useEditorStore.getState().addShapeNode("pill", { x: 0, y: 0 });
+    expect(useEditorStore.getState().nodes).toHaveLength(2);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().nodes).toHaveLength(1);
+  });
+});
+
 describe("editor-store addStickyNote (solid-color sticky note)", () => {
   beforeEach(() => {
     load([makeNode("root")], []);
     clearLastCanvasPoint();
   });
 
-  it("creates a parentless sticky node with a color assigned", () => {
+  it("creates a parentless 180×180 note in soft yellow, centred on the point", () => {
     const id = useEditorStore.getState().addStickyNote({ x: 300, y: 200 })!;
     const state = useEditorStore.getState();
     const node = state.nodes.find((n) => n.id === id);
 
     expect(node?.data.sticky).toBe(true);
     expect(node?.data.label).toBe("");
-    expect(node?.data.color).toBeTruthy();
+    expect(node?.data.color).toBe(NOTE_DEFAULT_COLOR);
+    expect(node?.width).toBe(180);
+    expect(node?.height).toBe(180);
     expect(isRootNode(state.edges, id!)).toBe(true);
-    expect(node?.position).toEqual({
-      x: 300 - ROOT_AT_CURSOR_OFFSET.x,
-      y: 200 - ROOT_AT_CURSOR_OFFSET.y,
-    });
+    expect(node?.position).toEqual({ x: 300 - 90, y: 200 - 90 });
+  });
+
+  it("every new note is yellow (paper), not the next branch colour", () => {
+    const a = useEditorStore.getState().addStickyNote({ x: 0, y: 0 })!;
+    const b = useEditorStore.getState().addStickyNote({ x: 400, y: 0 })!;
+    const colors = useEditorStore.getState().nodes.filter((n) => [a, b].includes(n.id)).map((n) => n.data.color);
+    expect(colors).toEqual([NOTE_DEFAULT_COLOR, NOTE_DEFAULT_COLOR]);
+  });
+
+  it("an existing note keeps its fill and size", () => {
+    const old: MindmapNode = { ...makeNode("old"), data: { label: "Old", sticky: true, color: "#10b981" } };
+    load([makeNode("root"), old], []);
+    useEditorStore.getState().addStickyNote({ x: 0, y: 0 });
+    const kept = useEditorStore.getState().nodes.find((n) => n.id === "old")!;
+    expect(kept.data.color).toBe("#10b981");
+    expect(kept.width).toBeUndefined();
   });
 
   it("selects the new sticky note AND enters edit mode", () => {
@@ -939,7 +1004,8 @@ describe("editor-store addDirectionalNode (directional arrow buttons)", () => {
     expect(rightNode?.position.x).toBeGreaterThan(0);
   });
 
-  it("up/down create a link connection, not a hierarchy child", () => {
+  it("up/down on a sticky create a link connection, not a hierarchy child (idea cards: see structural-insert tests)", () => {
+    load([{ ...makeNode("root"), data: { label: "root", sticky: true } }], []);
     const upId = useEditorStore.getState().addDirectionalNode("root", "up")!;
     const upNode = useEditorStore.getState().nodes.find((n) => n.id === upId);
     expect(upNode?.position.y).toBeLessThan(0);
@@ -951,7 +1017,8 @@ describe("editor-store addDirectionalNode (directional arrow buttons)", () => {
     expect(downNode?.position.y).toBeGreaterThan(0);
   });
 
-  it("stacks multiple up-clicks without overlapping", () => {
+  it("stacks multiple up-clicks on a sticky without overlapping", () => {
+    load([{ ...makeNode("root"), data: { label: "root", sticky: true } }], []);
     const id1 = useEditorStore.getState().addDirectionalNode("root", "up")!;
     const id2 = useEditorStore.getState().addDirectionalNode("root", "up")!;
     const n1 = useEditorStore.getState().nodes.find((n) => n.id === id1)!;

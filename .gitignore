@@ -16,9 +16,13 @@
 /playwright-report/
 /blob-report/
 tests/e2e/.tmp/
+tests/e2e-local/.tmp/
 
 # next.js
 /.next/
+/.next-e2e/
+/.next-e2e-local/
+/.next-preview/
 /out/
 
 # production

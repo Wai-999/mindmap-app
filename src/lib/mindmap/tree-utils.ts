@@ -17,12 +17,18 @@ export function getChildIds(edges: MindmapEdge[], nodeId: string): string[] {
   return edges.filter((e) => isHierarchyEdge(e) && e.source === nodeId).map((e) => e.target);
 }
 
+// The hierarchy is meant to be a forest, but content arrives from imports, old saves
+// and collaborators — a single bad edge forming a cycle (A→B→A) must not hang the tab.
+// Both walks below track what they've seen and stop at a repeat.
 export function getDescendantIds(edges: MindmapEdge[], nodeId: string): string[] {
   const result: string[] = [];
+  const seen = new Set<string>([nodeId]);
   const stack = getChildIds(edges, nodeId);
 
   while (stack.length > 0) {
     const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
     result.push(id);
     stack.push(...getChildIds(edges, id));
   }
@@ -56,10 +62,12 @@ export function isRootNode(edges: MindmapEdge[], nodeId: string): boolean {
 export function getDepth(edges: MindmapEdge[], nodeId: string): number {
   let depth = 0;
   let currentId: string | null = nodeId;
+  const seen = new Set<string>([nodeId]);
 
   while (currentId) {
     const parentId: string | null = getParentId(edges, currentId);
-    if (!parentId) break;
+    if (!parentId || seen.has(parentId)) break;
+    seen.add(parentId);
     depth += 1;
     currentId = parentId;
   }

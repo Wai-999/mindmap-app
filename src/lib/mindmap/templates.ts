@@ -79,15 +79,18 @@ export function getTemplate(id: string): MindmapTemplate | undefined {
   return TEMPLATES.find((t) => t.id === id);
 }
 
-// Seeded once for every brand-new registration (see the register route) so a first-time
-// user lands on something they can explore instead of a blank canvas. Deliberately not
-// listed in TEMPLATES — it's onboarding content, not a pickable template.
+export const WELCOME_MAP_TITLE = "Welcome to Mindmap";
+
+// Seeded once for every brand-new account — a web registration (see the register
+// route) or the desktop app's first launch (see local-user.ts) — so a first-time
+// user lands on something they can explore instead of a blank canvas. Deliberately
+// not listed in TEMPLATES — it's onboarding content, not a pickable template.
 export function buildWelcomeContent(): MindmapContent {
   return rootWithChildren("Welcome to your first mind map", [
     "Tab adds a child idea",
     "Enter adds a sibling idea",
-    "Insert menu adds images, files, and shapes",
+    "Insert menu adds text, sticky notes, shapes and files",
     "Share button invites others to collaborate",
-    "Keyboard icon in the toolbar lists every shortcut",
+    "Press ? to see every shortcut",
   ]);
 }
