@@ -56,6 +56,12 @@ describe("dock diet (W1.16)", () => {
     ]);
   });
 
+  it("Undo/Redo tooltips show their shortcuts", () => {
+    renderDock();
+    expect(screen.getByRole("button", { name: "Undo" }).title).toBe("Undo (⌘Z)");
+    expect(screen.getByRole("button", { name: "Redo" }).title).toBe("Redo (⌘⇧Z)");
+  });
+
   it("More holds Export ▸, Import… and Keyboard shortcuts… (with its ? hint)", () => {
     renderDock();
     openMore();

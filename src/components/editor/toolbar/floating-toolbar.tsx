@@ -52,10 +52,10 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
 
   return (
     <div className="bg-card absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1.5 shadow-elev-3">
-      <ToolbarButton label="Undo" onClick={undo} disabled={!canUndo}>
+      <ToolbarButton label="Undo" shortcut="⌘Z" onClick={undo} disabled={!canUndo}>
         <Undo2 className="size-4" />
       </ToolbarButton>
-      <ToolbarButton label="Redo" onClick={redo} disabled={!canRedo}>
+      <ToolbarButton label="Redo" shortcut="⌘⇧Z" onClick={redo} disabled={!canRedo}>
         <Redo2 className="size-4" />
       </ToolbarButton>
 
@@ -122,12 +122,15 @@ function Divider() {
 function ToolbarButton({
   children,
   label,
+  shortcut,
   onClick,
   disabled,
   destructive,
 }: {
   children: ReactNode;
   label: string;
+  /** Shown in the tooltip only; the accessible name stays the plain label. */
+  shortcut?: string;
   onClick: () => void;
   disabled?: boolean;
   destructive?: boolean;
@@ -145,7 +148,7 @@ function ToolbarButton({
       // still Tab to the button normally.
       onMouseDown={(e) => e.preventDefault()}
       disabled={disabled}
-      title={label}
+      title={shortcut ? `${label} (${shortcut})` : label}
       aria-label={label}
     >
       {children}
