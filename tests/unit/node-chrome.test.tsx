@@ -200,3 +200,92 @@ describe("the '+' are connection handles that still add on click", () => {
     expect(useEditorStore.getState().nodes).toHaveLength(3);
   });
 });
+
+describe("sticky notes (W1.12)", () => {
+  beforeEach(() => useEditorStore.setState({ selectedNodeIds: [], selectedNodeId: null, editingNodeId: null }));
+
+  const sticky = (label: string, extra: Partial<MindmapNodeType> = {}): MindmapNodeType => ({
+    ...node("s", 0, 0, { sticky: true, color: "#fff3a3", label }),
+    width: 180,
+    height: 180,
+    ...extra,
+  });
+  const body = (root: ParentNode) => root.querySelector<HTMLElement>('[data-id="s"] > div')!;
+
+  it("a short phrase is centred, bold, and sized to fit (not the old 40px)", () => {
+    load([sticky("Important")]);
+    const { container } = renderCanvas();
+    const b = body(container);
+    expect(b.className).toMatch(/\bgrid\b/);
+    expect(b.className).toMatch(/place-items-center/);
+    expect(b.className).toMatch(/font-semibold/);
+    expect(b.style.fontSize).toBe("27px");
+    expect(b.querySelector("span.block")!.className).toMatch(/text-center/);
+  });
+
+  it("a long or multi-line note is left-aligned", () => {
+    load([sticky("First line\nsecond line")]);
+    const { container } = renderCanvas();
+    expect(body(container).querySelector("span.block")!.className).toMatch(/text-left/);
+  });
+
+  it("an explicit text size still wins", () => {
+    load([sticky("Important", { data: { label: "Important", sticky: true, color: "#fff3a3", fontSize: 18 } })]);
+    const { container } = renderCanvas();
+    expect(body(container).style.fontSize).toBe("18px");
+  });
+
+  it("lifts off the canvas: note elevation, plus two corner shadows behind it", () => {
+    load([sticky("Lift")]);
+    const { container } = renderCanvas();
+    const b = body(container);
+    expect(b.style.boxShadow).toBe("var(--elev-note)");
+    const corners = b.querySelectorAll(':scope > span[aria-hidden="true"]');
+    expect(corners).toHaveLength(2);
+    for (const c of corners) expect(c.className).toMatch(/-z-10/);
+  });
+
+  it("when selected, the selection ring comes first and the lift still shows", () => {
+    load([sticky("Lift")]);
+    useEditorStore.setState({ selectedNodeIds: ["s"], selectedNodeId: "s" });
+    const { container } = renderCanvas();
+    // jsdom drops a box-shadow list it can't parse, so check the source order on
+    // the rendered style attribute instead.
+    const style = body(container).getAttribute("style") ?? "";
+    expect(style).toMatch(/box-shadow: 0 0 0 2px var\(--card\), 0 0 0 4px #fff3a3, var\(--elev-note\)/);
+  });
+
+  it("an old note (no size, palette colour) keeps its fill and preset text", () => {
+    load([node("s", 0, 0, { sticky: true, color: "#10b981", label: "Old" })]);
+    const { container } = renderCanvas();
+    const b = body(container);
+    expect(b.style.backgroundColor).toBe("rgb(16, 185, 129)");
+    expect(b.style.fontSize).toBe("");
+    // Dark text on emerald now (W1.11's contrast pick).
+    expect(b.style.color).toBe("rgb(31, 41, 55)");
+  });
+
+  it("while editing, pressing the empty paper keeps editing and puts the caret at the end", () => {
+    load([sticky("Hello")]);
+    useEditorStore.setState({ selectedNodeIds: ["s"], selectedNodeId: "s", editingNodeId: "s" });
+    const { container } = renderCanvas();
+    const b = body(container);
+    const editor = b.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    editor.focus();
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    // React Flow's drag reads event.view.document; jsdom won't take its own window
+    // proxy as `view` in the constructor, so attach it directly.
+    Object.defineProperty(down, "view", { value: window });
+    act(() => {
+      b.dispatchEvent(down);
+    });
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(editor);
+    const sel = window.getSelection()!;
+    expect(sel.isCollapsed).toBe(true);
+    const end = document.createRange();
+    end.selectNodeContents(editor);
+    end.collapse(false);
+    expect(sel.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, end)).toBe(0);
+  });
+});

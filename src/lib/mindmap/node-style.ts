@@ -1,3 +1,5 @@
+import { hasMyanmar } from "@/lib/i18n/script";
+
 // Text size that actually tracks a node's own rendered height, rather than staying
 // frozen at whatever the small/medium/large preset picked when the node was created
 // — otherwise dragging a node much bigger via NodeResizer leaves its label looking
@@ -49,4 +51,98 @@ export function readableTextColor(hex: string): string {
   const light = contrastRatio(hex, LIGHT_TEXT);
   if (Number.isNaN(dark)) return LIGHT_TEXT;
   return dark >= light ? DARK_TEXT : LIGHT_TEXT;
+}
+
+// ---------------------------------------------------------------------------
+// Sticky-note text size: the largest size (14–40px) at which the note's text
+// still fits inside it, so a short word fills the note and a paragraph shrinks
+// to fit — instead of the old height-only rule, which gave every 180px note
+// 40px text however long it was.
+//
+// It's an estimate (no DOM measuring, so it's cheap and testable): characters
+// are counted in "units" of an average semibold glyph, wrapped greedily by word.
+// Burmese base letters are wider than Latin ones (×1.35) and its lines taller
+// (1.6 vs 1.375, see myanmarTextProps); a run of Burmese can break between
+// syllables, while a Latin word can't break and must fit on one line.
+
+const STICKY_PAD_PX = 16; // the note's p-4
+const STICKY_MIN_FONT = 14;
+const STICKY_MAX_FONT = 40;
+const AVG_GLYPH_EM = 0.56;
+const SPACE_UNITS = 0.5;
+const MYANMAR_WIDTH = 1.35;
+// Greedy word wrap never fills a line exactly; leave a little slack.
+const WRAP_SLACK = 0.92;
+const MYANMAR_CHAR = /[\u1000-\u109F\uAA60-\uAA7F\uA9E0-\uA9FF]/;
+// Non-spacing/enclosing marks (Burmese medials, asat, many vowel signs) stack on
+// the previous letter and take no width of their own.
+const ZERO_WIDTH_MARK = /[\p{Mn}\p{Me}]/u;
+
+function widthUnits(word: string): number {
+  let units = 0;
+  for (const ch of word) {
+    if (ZERO_WIDTH_MARK.test(ch)) continue;
+    units += MYANMAR_CHAR.test(ch) ? MYANMAR_WIDTH : 1;
+  }
+  return units;
+}
+
+// Rows one hard line needs at `capacity` units per row, or null if an unbreakable
+// word is wider than a row.
+function rowsFor(line: string, capacity: number): number | null {
+  let rows = 1;
+  let used = 0;
+  for (const word of line.split(/ +/)) {
+    if (!word) continue;
+    const w = widthUnits(word);
+    const start = used === 0 ? 0 : used + SPACE_UNITS;
+    if (start + w <= capacity) {
+      used = start + w;
+    } else if (MYANMAR_CHAR.test(word)) {
+      const total = start + w;
+      const extra = Math.ceil(total / capacity) - 1;
+      rows += extra;
+      used = total - extra * capacity;
+    } else {
+      if (w > capacity) return null;
+      rows += 1;
+      used = w;
+    }
+  }
+  return rows;
+}
+
+// An empty note shows a placeholder ("Type to enter text" / "Empty note") in a
+// box only one line tall; at a modest size it fits without spilling out.
+const STICKY_EMPTY_FONT = 24;
+
+export function stickyFontSize(width: number, height: number, text: string): number {
+  if (text.trim() === "") return Math.min(STICKY_EMPTY_FONT, fitFont(width, height, "Type to enter text"));
+  return fitFont(width, height, text);
+}
+
+function fitFont(width: number, height: number, text: string): number {
+  const innerW = Math.max(1, width - 2 * STICKY_PAD_PX) * WRAP_SLACK;
+  const innerH = Math.max(1, height - 2 * STICKY_PAD_PX);
+  const lineHeight = hasMyanmar(text) ? 1.6 : 1.375;
+  const lines = text.split("\n");
+  for (let f = STICKY_MAX_FONT; f > STICKY_MIN_FONT; f--) {
+    const capacity = innerW / (AVG_GLYPH_EM * f);
+    let rows = 0;
+    for (const line of lines) {
+      const r = rowsFor(line, capacity);
+      if (r === null) {
+        rows = Number.POSITIVE_INFINITY;
+        break;
+      }
+      rows += r;
+    }
+    if (rows * lineHeight * f <= innerH) return f;
+  }
+  return STICKY_MIN_FONT;
+}
+
+/** Centre a note's text only while it reads as a short phrase (D7). */
+export function stickyTextCentered(text: string): boolean {
+  return !text.includes("\n") && text.length <= 60;
 }

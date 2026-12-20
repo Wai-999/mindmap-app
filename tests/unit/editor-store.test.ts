@@ -5,6 +5,7 @@ import { useHistoryStore } from "@/store/history-store";
 import { getRootNodes, isRootNode } from "@/lib/mindmap/tree-utils";
 import { setLastCanvasPoint, clearLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
+import { NOTE_DEFAULT_COLOR } from "@/lib/mindmap/defaults";
 
 function makeNode(id: string): MindmapNode {
   return { id, type: "mindmapNode", position: { x: 0, y: 0 }, data: { label: id } };
@@ -534,19 +535,34 @@ describe("editor-store addStickyNote (solid-color sticky note)", () => {
     clearLastCanvasPoint();
   });
 
-  it("creates a parentless sticky node with a color assigned", () => {
+  it("creates a parentless 180×180 note in soft yellow, centred on the point", () => {
     const id = useEditorStore.getState().addStickyNote({ x: 300, y: 200 })!;
     const state = useEditorStore.getState();
     const node = state.nodes.find((n) => n.id === id);
 
     expect(node?.data.sticky).toBe(true);
     expect(node?.data.label).toBe("");
-    expect(node?.data.color).toBeTruthy();
+    expect(node?.data.color).toBe(NOTE_DEFAULT_COLOR);
+    expect(node?.width).toBe(180);
+    expect(node?.height).toBe(180);
     expect(isRootNode(state.edges, id!)).toBe(true);
-    expect(node?.position).toEqual({
-      x: 300 - ROOT_AT_CURSOR_OFFSET.x,
-      y: 200 - ROOT_AT_CURSOR_OFFSET.y,
-    });
+    expect(node?.position).toEqual({ x: 300 - 90, y: 200 - 90 });
+  });
+
+  it("every new note is yellow (paper), not the next branch colour", () => {
+    const a = useEditorStore.getState().addStickyNote({ x: 0, y: 0 })!;
+    const b = useEditorStore.getState().addStickyNote({ x: 400, y: 0 })!;
+    const colors = useEditorStore.getState().nodes.filter((n) => [a, b].includes(n.id)).map((n) => n.data.color);
+    expect(colors).toEqual([NOTE_DEFAULT_COLOR, NOTE_DEFAULT_COLOR]);
+  });
+
+  it("an existing note keeps its fill and size", () => {
+    const old: MindmapNode = { ...makeNode("old"), data: { label: "Old", sticky: true, color: "#10b981" } };
+    load([makeNode("root"), old], []);
+    useEditorStore.getState().addStickyNote({ x: 0, y: 0 });
+    const kept = useEditorStore.getState().nodes.find((n) => n.id === "old")!;
+    expect(kept.data.color).toBe("#10b981");
+    expect(kept.width).toBeUndefined();
   });
 
   it("selects the new sticky note AND enters edit mode", () => {

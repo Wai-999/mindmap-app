@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, beforeAll, beforeEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
-import { NODE_SWATCHES } from "@/lib/mindmap/defaults";
+import { NODE_SWATCHES, NOTE_SWATCHES } from "@/lib/mindmap/defaults";
 import { useEditorStore } from "@/store/editor-store";
 import type { MindmapNode } from "@/types/mindmap";
 
@@ -87,5 +87,55 @@ describe("NodeColorPicker", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Amber" }));
     const colors = useEditorStore.getState().nodes.map((n) => n.data.color);
     expect(colors).toEqual(["#f59e0b", "#f59e0b"]);
+  });
+});
+
+describe("NodeColorPicker on a sticky note", () => {
+  const note = (id: string, color?: string): MindmapNode => ({
+    id,
+    type: "mindmapNode",
+    position: { x: 0, y: 0 },
+    data: { label: id, sticky: true, color },
+  });
+  afterEach(cleanup);
+
+  it("offers the 7 paper colours first, with More colours folded away", () => {
+    useEditorStore.setState({ nodes: [note("n", "#fff3a3")], edges: [], selectedNodeIds: [] });
+    const radios = open({ nodeId: "n" });
+    expect(screen.getByRole("radiogroup", { name: "Note color" })).toBeInTheDocument();
+    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(NOTE_SWATCHES.map((s) => s.name));
+    expect(screen.getByRole("radio", { name: "Yellow" })).toHaveAttribute("aria-checked", "true");
+    const more = screen.getByRole("button", { name: "More colours" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(screen.getAllByRole("radio")).toHaveLength(7 + 8);
+    expect(screen.getByRole("radio", { name: "Teal" })).toBeInTheDocument();
+  });
+
+  it("an old note in a branch colour opens with More colours showing it checked", () => {
+    useEditorStore.setState({ nodes: [note("n", "#f59e0b")], edges: [], selectedNodeIds: [] });
+    open({ nodeId: "n" });
+    expect(screen.getByRole("button", { name: "Fewer colours" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("radio", { name: "Amber" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
+  });
+
+  it("a colour from neither palette shows as a checked 'Current colour'", () => {
+    useEditorStore.setState({ nodes: [note("n", "#123456")], edges: [], selectedNodeIds: [] });
+    open({ nodeId: "n" });
+    expect(screen.getByRole("radio", { name: "Current colour" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("picking a paper colour recolours the note", () => {
+    useEditorStore.setState({ nodes: [note("n", "#fff3a3")], edges: [], selectedNodeIds: [] });
+    open({ nodeId: "n" });
+    fireEvent.click(screen.getByRole("radio", { name: "Mint" }));
+    expect(useEditorStore.getState().nodes[0].data.color).toBe("#c8f0d8");
+  });
+
+  it("bulk on a mixed selection keeps the branch palette", () => {
+    useEditorStore.setState({ nodes: [note("n", "#fff3a3"), idea("a", "#6366f1")], edges: [], selectedNodeIds: ["n", "a"] });
+    open({ nodeId: "a", bulk: true });
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(NODE_SWATCHES.map((s) => s.name));
   });
 });

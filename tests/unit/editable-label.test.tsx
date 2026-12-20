@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, cleanup } from "@testing-library/react";
 
-import { EditableLabel, getEditableText } from "@/components/editor/nodes/editable-label";
+import {
+  EditableLabel,
+  getEditableText,
+  insertLineBreakAtCaret,
+  insertPlainTextAtCaret,
+} from "@/components/editor/nodes/editable-label";
 
 afterEach(cleanup);
 
@@ -52,6 +57,59 @@ describe("getEditableText", () => {
 
   it("keeps Burmese intact", () => {
     expect(getEditableText(html("<span>ငွေကြေး</span>မူဝါဒ"))).toBe("ငွေကြေးမူဝါဒ");
+  });
+});
+
+describe("trailing line breaks (Shift+Enter at the end of a label)", () => {
+  function editor(markup: string): HTMLElement {
+    const el = document.createElement("div");
+    el.contentEditable = "true";
+    el.innerHTML = markup;
+    document.body.appendChild(el);
+    return el;
+  }
+  function caretAtEnd(el: HTMLElement) {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.collapse(false);
+    const s = window.getSelection()!;
+    s.removeAllRanges();
+    s.addRange(r);
+  }
+
+  it("a trailing <br> is the browser's placeholder, not a line", () => {
+    expect(getEditableText(html("a<br>"))).toBe("a");
+    expect(getEditableText(html("a<br><br>"))).toBe("a\n");
+    expect(getEditableText(html("<br>"))).toBe("");
+    // Unchanged: real lines, and Chrome's own <div> lines.
+    expect(getEditableText(html("one<br>two"))).toBe("one\ntwo");
+    expect(getEditableText(html("a<div><br></div><div><br></div>"))).toBe("a\n\n");
+  });
+
+  it("at the end of the text, adds a second <br> for the new line and puts the caret between", () => {
+    const el = editor("Prototype");
+    caretAtEnd(el);
+    insertLineBreakAtCaret();
+    expect(el.innerHTML).toBe("Prototype<br><br>");
+    const r = window.getSelection()!.getRangeAt(0);
+    expect([r.startContainer, r.startOffset]).toEqual([el, 2]);
+    // What typing does next: text at the caret lands on the new line.
+    insertPlainTextAtCaret("v2");
+    expect(getEditableText(el)).toBe("Prototype\nv2");
+    el.remove();
+  });
+
+  it("in the middle of the text, a single <br> as before", () => {
+    const el = editor("ab");
+    const r = document.createRange();
+    r.setStart(el.firstChild!, 1);
+    r.collapse(true);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(r);
+    insertLineBreakAtCaret();
+    expect(el.innerHTML).toBe("a<br>b");
+    expect(getEditableText(el)).toBe("a\nb");
+    el.remove();
   });
 });
 

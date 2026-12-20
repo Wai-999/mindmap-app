@@ -9,6 +9,7 @@ import { getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
 import { getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { branchStrokeColor } from "@/lib/mindmap/color";
 
 export function MindmapEdge({
   id,
@@ -25,8 +26,12 @@ export function MindmapEdge({
   const isLink = data?.kind === "link";
   const readOnly = useEditorStore((s) => s.readOnly);
   const isSelected = useEditorStore((s) => s.selectedEdgeId === id);
-  const color = useEditorStore(
-    (s) => s.nodes.find((n) => n.id === source)?.data.color ?? "var(--muted-foreground)",
+  // Parent's colour, or the child's under a pastel note (see branchStrokeColor).
+  const color = useEditorStore((s) =>
+    branchStrokeColor(
+      s.nodes.find((n) => n.id === source)?.data,
+      s.nodes.find((n) => n.id === target)?.data,
+    ),
   );
   // Dims in focus mode when either endpoint is outside the focused subtree. The
   // selector returns a plain boolean, so this edge only re-renders when its dim state

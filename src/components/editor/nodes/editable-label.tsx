@@ -25,6 +25,11 @@ const SKIPPED_ELEMENTS = new Set(["STYLE", "SCRIPT", "TEMPLATE"]);
 export function getEditableText(root: Node): string {
   let out = "";
   let needBreak = false;
+  // A <br> that is the label's very last content draws no line of its own — the
+  // browser keeps it only as a placeholder (see insertLineBreakAtCaret) — so it
+  // adds no line break. "a<br>" is "a"; "a<br><br>" is "a" plus an empty line;
+  // a lone "<br>" (an emptied editor) is "".
+  const trailingPlaceholder = lastContentChild(root);
   const push = (text: string) => {
     if (!text) return;
     if (needBreak && out && !out.endsWith("\n")) out += "\n";
@@ -36,6 +41,7 @@ export function getEditableText(root: Node): string {
       if (child.nodeType === Node.TEXT_NODE) {
         push(child.textContent ?? "");
       } else if (child.nodeName === "BR") {
+        if (child === trailingPlaceholder) continue;
         out += "\n";
         needBreak = false;
       } else if (child.nodeType === Node.ELEMENT_NODE && !SKIPPED_ELEMENTS.has(child.nodeName)) {
@@ -48,6 +54,22 @@ export function getEditableText(root: Node): string {
   };
   walk(root);
   return out;
+}
+
+function lastContentChild(root: Node): ChildNode | null {
+  let n = root.lastChild;
+  while (n && n.nodeType === Node.TEXT_NODE && !n.textContent) n = n.previousSibling;
+  return n?.nodeName === "BR" ? n : null;
+}
+
+// Is there anything (text or an element) after `node` inside `root`?
+function hasContentAfter(node: Node, root: Node): boolean {
+  for (let n: Node | null = node; n && n !== root; n = n.parentNode) {
+    for (let s = n.nextSibling; s; s = s.nextSibling) {
+      if (s.nodeType !== Node.TEXT_NODE || s.textContent) return true;
+    }
+  }
+  return false;
 }
 
 // Shift+Enter's "new line" — a real <br> element at the caret (replacing any current
@@ -65,6 +87,13 @@ export function insertLineBreakAtCaret() {
   range.deleteContents();
   const br = document.createElement("br");
   range.insertNode(br);
+  // A <br> with nothing after it is only a placeholder to the browser: it draws no
+  // new line, and text typed "after" it is put BEFORE it (so Shift+Enter at the end
+  // of a label used to lose the break). When the break is the last thing in the
+  // label, a second <br> holds the new, still-empty last line and the caret goes
+  // between the two. getEditableText ignores that trailing placeholder.
+  const root = br.parentElement?.closest("[contenteditable]") ?? br.parentNode;
+  if (root && !hasContentAfter(br, root)) br.after(document.createElement("br"));
   range.setStartAfter(br);
   range.collapse(true);
   selection.removeAllRanges();
@@ -106,6 +135,8 @@ export interface EditableLabelProps {
   polygon?: boolean;
   placeholder?: string;
   onCommit: (text: string) => void;
+  /** Called with the live text as it's typed (e.g. a sticky re-fits its font). */
+  onTextChange?: (text: string) => void;
 }
 
 /**
@@ -120,6 +151,7 @@ export function EditableLabel({
   polygon = false,
   placeholder = "Type to enter text",
   onCommit,
+  onTextChange,
 }: EditableLabelProps) {
   // Safari fires compositionend *before* the keydown of the Enter that confirms an IME
   // candidate (WebKit bug 165004), so that keydown reports isComposing=false. Holding
@@ -130,6 +162,7 @@ export function EditableLabel({
 
   function syncFrom(el: HTMLElement) {
     const text = getEditableText(el);
+    onTextChange?.(text);
     const empty = text.trim() === "";
     if (empty !== isEmpty) setIsEmpty(empty);
     const myanmar = hasMyanmar(text);

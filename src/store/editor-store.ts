@@ -12,7 +12,12 @@ import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
 import { connectionBlocker, planSelectedConnections } from "@/lib/mindmap/connections";
-import { DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT, DEFAULT_NODE_WIDTH as NEW_CARD_WIDTH } from "@/lib/mindmap/defaults";
+import {
+  DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT,
+  DEFAULT_NODE_WIDTH as NEW_CARD_WIDTH,
+  NOTE_DEFAULT_COLOR,
+  NOTE_DEFAULT_SIZE,
+} from "@/lib/mindmap/defaults";
 import { useHistoryStore } from "@/store/history-store";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
@@ -969,22 +974,26 @@ export const useEditorStore = create<EditorState>()(
 
       commitHistory(state.nodes, state.edges);
 
-      // Same cursor-preferred placement as addRootNode/addFileNode/addTextNode.
+      // Cursor-preferred placement like addRootNode/addFileNode/addTextNode, but
+      // centred on the point: a note is a 180px square, not a one-line card.
+      const half = NOTE_DEFAULT_SIZE / 2;
       const cursor = at ?? getLastCanvasPoint();
       const minX = state.nodes.length > 0 ? Math.min(...state.nodes.map((n) => n.position.x)) : 0;
       const maxY = state.nodes.length > 0 ? Math.max(...state.nodes.map((n) => n.position.y)) : 0;
-      const position = cursor
-        ? { x: cursor.x - ROOT_AT_CURSOR_OFFSET.x, y: cursor.y - ROOT_AT_CURSOR_OFFSET.y }
-        : { x: minX, y: maxY + 160 };
+      const position = cursor ? { x: cursor.x - half, y: cursor.y - half } : { x: minX, y: maxY + 160 };
 
       const id = generateNodeId();
       const newNode: MindmapNode = {
         id,
         type: "mindmapNode",
         position,
+        // A square of note paper: an explicit size, so its text fits itself to the
+        // note (stickyFontSize) and it can be resized like any other box.
+        width: NOTE_DEFAULT_SIZE,
+        height: NOTE_DEFAULT_SIZE,
         // sticky renders as a solid block of this color — unlike other node kinds,
         // the color here isn't just an accent, it's the whole visible fill.
-        data: { label: "", sticky: true, color: resolveNewRootColor(state.nodes, state.edges) },
+        data: { label: "", sticky: true, color: NOTE_DEFAULT_COLOR },
       };
 
       // Selects straight into edit mode, same as addTextNode.

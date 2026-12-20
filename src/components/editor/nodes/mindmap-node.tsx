@@ -9,7 +9,7 @@ import { useEditorStore } from "@/store/editor-store";
 import { getChildIds, getDescendantIds } from "@/lib/mindmap/tree-utils";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
-import { dynamicFontSize, readableTextColor } from "@/lib/mindmap/node-style";
+import { dynamicFontSize, readableTextColor, stickyFontSize, stickyTextCentered } from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
@@ -37,6 +37,19 @@ import {
 // Chromium/WebKit have caretRangeFromPoint, Firefox has the standards-track
 // caretPositionFromPoint — hence the runtime `typeof` checks rather than trusting
 // the types.
+export function placeCaretAtEnd(el: HTMLElement) {
+  const selection = window.getSelection();
+  if (!selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+// A double-click that lands beside the text (a note's empty paper, a card's
+// padding) puts the caret at the end — where you'd carry on typing — rather than
+// wherever focus() happens to leave it (the start).
 function placeCaretAtClickPoint(el: HTMLElement) {
   const point = consumeEditClickPoint();
   if (!point) return;
@@ -46,12 +59,12 @@ function placeCaretAtClickPoint(el: HTMLElement) {
 
   if (typeof document.caretRangeFromPoint === "function") {
     const range = document.caretRangeFromPoint(point.x, point.y);
-    if (!range || !el.contains(range.startContainer)) return;
+    if (!range || !el.contains(range.startContainer)) return placeCaretAtEnd(el);
     selection.removeAllRanges();
     selection.addRange(range);
   } else if (typeof document.caretPositionFromPoint === "function") {
     const pos = document.caretPositionFromPoint(point.x, point.y);
-    if (!pos || !el.contains(pos.offsetNode)) return;
+    if (!pos || !el.contains(pos.offsetNode)) return placeCaretAtEnd(el);
     const range = document.createRange();
     range.setStart(pos.offsetNode, pos.offset);
     range.collapse(true);
@@ -298,6 +311,9 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   const addDirectionalNode = useEditorStore((s) => s.addDirectionalNode);
 
   const editableRef = useRef<HTMLDivElement>(null);
+  // A sticky note re-fits and re-aligns its text while it's typed, so it follows
+  // the live text during an edit (null = use the committed label).
+  const [liveText, setLiveText] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isEditing || !editableRef.current) return;
@@ -575,50 +591,87 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // computed for contrast against whichever palette color this note has.
   if (sticky) {
     const hasExplicitSize = explicitWidth != null && explicitHeight != null;
+    // Old notes without a colour keep the amber they've always shown.
     const bg = color ?? "#f59e0b";
     const textColor = readableTextColor(bg);
-    // Once manually resized, the text tracks the box's actual height instead of
-    // staying frozen at the small/medium/large preset (same treatment as the
-    // main card render path below) — unless the user has set an explicit size.
-    const fontSize = explicitFontSize ?? (hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
+    const text = isEditing && liveText !== null ? liveText : label;
+    // A sized note (every new one is 180×180) fits its text to the paper; an old
+    // content-sized note keeps its S/M/L preset. An explicit text size wins.
+    const fontSize =
+      explicitFontSize ??
+      (hasExplicitSize ? stickyFontSize(explicitWidth, explicitHeight, text) : undefined);
+    const centered = stickyTextCentered(text);
+    const ring = remoteSelectors[0]
+      ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
+      : selected
+        ? `0 0 0 2px var(--card), 0 0 0 4px ${bg}`
+        : null;
+    // Pressing the note's empty paper while typing would blur the editor (ending
+    // the edit); keep editing and move the caret to the end instead. Capture
+    // phase: React Flow's drag handler on the node wrapper stops the mousedown
+    // from bubbling, so a bubble-phase onMouseDown here would never run.
+    const keepEditingOnPaper = (e: React.MouseEvent<HTMLDivElement>) => {
+      const el = editableRef.current;
+      const target = e.target as HTMLElement;
+      if (!isEditing || !el || el.contains(target)) return;
+      if (target.closest("[data-node-chrome], .react-flow__handle, .react-flow__resize-control")) return;
+      e.preventDefault();
+      el.focus();
+      placeCaretAtEnd(el);
+    };
+    const labelClass = cn(
+      "block w-full leading-snug break-words whitespace-pre-wrap",
+      centered ? "text-center" : "text-left",
+      !fontSize && SIZE_TEXT[size],
+      !hasExplicitSize && SIZE_WIDTH[size],
+    );
     return (
       <div
         {...hoverProps}
-        className={cn("group relative rounded-lg p-4", hasExplicitSize && "size-full")}
+        className={cn(
+          // A grid centres the text block vertically without making the editable
+          // itself a flex box (flex inside contentEditable misplaces the caret).
+          "group relative grid place-items-center rounded-lg p-4 font-semibold",
+          hasExplicitSize && "size-full",
+        )}
         title={remoteSelectorTitle}
         style={{
           backgroundColor: bg,
           color: textColor,
-          boxShadow: remoteSelectors[0]
-            ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
-            : selected
-              ? `0 0 0 2px var(--card), 0 0 0 4px ${bg}`
-              : undefined,
+          // Selection/collaborator rings first, then the paper's own lift.
+          boxShadow: ring ? `${ring}, var(--elev-note)` : "var(--elev-note)",
           fontSize,
         }}
+        onMouseDownCapture={keepEditingOnPaper}
       >
+        {/* Lifted corners: two soft shadows tucked under the bottom corners, tilted
+            outwards. They sit behind the note's paper (negative z inside React
+            Flow's node wrapper, which is its own stacking context), so only the
+            shadow peeking out below each corner shows. */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute bottom-2.5 left-2 -z-10 h-1/4 w-2/5 -rotate-[4deg] rounded-lg shadow-[0_10px_12px_-2px_oklch(0_0_0/0.22)] dark:shadow-[0_10px_12px_-2px_oklch(0_0_0/0.6)]"
+        />
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-2 bottom-2.5 -z-10 h-1/4 w-2/5 rotate-[4deg] rounded-lg shadow-[0_10px_12px_-2px_oklch(0_0_0/0.22)] dark:shadow-[0_10px_12px_-2px_oklch(0_0_0/0.6)]"
+        />
         {connectionHandles}
         {isEditing ? (
           <EditableLabel
             ref={editableRef}
             initialText={label}
-            className={cn(
-              "leading-snug whitespace-pre-wrap outline-none",
-              !fontSize && SIZE_TEXT[size],
-              hasExplicitSize ? "size-full" : cn("min-w-[6ch]", SIZE_WIDTH[size]),
-            )}
-            onCommit={commitEdit}
+            className={cn(labelClass, "min-w-[6ch] outline-none")}
+            onTextChange={setLiveText}
+            onCommit={(t) => {
+              setLiveText(null);
+              commitEdit(t);
+            }}
           />
         ) : (
           <span
             lang={myanmar.lang}
-            className={cn(
-              "block leading-snug break-words whitespace-pre-wrap",
-              !fontSize && SIZE_TEXT[size],
-              hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
-              !label && "italic opacity-60",
-              myanmar.className,
-            )}
+            className={cn(labelClass, !label && "italic opacity-60", myanmar.className)}
           >
             {label || "Empty note"}
           </span>
