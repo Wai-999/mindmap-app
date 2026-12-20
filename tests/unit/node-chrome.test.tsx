@@ -289,3 +289,36 @@ describe("sticky notes (W1.12)", () => {
     expect(sel.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, end)).toBe(0);
   });
 });
+
+describe("one selection language (W1.15)", () => {
+  const root = (c: ParentNode, id: string) => c.querySelector<HTMLElement>(`[data-id="${id}"] > div`)!;
+
+  it("a selected text box shows the 2px primary outline; unselected, none", () => {
+    load([node("t", 0, 0, { textOnly: true }), node("u", 300, 0, { textOnly: true })]);
+    useEditorStore.setState({ selectedNodeIds: ["t"], selectedNodeId: "t" });
+    const { container } = renderCanvas();
+    expect(root(container, "t").className).toMatch(/\boutline-2\b.*\boutline-offset-2\b.*\boutline-primary\b/);
+    expect(root(container, "u").className).not.toMatch(/outline-/);
+  });
+
+  it("cards keep their own selection border (no extra outline)", () => {
+    load([node("a", 0, 0)]);
+    useEditorStore.setState({ selectedNodeIds: ["a"], selectedNodeId: "a" });
+    const { container } = renderCanvas();
+    expect(root(container, "a").className).not.toMatch(/outline-primary/);
+  });
+
+  it("resizing stays corner-only and invisible; corners carry the classes that give diagonal cursors", () => {
+    load([node("t", 0, 0, { textOnly: true })]);
+    useEditorStore.setState({ selectedNodeIds: ["t"], selectedNodeId: "t" });
+    const { container } = renderCanvas();
+    const corners = [...container.querySelectorAll<HTMLElement>('[data-id="t"] .react-flow__resize-control')];
+    expect(corners.map((c) => ["top", "bottom"].find((v) => c.classList.contains(v)) + "-" + ["left", "right"].find((v) => c.classList.contains(v))).sort()).toEqual([
+      "bottom-left",
+      "bottom-right",
+      "top-left",
+      "top-right",
+    ]);
+    expect(corners.every((c) => c.style.opacity === "0")).toBe(true);
+  });
+});

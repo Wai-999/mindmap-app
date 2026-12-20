@@ -149,6 +149,10 @@ function ConnectionDropTarget() {
 
 const CORNER_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 
+// How a selected idea with no border of its own to recolour (a text box) shows it's
+// selected: a 2px primary outline, 2px out from the text.
+export const SELECTION_OUTLINE = "outline-2 outline-offset-2 outline-primary";
+
 // A node resizes only from its 4 corners — no separate top/bottom/left/right edge
 // handles (NodeResizer renders all 8 by default) — so a drag always scales both
 // dimensions from one point, never stretches just width or just height in
@@ -156,6 +160,13 @@ const CORNER_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"
 // old NodeResizer-based ones did: dragging still works from these exact hit areas,
 // just without a square cluttering a node that isn't being resized right now — the
 // node's own border already shows selection.
+//
+// Invisible and corner-only is what was asked for on 4 Jul 2026 ("remove these
+// square icons that show resizable, but left function"; "constraint the resizable
+// drag place just at 4 conners") — keep it that way unless that changes. The
+// diagonal resize cursors (nwse/nesw) come from React Flow's own stylesheet for
+// these corner controls (checked in the browser for W1.15), so hovering a corner
+// still says "you can resize here" without drawing anything.
 function CornerResizeHandles({
   color,
   minWidth,
@@ -510,7 +521,13 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     return (
       <div
         {...hoverProps}
-        className={cn("group relative", hasExplicitSize && "size-full")}
+        className={cn(
+          "group relative",
+          hasExplicitSize && "size-full",
+          selected && SELECTION_OUTLINE,
+          // Outside a collaborator's ring (which takes the 2–4px band) when both show.
+          selected && remoteSelectors[0] && "outline-offset-[6px]",
+        )}
         title={remoteSelectorTitle}
         data-label-px={effectiveFontSize(sizeInput)}
         style={{
