@@ -22,7 +22,7 @@
 | W1.8 structural up/down | done | d32b87a |
 | W1.9 connections | done | accfc0f |
 | W1.10 tokens/dark/theme | done | 2b50ffe |
-| W1.11 contrast/swatches | pending | |
+| W1.11 contrast/swatches | done | d03df6e |
 | W1.12 stickies | pending | |
 | W1.13 shapes/forward-compat | pending | |
 | W1.14 mini-toolbar | pending | |
@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.11 contrast-picked text colour (WCAG) + named colour swatches
+W1.12 Freeform sticky notes (pastel NOTE_COLORS, 180x180, stickyFontSize, lifted shadow, caret-safe centring)
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
