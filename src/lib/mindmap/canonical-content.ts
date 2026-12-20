@@ -1,4 +1,4 @@
-import { mindmapContentSchema } from "@/lib/validations/mindmap";
+import { storedContentSchema } from "@/lib/validations/mindmap";
 
 // A stable text form of mindmap content, used to tell "the server's copy is one we
 // wrote ourselves" apart from a genuine edit made somewhere else (see autosave.ts's
@@ -29,7 +29,7 @@ export function stableStringify(value: unknown): string {
 
 /** null when the content doesn't pass the schema (then it can't be "ours" either). */
 export function canonicalContent(content: unknown): string | null {
-  const parsed = mindmapContentSchema.safeParse(content);
+  const parsed = storedContentSchema.safeParse(content);
   if (!parsed.success) return null;
   return stableStringify({ nodes: parsed.data.nodes, edges: parsed.data.edges });
 }

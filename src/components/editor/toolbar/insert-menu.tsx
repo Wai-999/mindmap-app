@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useReactFlow, useStore } from "@xyflow/react";
-import { CirclePlus, Type, StickyNote, Paperclip, Loader2, Spline } from "lucide-react";
+import { CirclePlus, Type, StickyNote, Paperclip, Loader2, Spline, Shapes } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -10,8 +10,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ShapeGrid } from "@/components/editor/toolbar/shape-grid";
 import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/store/editor-store";
 import { computeViewportCenter } from "@/lib/mindmap/viewport-center";
@@ -32,6 +36,7 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
   const addRootNode = useEditorStore((s) => s.addRootNode);
   const addTextNode = useEditorStore((s) => s.addTextNode);
   const addStickyNote = useEditorStore((s) => s.addStickyNote);
+  const addShapeNode = useEditorStore((s) => s.addShapeNode);
   const addFileNode = useEditorStore((s) => s.addFileNode);
   const addAttachment = useEditorStore((s) => s.addAttachment);
   const deleteNodeAndSubtree = useEditorStore((s) => s.deleteNodeAndSubtree);
@@ -146,6 +151,14 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
           <DropdownMenuItem onClick={() => addStickyNote(viewportCenter())}>
             <StickyNote /> Sticky note
           </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Shapes /> Shapes
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="p-1.5">
+              <ShapeGrid menu onSelect={(shape) => addShapeNode(shape, viewportCenter())} />
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
           <DropdownMenuItem onClick={() => inputRef.current?.click()}>
             <Paperclip /> Files…
           </DropdownMenuItem>

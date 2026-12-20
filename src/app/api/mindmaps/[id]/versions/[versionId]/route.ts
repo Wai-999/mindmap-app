@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError } from "@/lib/api-response";
-import { decodeContent, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
+import { decodeContent, MindmapContentDecodeError, MindmapContentTooNewError } from "@/lib/mindmap/content-codec";
 
 interface RouteParams {
   params: Promise<{ id: string; versionId: string }>;
@@ -34,7 +34,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     });
   } catch (err) {
     if (err instanceof MindmapContentDecodeError) {
-      return jsonError("This version's saved content could not be read", 500);
+      const message =
+        err instanceof MindmapContentTooNewError ? err.message : "This version's saved content could not be read";
+      return jsonError(message, 500);
     }
     throw err;
   }

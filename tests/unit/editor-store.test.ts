@@ -529,6 +529,55 @@ describe("editor-store addTextNode (free-floating text)", () => {
   });
 });
 
+describe("editor-store addShapeNode (Insert ▸ Shapes, W1.13)", () => {
+  beforeEach(() => {
+    load([makeNode("root")], []);
+    clearLastCanvasPoint();
+  });
+
+  it("creates a parentless, empty idea in that shape, centred on the point, ready to type", () => {
+    const id = useEditorStore.getState().addShapeNode("ellipse", { x: 300, y: 200 })!;
+    const state = useEditorStore.getState();
+    const node = state.nodes.find((n) => n.id === id)!;
+    expect(node.data.shape).toBe("ellipse");
+    expect(node.data.label).toBe("");
+    expect(node.data.color).toBeDefined();
+    expect(isRootNode(state.edges, id)).toBe(true);
+    // A drawn shape's default box is 170 wide; the circle's is square.
+    expect(node.position).toEqual({ x: 300 - 85, y: 200 - 85 });
+    expect(state.selectedNodeIds).toEqual([id]);
+    expect(state.editingNodeId).toBe(id);
+  });
+
+  it("a wide shape is centred on its own (shorter) box", () => {
+    const id = useEditorStore.getState().addShapeNode("chevron", { x: 300, y: 200 })!;
+    const node = useEditorStore.getState().nodes.find((n) => n.id === id)!;
+    expect(node.position).toEqual({ x: 300 - 85, y: 200 - 42.5 });
+  });
+
+  it("Rounded is the plain card: stored without a shape, like the Change shape picker does", () => {
+    const id = useEditorStore.getState().addShapeNode("rounded", { x: 0, y: 0 })!;
+    const node = useEditorStore.getState().nodes.find((n) => n.id === id)!;
+    expect("shape" in node.data).toBe(false);
+  });
+
+  it("with no point, goes below everything", () => {
+    load([{ ...makeNode("root"), position: { x: 40, y: 100 } }], []);
+    const id = useEditorStore.getState().addShapeNode("diamond")!;
+    expect(useEditorStore.getState().nodes.find((n) => n.id === id)!.position).toEqual({ x: 40, y: 260 });
+  });
+
+  it("does nothing when read-only, and is one Undo away otherwise", () => {
+    load([makeNode("root")], [], true);
+    expect(useEditorStore.getState().addShapeNode("pill", { x: 0, y: 0 })).toBeNull();
+    load([makeNode("root")], []);
+    useEditorStore.getState().addShapeNode("pill", { x: 0, y: 0 });
+    expect(useEditorStore.getState().nodes).toHaveLength(2);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().nodes).toHaveLength(1);
+  });
+});
+
 describe("editor-store addStickyNote (solid-color sticky note)", () => {
   beforeEach(() => {
     load([makeNode("root")], []);

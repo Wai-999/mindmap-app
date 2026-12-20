@@ -3,7 +3,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { applyNodeChanges, applyEdgeChanges } from "@xyflow/react";
 import type { NodeChange, EdgeChange } from "@xyflow/react";
 
-import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeSize, AttachmentRecord } from "@/types/mindmap";
+import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeShape, NodeSize, AttachmentRecord } from "@/types/mindmap";
 import { generateNodeId, generateEdgeId } from "@/lib/mindmap/id";
 import { getChildIds, getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
 import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
@@ -18,6 +18,7 @@ import {
   NOTE_DEFAULT_COLOR,
   NOTE_DEFAULT_SIZE,
 } from "@/lib/mindmap/defaults";
+import { POLYGON_SHAPES, SHAPE_ASPECT, SHAPE_DEFAULT_WIDTH } from "@/lib/mindmap/shapes";
 import { useHistoryStore } from "@/store/history-store";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
@@ -167,6 +168,9 @@ interface EditorState {
   // straight into edit mode, same as addTextNode. `at` centers it on a point
   // (cursor/viewport), else falls back to the same computed spot addRootNode uses.
   addStickyNote: (at?: { x: number; y: number }) => string | null;
+  // A standalone shape (Insert ▸ Shapes): a parentless idea in that shape, centred
+  // on the point, selected and ready to type into. "rounded" is the plain card.
+  addShapeNode: (shape: NodeShape, at?: { x: number; y: number }) => string | null;
   removeLinkEdge: (edgeId: string) => void;
   // Re-targets an existing link edge's endpoints (dragging one end to a different
   // node) — never applies to hierarchy edges, which only change via the structural
@@ -209,6 +213,21 @@ interface EditorState {
 // node created "at" a point appears centered on it, not hanging off to the lower-right.
 // Exported for the unit tests that assert cursor-relative placement.
 export const ROOT_AT_CURSOR_OFFSET = { x: 60, y: 21 };
+
+// Where a new standalone item of size w×h goes: centred on the point it was asked
+// for (or the last pointer position on the canvas), else below everything.
+function standalonePosition(
+  nodes: MindmapNode[],
+  at: { x: number; y: number } | undefined,
+  w: number,
+  h: number,
+): { x: number; y: number } {
+  const cursor = at ?? getLastCanvasPoint();
+  if (cursor) return { x: cursor.x - w / 2, y: cursor.y - h / 2 };
+  const minX = nodes.length > 0 ? Math.min(...nodes.map((n) => n.position.x)) : 0;
+  const maxY = nodes.length > 0 ? Math.max(...nodes.map((n) => n.position.y)) : 0;
+  return { x: minX, y: maxY + 160 };
+}
 
 // Fallback rendered height per size preset, used only when a reference node hasn't
 // been measured yet (React Flow's ResizeObserver fills in node.measured after first
@@ -974,13 +993,8 @@ export const useEditorStore = create<EditorState>()(
 
       commitHistory(state.nodes, state.edges);
 
-      // Cursor-preferred placement like addRootNode/addFileNode/addTextNode, but
-      // centred on the point: a note is a 180px square, not a one-line card.
-      const half = NOTE_DEFAULT_SIZE / 2;
-      const cursor = at ?? getLastCanvasPoint();
-      const minX = state.nodes.length > 0 ? Math.min(...state.nodes.map((n) => n.position.x)) : 0;
-      const maxY = state.nodes.length > 0 ? Math.max(...state.nodes.map((n) => n.position.y)) : 0;
-      const position = cursor ? { x: cursor.x - half, y: cursor.y - half } : { x: minX, y: maxY + 160 };
+      // Centred on the point: a note is a 180px square, not a one-line card.
+      const position = standalonePosition(state.nodes, at, NOTE_DEFAULT_SIZE, NOTE_DEFAULT_SIZE);
 
       const id = generateNodeId();
       const newNode: MindmapNode = {
@@ -997,6 +1011,43 @@ export const useEditorStore = create<EditorState>()(
       };
 
       // Selects straight into edit mode, same as addTextNode.
+      set((s) => ({
+        nodes: [...s.nodes, newNode],
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        editingNodeId: id,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+
+      return id;
+    },
+
+    addShapeNode: (shape, at) => {
+      const state = get();
+      if (state.readOnly) return null;
+
+      commitHistory(state.nodes, state.edges);
+
+      // Drawn shapes have a fixed default box (see SHAPE_DEFAULT_WIDTH); plain
+      // cards size to their text, so centre on a typical new card instead.
+      const drawn = POLYGON_SHAPES.has(shape);
+      const w = drawn ? SHAPE_DEFAULT_WIDTH.medium : NEW_CARD_WIDTH;
+      const h = drawn ? w * (SHAPE_ASPECT[shape] ?? 1) : NEW_CARD_HEIGHT;
+
+      const id = generateNodeId();
+      const newNode: MindmapNode = {
+        id,
+        type: "mindmapNode",
+        position: standalonePosition(state.nodes, at, w, h),
+        data: {
+          label: "",
+          color: resolveNewRootColor(state.nodes, state.edges),
+          // "rounded" is stored as absent, same as the Change shape picker does.
+          ...(shape !== "rounded" ? { shape } : {}),
+        },
+      };
+
       set((s) => ({
         nodes: [...s.nodes, newNode],
         selectedNodeId: id,

@@ -19,6 +19,9 @@ export const nodeShapeSchema = z.enum([
   "pentagon",
   "parallelogram",
   "chevron",
+  // Added in W1.13 (Insert ▸ Shapes ▸ Circle). Builds older than this one reject a
+  // map containing it (error page, never an overwrite) — see storedContentSchema.
+  "ellipse",
 ]);
 
 // Absent/"medium" is the original node scale. "small"/"large" scale the card's text
@@ -123,6 +126,29 @@ export const mindmapContentSchema = z.object({
 
 export type MindmapContentInput = z.infer<typeof mindmapContentSchema>;
 
+// What the app accepts when it READS or SAVES stored content — forward-compatible
+// with maps written by newer versions, so opening one here and editing it never
+// silently drops what the newer version added:
+// - `shape` may be any short string; an unknown one is kept as-is and drawn as the
+//   default rounded card (toKnownShape in lib/mindmap/shapes.ts).
+// - node `data` and edge `data` keep keys this version doesn't know (passthrough).
+// Everything else — caps, required fields, the top-level node/edge objects (which
+// still drop React Flow's runtime fields like `selected`) — is as strict as
+// mindmapContentSchema. TypeScript types still come from the strict schemas above
+// (hence the cast): code in this version only ever reads the fields it knows.
+const storedShapeSchema = z.union([nodeShapeSchema, z.string().max(30)]);
+const storedNodeSchema = mindmapNodeSchema.extend({
+  data: nodeDataSchema.extend({ shape: storedShapeSchema.optional() }).passthrough(),
+});
+const storedEdgeSchema = mindmapEdgeSchema.extend({
+  data: edgeDataSchema.passthrough().optional(),
+});
+export const storedContentSchema = z.object({
+  nodes: z.array(storedNodeSchema).max(2000),
+  edges: z.array(storedEdgeSchema).max(4000),
+  viewport: viewportSchema.optional(),
+}) as unknown as typeof mindmapContentSchema;
+
 export const createMindmapSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   // Optional starter template id (see lib/mindmap/templates.ts). An unknown id is
@@ -132,7 +158,7 @@ export const createMindmapSchema = z.object({
 
 export const updateMindmapSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
-  content: mindmapContentSchema.optional(),
+  content: storedContentSchema.optional(),
   // ISO timestamp of the version the client last synced. Required (and enforced) only
   // when `content` is present — see lib/mindmap/update-content.ts. Title-only requests
   // (e.g. a dashboard rename) skip the concurrency check entirely since they can't

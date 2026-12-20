@@ -25,6 +25,14 @@ import {
   useNodeHover,
   type AddDirection,
 } from "@/components/editor/nodes/node-chrome";
+import {
+  POLYGON_SHAPES,
+  SHAPE_ASPECT,
+  SHAPE_DEFAULT_WIDTH,
+  SHAPE_POINTS,
+  SHAPE_SAFE_ZONE,
+  toKnownShape,
+} from "@/lib/mindmap/shapes";
 
 
 // A freshly-focused contentEditable places its caret at the browser's own default
@@ -187,56 +195,6 @@ const SIZE_PAD: Record<NodeSize, string> = { small: "px-3 py-1.5", medium: "px-4
 // derived from the image's own aspect ratio (object-contain, capped max-height).
 const SIZE_IMAGE_WIDTH: Record<NodeSize, number> = { small: 150, medium: 240, large: 360 };
 
-// Point lists for every non-rectangular shape, in a shared 0-100 viewBox — the same
-// technique already established for the diamond: an SVG polygon drawn behind the
-// card's content, with preserveAspectRatio="none" so it stretches to whatever the
-// node's actual (possibly manually resized) box is, rather than staying square.
-const POLYGON_SHAPES = new Set(["diamond", "triangle", "pentagon", "parallelogram", "chevron"]);
-const SHAPE_POINTS: Record<string, string> = {
-  diamond: "50,3 97,50 50,97 3,50",
-  triangle: "50,3 97,97 3,97",
-  pentagon: "50,3 96,35 78,89 22,89 4,35",
-  parallelogram: "20,10 100,10 80,90 0,90",
-  chevron: "0,25 60,25 60,5 100,50 60,95 60,75 0,75",
-};
-// The largest axis-aligned rectangle that fits inside each polygon above, as
-// fractions of the box's own width/height (with a little extra margin beyond the
-// true geometric maximum for breathing room) — content is padded by exactly these
-// fractions so a label stays inside the visible outline instead of overflowing
-// past its slanted edges. Worked out per shape from SHAPE_POINTS:
-// - diamond: vertices at the box's edge-midpoints, so the biggest inscribed
-//   rectangle is exactly the centered 50%-width/50%-height box.
-// - triangle: apex up, base at the bottom — the biggest rectangle sitting on the
-//   base is 50% of the base width and the bottom 50% of the height.
-// - pentagon: the lower (flat-bottomed) trapezoid section is the safe area — its
-//   narrowest point (the base, 56% wide) bounds the whole section from the
-//   shoulder line down.
-// - parallelogram: a full-height band clear of both slanted sides.
-// - chevron: the rectangular body to the left of the arrowhead.
-const SHAPE_SAFE_ZONE: Record<string, { top: number; right: number; bottom: number; left: number }> = {
-  diamond: { top: 0.28, right: 0.28, bottom: 0.28, left: 0.28 },
-  triangle: { top: 0.54, right: 0.27, bottom: 0.08, left: 0.27 },
-  pentagon: { top: 0.37, right: 0.24, bottom: 0.13, left: 0.24 },
-  parallelogram: { top: 0.12, right: 0.22, bottom: 0.12, left: 0.22 },
-  chevron: { top: 0.28, right: 0.44, bottom: 0.28, left: 0.06 },
-};
-// A polygon shape can't shrink-wrap its label the way a plain rectangle does — the
-// safe-zone padding above only keeps content inside the outline if the box's own
-// size is actually known, which shrink-to-fit sizing can't give us. So an
-// un-resized polygon node gets a fixed default size instead (still scaled by the
-// small/medium/large preset), and only grows from there once manually resized.
-const SHAPE_DEFAULT_WIDTH: Record<NodeSize, number> = { small: 130, medium: 170, large: 230 };
-// Height-to-width ratio of that default box, per shape — diamond/pentagon read
-// naturally square-ish, triangle a touch shorter, parallelogram/chevron are
-// intentionally wide rather than square.
-const SHAPE_ASPECT: Record<string, number> = {
-  diamond: 1,
-  triangle: 0.86,
-  pentagon: 0.95,
-  parallelogram: 0.55,
-  chevron: 0.5,
-};
-
 function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // Selection is driven entirely by our own store (selectedNodeId), not React Flow's
   // internal node.selected flag — store actions like addChildNode change selection
@@ -250,7 +208,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   const myanmar = myanmarTextProps(label);
   const color = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.color);
   const collapsed = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.collapsed ?? false);
-  const shape = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.shape ?? "rounded");
+  // An unknown shape (from a newer version) draws as rounded but stays in the data.
+  const shape = toKnownShape(useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.shape));
   const size = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.size ?? "medium");
   // Set only once the user adjusts it via NodeTextSizePicker — takes priority over
   // both the size preset and dynamicFontSize's box-driven calc below, in every
@@ -781,13 +740,26 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           preserveAspectRatio="none"
           style={{ filter: "var(--elev-filter)" }}
         >
-          <polygon
-            points={SHAPE_POINTS[shape]}
-            className="fill-card"
-            stroke={selected ? (color ?? "var(--primary)") : "var(--border)"}
-            strokeWidth={selected ? 3 : 2}
-            vectorEffect="non-scaling-stroke"
-          />
+          {shape === "ellipse" ? (
+            <ellipse
+              cx={50}
+              cy={50}
+              rx={48.5}
+              ry={48.5}
+              className="fill-card"
+              stroke={selected ? (color ?? "var(--primary)") : "var(--border)"}
+              strokeWidth={selected ? 3 : 2}
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : (
+            <polygon
+              points={SHAPE_POINTS[shape]}
+              className="fill-card"
+              stroke={selected ? (color ?? "var(--primary)") : "var(--border)"}
+              strokeWidth={selected ? 3 : 2}
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
         </svg>
       )}
 
