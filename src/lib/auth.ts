@@ -9,21 +9,13 @@ import { loginSchema } from "@/lib/validations/auth";
 import { authConfig } from "@/lib/auth.config";
 import { rateLimit } from "@/lib/rate-limit";
 import { checkLocalRequest, localGuardConfigFromEnv, LAUNCH_COOKIE } from "@/lib/local-guard";
+import { ensureLocalUser } from "@/lib/local-user";
 
 // Set only by electron/main.js's spawned local server — this build is one person
 // running the app entirely on their own machine, so there's nothing a sign-in
 // screen would actually be protecting (see localAuth below). Never set for the
 // hosted Vercel deployment or `npm run dev`, both of which keep real accounts.
 const LOCAL_NO_AUTH = process.env.LOCAL_NO_AUTH === "true";
-const LOCAL_USER_EMAIL = "local@mindmap.app";
-
-async function ensureLocalUser() {
-  return prisma.user.upsert({
-    where: { email: LOCAL_USER_EMAIL },
-    update: {},
-    create: { email: LOCAL_USER_EMAIL, name: "You" },
-  });
-}
 
 export const { handlers, auth: nextAuthAuth, signIn, signOut } = NextAuth({
   ...authConfig,

@@ -12,6 +12,7 @@ import { useFetchAttachments } from "@/components/editor/use-attachments";
 import { EditorHeader } from "@/components/editor/editor-header";
 import { MindmapCanvas } from "@/components/editor/mindmap-canvas";
 import { FloatingToolbar } from "@/components/editor/toolbar/floating-toolbar";
+import { EmptyCanvasHint } from "@/components/editor/empty-canvas-hint";
 import { FocusModeBanner } from "@/components/editor/focus-mode-banner";
 import { CollabStatusBanner } from "@/components/editor/collab/collab-status-banner";
 import { NodeInspectorPanel } from "@/components/editor/inspector/node-inspector-panel";
@@ -87,6 +88,7 @@ export function MindmapEditorShell({
           {viewMode === "canvas" ? (
             <>
               <MindmapCanvas />
+              <EmptyCanvasHint mindmapId={mindmap.id} />
               <FocusModeBanner />
               <CollabStatusBanner />
               <FloatingToolbar endpoint={`/api/mindmaps/${mindmap.id}`} />
