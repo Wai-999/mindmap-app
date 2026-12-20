@@ -28,10 +28,10 @@
 | W1.14 mini-toolbar | done | 1a0af3b (+ fix 998e64e) |
 | W1.15 selection/cursors | done | 0212a2b |
 | W1.16 dock diet | done | 62a409e + tooltip hints |
-| W1.17 hint/welcome | pending | |
+| W1.17 hint/welcome | done | 88e4747 |
 
 ## Next executable task
-W1.17 Empty-canvas hint (waits for load, #46), welcome copy, desktop welcome map on first local-user creation only
+Wave 1 wrap-up: full e2e suites, COMPLETION_REPORT.md, ask the user about merge/push/reinstall
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
