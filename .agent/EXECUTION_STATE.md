@@ -21,7 +21,7 @@
 | W1.7 node chrome | done | c9d78de |
 | W1.8 structural up/down | done | d32b87a |
 | W1.9 connections | done | accfc0f |
-| W1.10 tokens/dark/theme | pending | |
+| W1.10 tokens/dark/theme | done | 2b50ffe |
 | W1.11 contrast/swatches | pending | |
 | W1.12 stickies | pending | |
 | W1.13 shapes/forward-compat | pending | |
@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.10 elevation tokens, dark canvas, Light/Dark/System theme
+W1.11 contrast-picked text colour (WCAG) + named colour swatches
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
