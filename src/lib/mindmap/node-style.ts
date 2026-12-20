@@ -8,14 +8,45 @@ export function dynamicFontSize(height: number): number {
   return Math.min(96, Math.max(11, height * 0.2 + 4));
 }
 
-// Perceived-brightness check (YIQ) so a sticky note's text stays legible against
-// whichever palette color it's using as its full background fill — the palette
-// (see NODE_COLORS) spans everything from amber to indigo, too wide a range to
-// assume one text color always reads well.
+export const DARK_TEXT = "#1f2937";
+export const LIGHT_TEXT = "#ffffff";
+
+function parseHex(hex: string): [number, number, number] | null {
+  // #rgb, #rgba, #rrggbb or #rrggbbaa (alpha ignored: the fill is drawn opaque).
+  const m = /^#(?:([0-9a-f]{3})[0-9a-f]?|([0-9a-f]{6})(?:[0-9a-f]{2})?)$/i.exec(hex.trim());
+  if (!m) return null;
+  const h = m[1] ? [...m[1]].map((c) => c + c).join("") : m[2];
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+}
+
+// WCAG 2.x relative luminance: sRGB channels linearised, then weighted by how
+// bright each primary looks to the eye.
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** WCAG contrast ratio (1–21) between two #rgb/#rrggbb colours; NaN if either isn't one. */
+export function contrastRatio(a: string, b: string): number {
+  const ca = parseHex(a);
+  const cb = parseHex(b);
+  if (!ca || !cb) return Number.NaN;
+  const la = relativeLuminance(ca);
+  const lb = relativeLuminance(cb);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+// Text colour for a solid fill (sticky notes): whichever of dark grey or white
+// actually has more WCAG contrast against it. The old perceived-brightness (YIQ)
+// cut-off put white on mid-tone fills like emerald, teal, pink, blue and red,
+// where dark text measurably reads better. Anything that isn't a hex colour
+// keeps the old fallback (white).
 export function readableTextColor(hex: string): string {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-  return yiq >= 150 ? "#1f2937" : "#ffffff";
+  const dark = contrastRatio(hex, DARK_TEXT);
+  const light = contrastRatio(hex, LIGHT_TEXT);
+  if (Number.isNaN(dark)) return LIGHT_TEXT;
+  return dark >= light ? DARK_TEXT : LIGHT_TEXT;
 }
