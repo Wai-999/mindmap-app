@@ -26,12 +26,12 @@
 | W1.12 stickies | done | 2b1b56a |
 | W1.13 shapes/forward-compat | done | 9100c5e |
 | W1.14 mini-toolbar | done | 1a0af3b (+ fix 998e64e) |
-| W1.15 selection/cursors | pending | |
+| W1.15 selection/cursors | done | 0212a2b |
 | W1.16 dock diet | pending | |
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.15 One selection language + resize cursors (handles stay invisible, D2)
+W1.16 Dock diet: Undo · Redo | Tidy · Insert | More (Export ▸, Import…, Shortcuts…)
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
