@@ -23,7 +23,7 @@
 | W1.9 connections | done | accfc0f |
 | W1.10 tokens/dark/theme | done | 2b50ffe |
 | W1.11 contrast/swatches | done | d03df6e |
-| W1.12 stickies | pending | |
+| W1.12 stickies | done | 2b1b56a |
 | W1.13 shapes/forward-compat | pending | |
 | W1.14 mini-toolbar | pending | |
 | W1.15 selection/cursors | pending | |
@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | pending | |
 
 ## Next executable task
-W1.12 Freeform sticky notes (pastel NOTE_COLORS, 180x180, stickyFontSize, lifted shadow, caret-safe centring)
+W1.13 Insert > Shapes (3x3 grid, ellipse) + forward-compatible content parsing
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at
