@@ -14,9 +14,7 @@ import { NodeTextSizePicker } from "@/components/editor/nodes/node-text-size-pic
 import { NodeIconPicker } from "@/components/editor/nodes/node-icon-picker";
 import { InsertMenu } from "@/components/editor/toolbar/insert-menu";
 import { LayoutMenu } from "@/components/editor/toolbar/layout-menu";
-import { ExportMenu } from "@/components/editor/export/export-menu";
-import { ImportDialog } from "@/components/editor/export/import-dialog";
-import { KeyboardShortcutsDialog } from "@/components/editor/toolbar/keyboard-shortcuts-dialog";
+import { DockMoreMenu } from "@/components/editor/toolbar/dock-more-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -64,13 +62,12 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
       <Divider />
 
       <LayoutMenu />
-      <ExportMenu endpoint={endpoint} />
-      <ImportDialog />
-      <KeyboardShortcutsDialog />
+      <InsertMenu endpoint={endpoint} />
 
       <Divider />
 
-      <InsertMenu endpoint={endpoint} />
+      {/* Export ▸, Import…, Keyboard shortcuts… */}
+      <DockMoreMenu endpoint={endpoint} />
 
       {multi && selectedNodeId && (
         <>

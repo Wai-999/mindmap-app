@@ -19,8 +19,7 @@ export function PresentButton({ endpoint }: PresentButtonProps) {
     <>
       <Button
         variant="ghost"
-        size="icon"
-        className="size-9"
+        size="icon-lg"
         onClick={() => setIsPresenting(true)}
         aria-label="Present"
         title="Present"

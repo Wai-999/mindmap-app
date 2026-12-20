@@ -34,13 +34,13 @@ export function ThemeToggle() {
   useEffect(() => setMounted(true), []);
 
   if (!mounted) {
-    return <Button variant="ghost" size="icon" className="size-9" disabled aria-label="Theme" />;
+    return <Button variant="ghost" size="icon-lg" disabled aria-label="Theme" />;
   }
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative size-9" aria-label="Theme" title="Theme">
+        <Button variant="ghost" size="icon-lg" className="relative" aria-label="Theme" title="Theme">
           <Sun className="size-4 scale-100 dark:scale-0" />
           <Moon className="absolute size-4 scale-0 dark:scale-100" />
         </Button>

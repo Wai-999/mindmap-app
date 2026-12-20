@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard } from "lucide-react";
 
 import {
@@ -48,34 +48,53 @@ function KeyCap({ children }: { children: string }) {
   );
 }
 
-export function KeyboardShortcutsDialog() {
-  const [open, setOpen] = useState(false);
+// Opens from its own button, from "?" on the canvas, or — controlled through
+// `open`/`onOpenChange` with `showTrigger={false}` — from the dock's More menu.
+export function KeyboardShortcutsDialog({
+  open: openProp,
+  onOpenChange,
+  showTrigger = true,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  showTrigger?: boolean;
+} = {}) {
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpenRef = useRef<(next: boolean) => void>(() => {});
+  const setOpen = (next: boolean) => {
+    if (openProp === undefined) setOpenState(next);
+    onOpenChange?.(next);
+  };
+  setOpenRef.current = setOpen;
 
   // "?" anywhere on the canvas (see use-keyboard-shortcuts.ts) opens this dialog.
   useEffect(() => {
-    const openDialog = () => setOpen(true);
+    const openDialog = () => setOpenRef.current(true);
     window.addEventListener(OPEN_SHORTCUTS_EVENT, openDialog);
     return () => window.removeEventListener(OPEN_SHORTCUTS_EVENT, openDialog);
   }, []);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DialogTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-8 rounded-full"
-              aria-label="Keyboard shortcuts"
-            >
-              <Keyboard className="size-4" />
-            </Button>
-          </DialogTrigger>
-        </TooltipTrigger>
-        <TooltipContent>Keyboard shortcuts</TooltipContent>
-      </Tooltip>
+      {showTrigger && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DialogTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8 rounded-full"
+                aria-label="Keyboard shortcuts"
+              >
+                <Keyboard className="size-4" />
+              </Button>
+            </DialogTrigger>
+          </TooltipTrigger>
+          <TooltipContent>Keyboard shortcuts</TooltipContent>
+        </Tooltip>
+      )}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>

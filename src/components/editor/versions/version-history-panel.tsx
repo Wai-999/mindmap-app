@@ -58,7 +58,7 @@ export function VersionHistoryPanel({ mindmapId }: { mindmapId: string }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-9" aria-label="Version history" title="Version history">
+        <Button variant="ghost" size="icon-lg" aria-label="Version history" title="Version history">
           <History className="size-4" />
         </Button>
       </DialogTrigger>

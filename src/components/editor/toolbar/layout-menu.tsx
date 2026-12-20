@@ -1,7 +1,7 @@
 "use client";
 
 import { useReactFlow } from "@xyflow/react";
-import { LayoutGrid } from "lucide-react";
+import { Network } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -36,7 +36,7 @@ export function LayoutMenu() {
           aria-label="Tidy layout"
           title="Tidy layout"
         >
-          <LayoutGrid className="size-4" />
+          <Network className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center">
