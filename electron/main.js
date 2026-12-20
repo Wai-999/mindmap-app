@@ -18,6 +18,7 @@ const {
   clampBounds,
   classifyNavigation,
 } = require("./desktop-utils");
+const { migrateDatabase, MigrationError } = require("./migrate");
 
 const CONFIG_ENV_TEMPLATE = `# Optional settings for Mindmap. Uncomment and fill in any of these, then quit and
 # reopen the app, to enable the matching feature. Leave everything commented to run
@@ -66,6 +67,14 @@ function getStandaloneTarPath() {
   return app.isPackaged
     ? path.join(getResourcesRoot(), "standalone.tar.gz")
     : path.join(getResourcesRoot(), ".next", "standalone.tar.gz");
+}
+
+// The library's schema history, so an older mindmap.db can be brought up to date
+// (see migrate.js). Bundled as a resource next to template.db.
+function getMigrationsDir() {
+  return app.isPackaged
+    ? path.join(getResourcesRoot(), "migrations")
+    : path.join(getResourcesRoot(), "prisma", "local", "migrations");
 }
 
 function getTemplateDbPath() {
@@ -164,6 +173,24 @@ function ensureFirstRunSetup(userDataDir) {
   }
 
   backupDatabase(userDataDir, dbPath);
+
+  // Bring an older library up to this build's schema BEFORE the server opens it.
+  // Throws MigrationError (handled in createWindow) without starting the server.
+  const migrationsDir = getMigrationsDir();
+  if (fs.existsSync(migrationsDir)) {
+    const result = migrateDatabase({
+      dbPath,
+      migrationsDir,
+      backupsDir: path.join(userDataDir, "backups"),
+      appVersion: app.getVersion(),
+    });
+    if (result.applied.length > 0) {
+      console.log(`Library updated (${result.applied.join(", ")}); backup at ${result.backupPath}`);
+    }
+  } else {
+    // A packaging mistake shouldn't lock someone out of their maps: skip the check.
+    console.error(`Bundled migrations not found at ${migrationsDir}; skipping the library update check.`);
+  }
 
   const config = readConfig(userDataDir);
   if (!config.nextAuthSecret) {
@@ -414,12 +441,42 @@ async function createWindow() {
     });
     await mainWindow.loadURL(server.origin);
   } catch (err) {
-    dialog.showErrorBox(
-      "Mindmap couldn't start",
-      `Something went wrong starting the local server:\n\n${err.message}`,
-    );
+    if (err instanceof MigrationError) {
+      showMigrationError(userDataDir, err);
+    } else {
+      dialog.showErrorBox(
+        "Mindmap couldn't start",
+        `Something went wrong starting the local server:\n\n${err.message}`,
+      );
+    }
     app.quit();
   }
+}
+
+// The library couldn't be brought up to this build's schema. Nothing was left half-
+// changed (each step is all-or-nothing), the server never started, and the details
+// go to a log file next to the library so they can be shared.
+function showMigrationError(userDataDir, err) {
+  const logPath = path.join(userDataDir, "migrate.log");
+  try {
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${err.kind}: ${err.stack || err.message}\n`);
+  } catch {
+    // The dialog below still explains what happened.
+  }
+  if (err.kind === "newer") {
+    dialog.showErrorBox(
+      "This library needs a newer Mindmap",
+      "Your mind maps were last opened by a newer version of Mindmap. Install that version to keep " +
+        "working with them. Nothing was changed.",
+    );
+    return;
+  }
+  dialog.showErrorBox(
+    "Mindmap couldn't update your library",
+    "Updating your mind maps to this version didn't work, so the step that failed was undone.\n\n" +
+      (err.backupPath ? `A copy from just before the update is at:\n${err.backupPath}\n\n` : "") +
+      `Details: ${logPath}`,
+  );
 }
 
 const gotLock = app.requestSingleInstanceLock();
