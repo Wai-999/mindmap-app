@@ -49,7 +49,7 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
   }
 
   return (
-    <div className="bg-card absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1.5 shadow-lg">
+    <div className="bg-card absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1.5 shadow-elev-3">
       <ToolbarButton label="Undo" onClick={undo} disabled={!canUndo}>
         <Undo2 className="size-4" />
       </ToolbarButton>

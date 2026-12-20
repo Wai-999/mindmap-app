@@ -486,7 +486,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     return (
       <div
         {...hoverProps}
-        className="group relative flex items-center gap-2 rounded-lg border-2 bg-card px-3 py-2 shadow-sm transition-shadow hover:shadow-md"
+        className="group relative flex items-center gap-2 rounded-lg border-2 bg-card px-3 py-2 shadow-elev-1 transition-shadow hover:shadow-elev-2"
         title={remoteSelectorTitle}
         style={{
           borderColor: selected ? (color ?? "var(--primary)") : "var(--border)",
@@ -691,7 +691,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         // A polygon's shadow is drawn by its own SVG below instead (a box-shadow
         // here would fall across the invisible rectangular bounding box, not the
         // shape's actual silhouette).
-        !isPolygon && (selected ? "shadow-md" : "shadow-sm hover:shadow-md"),
+        !isPolygon && (selected ? "shadow-elev-2" : "shadow-elev-1 hover:shadow-elev-2"),
       )}
       title={remoteSelectorTitle}
       style={{
@@ -726,7 +726,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           className="pointer-events-none absolute inset-0 -z-10 size-full"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
-          style={{ filter: "drop-shadow(0 1px 2px rgb(0 0 0 / 0.12))" }}
+          style={{ filter: "var(--elev-filter)" }}
         >
           <polygon
             points={SHAPE_POINTS[shape]}

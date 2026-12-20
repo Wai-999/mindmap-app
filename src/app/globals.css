@@ -46,6 +46,13 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* Elevation: shadow-elev-1 (resting cards), -2 (hover/selected, canvas
+     controls), -3 (floating chrome: pill, banners, menus, popovers). The values
+     live in :root/.dark below so one class reads right in both themes. */
+  --shadow-elev-1: var(--elev-1);
+  --shadow-elev-2: var(--elev-2);
+  --shadow-elev-3: var(--elev-3);
+  --shadow-elev-note: var(--elev-note);
 }
 
 :root {
@@ -81,6 +88,18 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* Layered, low-alpha shadows (several soft layers read as one natural shadow;
+     one hard layer reads as a sticker). Same light source for every level. */
+  --elev-1: 0 0.5px 1px oklch(0 0 0 / 0.07), 0 1px 2px oklch(0 0 0 / 0.06), 0 2px 4px -1px oklch(0 0 0 / 0.05);
+  --elev-2:
+    0 1px 2px oklch(0 0 0 / 0.06), 0 2px 4px oklch(0 0 0 / 0.06), 0 4px 8px -2px oklch(0 0 0 / 0.08),
+    0 8px 16px -4px oklch(0 0 0 / 0.06);
+  --elev-3:
+    0 1px 2px oklch(0 0 0 / 0.05), 0 2px 4px oklch(0 0 0 / 0.05), 0 4px 8px oklch(0 0 0 / 0.05),
+    0 8px 16px -2px oklch(0 0 0 / 0.07), 0 16px 32px -4px oklch(0 0 0 / 0.09);
+  --elev-note: 0 1px 1px oklch(0 0 0 / 0.08), 0 2px 3px oklch(0 0 0 / 0.08), 0 6px 10px -4px oklch(0 0 0 / 0.14);
+  /* For shapes whose silhouette isn't their box (polygons): a filter, not a box-shadow. */
+  --elev-filter: drop-shadow(0 1px 1px oklch(0 0 0 / 0.08)) drop-shadow(0 2px 3px oklch(0 0 0 / 0.07));
 }
 
 .dark {
@@ -115,6 +134,30 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  /* Shadows barely show on a dark canvas, so raised surfaces also get a faint
+     top highlight (an inset hairline) on top of their lighter fill, and the drop
+     shadows are stronger. */
+  --elev-1: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 1px 2px oklch(0 0 0 / 0.4), 0 2px 4px -1px oklch(0 0 0 / 0.3);
+  --elev-2: inset 0 1px 0 oklch(1 0 0 / 0.07), 0 2px 4px oklch(0 0 0 / 0.4), 0 6px 12px -2px oklch(0 0 0 / 0.4);
+  --elev-3: inset 0 1px 0 oklch(1 0 0 / 0.08), 0 4px 8px oklch(0 0 0 / 0.4), 0 16px 32px -4px oklch(0 0 0 / 0.5);
+  --elev-note: 0 1px 2px oklch(0 0 0 / 0.5), 0 6px 12px -4px oklch(0 0 0 / 0.5);
+  --elev-filter: drop-shadow(0 1px 2px oklch(0 0 0 / 0.5));
+}
+
+/* React Flow reads every colour as var(--xy-NAME, var(--xy-NAME-default)) and its
+   stylesheet only ever sets the -default half (per light/dark class). Setting the
+   plain names here points its Controls, MiniMap and dot grid at the app's theme
+   tokens, so they follow .dark without React Flow's own colorMode. */
+.react-flow {
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-box-shadow: var(--elev-2);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-background-color: color-mix(in oklch, var(--muted) 70%, transparent);
+  --xy-background-pattern-color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
 }
 
 @layer base {

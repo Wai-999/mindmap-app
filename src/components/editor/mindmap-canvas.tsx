@@ -285,7 +285,9 @@ export function MindmapCanvas() {
         pannable
         zoomable
         nodeColor={(n) => (n.data as { color?: string }).color ?? "#94a3b8"}
-        className="bg-card!"
+        // Its fill/mask colours come from the theme tokens (.react-flow in
+        // globals.css), so it follows dark mode on its own.
+        className="shadow-elev-2"
       />
     </ReactFlow>
   );

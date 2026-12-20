@@ -88,7 +88,7 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
           <img
             src={slide.imageAttachmentUrl}
             alt=""
-            className="max-h-64 rounded-lg object-contain shadow-sm"
+            className="max-h-64 rounded-lg object-contain shadow-elev-1"
           />
         )}
         {slide.note && (

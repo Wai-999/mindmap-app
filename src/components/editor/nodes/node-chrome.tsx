@@ -81,7 +81,7 @@ const CHEVRON_ROTATION: Record<AddDirection, string> = {
 };
 
 const CIRCLE =
-  "nodrag nopan absolute z-30 flex size-6 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground";
+  "nodrag nopan absolute z-30 flex size-6 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-elev-1 hover:text-foreground";
 // Touch: an invisible 40px target around the 24px circle.
 const COARSE_HIT_AREA = "pointer-coarse:before:absolute pointer-coarse:before:-inset-2 pointer-coarse:before:content-['']";
 
@@ -171,7 +171,7 @@ export function InfoButton({
       data-node-chrome="info"
       aria-label="Open details"
       className={cn(
-        "nodrag nopan absolute right-4 z-30 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100",
+        "nodrag nopan absolute right-4 z-30 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-elev-1 transition-opacity hover:text-foreground focus-visible:opacity-100",
         atBottom ? "-bottom-2.5" : "-top-2.5",
         visible ? "opacity-100" : "opacity-0 group-hover:opacity-100",
       )}

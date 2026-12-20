@@ -15,7 +15,7 @@ export function FocusModeBanner() {
   if (!focusedNodeId) return null;
 
   return (
-    <div className="bg-card absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border py-1.5 pr-1.5 pl-3 shadow-lg">
+    <div className="bg-card absolute top-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border py-1.5 pr-1.5 pl-3 shadow-elev-3">
       <Focus className="text-primary size-3.5 shrink-0" />
       <span className="max-w-[240px] truncate text-sm">
         Focusing{label ? `: ${label}` : ""}

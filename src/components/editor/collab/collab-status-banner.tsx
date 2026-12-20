@@ -16,7 +16,7 @@ export function CollabStatusBanner() {
   if (status !== "reconnecting" && status !== "disconnected") return null;
 
   return (
-    <div className="bg-card absolute top-16 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium shadow-lg">
+    <div className="bg-card absolute top-16 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium shadow-elev-3">
       {status === "reconnecting" ? (
         <>
           <RefreshCw className="size-3.5 shrink-0 animate-spin text-amber-500" />

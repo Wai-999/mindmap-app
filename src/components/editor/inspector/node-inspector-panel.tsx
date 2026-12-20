@@ -95,7 +95,7 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
   const task = node.data.task;
 
   return (
-    <div className="bg-card absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l shadow-lg">
+    <div className="bg-card absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l shadow-elev-3">
       <div className="flex items-center justify-between border-b px-4 py-3">
         <span
           lang={myanmarTextProps(node.data.label).lang}
