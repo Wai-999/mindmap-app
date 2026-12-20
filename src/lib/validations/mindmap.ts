@@ -32,6 +32,9 @@ export const nodeSizeSchema = z.enum(["small", "medium", "large"]);
 export const nodeDataSchema = z.object({
   label: z.string().max(2000),
   color: z.string().max(20).optional(),
+  // A text box's own text colour (W1.14). Absent = the theme's text colour. Only
+  // text boxes offer it; on them `color` stays the colour of their branch lines.
+  textColor: z.string().max(20).optional(),
   icon: z.string().max(50).optional(),
   collapsed: z.boolean().optional(),
   shape: nodeShapeSchema.optional(),

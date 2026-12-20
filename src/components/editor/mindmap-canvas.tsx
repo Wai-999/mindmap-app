@@ -29,6 +29,7 @@ import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { blockerMessage, connectionBlocker, resolveConnectEnd } from "@/lib/mindmap/connections";
 import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/lib/mindmap/canvas-cursor";
+import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolbar";
 
 export const CONNECTION_DRAG_THRESHOLD_PX = 6;
 
@@ -279,6 +280,8 @@ export function MindmapCanvas() {
       proOptions={{ hideAttribution: true }}
       fitView
     >
+      {/* The selected idea's floating tools (portalled into the canvas layer). */}
+      <SelectionMiniToolbar />
       <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
       <Controls showInteractive={false} />
       <MiniMap

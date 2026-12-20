@@ -26,6 +26,10 @@ import { useHistoryStore } from "@/store/history-store";
 // retrying the same content can't succeed, so autosave waits for the next edit.
 export type SaveStatus = "idle" | "saving" | "saved" | "error" | "offline" | "blocked";
 
+
+const STYLE_KEYS = ["color", "textColor", "size", "fontSize", "shape", "icon"] as const;
+export type NodeStylePatch = Partial<Pick<MindmapNodeData, (typeof STYLE_KEYS)[number]>>;
+
 interface EditorState {
   mindmapId: string | null;
   title: string;
@@ -96,6 +100,10 @@ interface EditorState {
   updateNodeShape: (id: string, shape: MindmapNodeData["shape"]) => void;
   updateNodeSize: (id: string, size: MindmapNodeData["size"]) => void;
   updateNodeFontSize: (id: string, fontSize: MindmapNodeData["fontSize"]) => void;
+  // Any mix of a node's look (colour, text colour, size, text size, shape, icon) in
+  // one undo step; a no-op (no history, no save) when nothing actually changes. The
+  // single-field updaters above are shorthands for it.
+  updateNodeStyle: (id: string, patch: NodeStylePatch) => void;
   updateNodeIcon: (id: string, icon: MindmapNodeData["icon"]) => void;
   updateNodeNote: (id: string, note: string) => void;
   updateNodeTask: (id: string, task: MindmapNodeData["task"]) => void;
@@ -557,71 +565,28 @@ export const useEditorStore = create<EditorState>()(
       }));
     },
 
-    updateNodeColor: (id, color) => {
+    updateNodeColor: (id, color) => get().updateNodeStyle(id, { color }),
+
+    updateNodeShape: (id, shape) => get().updateNodeStyle(id, { shape }),
+
+    updateNodeSize: (id, size) => get().updateNodeStyle(id, { size }),
+
+    updateNodeFontSize: (id, fontSize) => get().updateNodeStyle(id, { fontSize }),
+
+    updateNodeIcon: (id, icon) => get().updateNodeStyle(id, { icon }),
+
+    updateNodeStyle: (id, patch) => {
       const state = get();
       if (state.readOnly) return;
       const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.color === color) return;
+      if (!target) return;
+      const changes = STYLE_KEYS.filter((k) => k in patch && patch[k] !== target.data[k]);
+      if (changes.length === 0) return;
 
       commitHistory(state.nodes, state.edges);
+      const next = Object.fromEntries(changes.map((k) => [k, patch[k]]));
       set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, color } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeShape: (id, shape) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.shape === shape) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, shape } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeSize: (id, size) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.size === size) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, size } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeFontSize: (id, fontSize) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.fontSize === fontSize) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, fontSize } } : n)),
-        dirty: true,
-        revision: s.revision + 1,
-      }));
-    },
-
-    updateNodeIcon: (id, icon) => {
-      const state = get();
-      if (state.readOnly) return;
-      const target = state.nodes.find((n) => n.id === id);
-      if (!target || target.data.icon === icon) return;
-
-      commitHistory(state.nodes, state.edges);
-      set((s) => ({
-        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, icon } } : n)),
+        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...next } } : n)),
         dirty: true,
         revision: s.revision + 1,
       }));

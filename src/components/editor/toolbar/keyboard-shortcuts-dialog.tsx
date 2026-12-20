@@ -32,6 +32,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["L"], description: "Connect the selected ideas (select 2 or more)" },
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },
   { keys: ["Esc"], description: "Deselect, or step out of focus mode" },
+  { keys: ["⌥", "F10"], description: "Go to the selected idea's toolbar (Alt+F10 on Windows)" },
   { keys: ["⌘", "Z"], description: "Undo" },
   { keys: ["⌘", "⇧", "Z"], description: "Redo (Ctrl+Y also works on Windows)" },
   { keys: ["⌘", "D"], description: "Duplicate the selected branch" },

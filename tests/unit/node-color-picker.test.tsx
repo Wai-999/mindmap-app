@@ -99,31 +99,31 @@ describe("NodeColorPicker on a sticky note", () => {
   });
   afterEach(cleanup);
 
-  it("offers the 7 paper colours first, with More colours folded away", () => {
+  it("offers the 7 paper colours first, with More colors folded away", () => {
     useEditorStore.setState({ nodes: [note("n", "#fff3a3")], edges: [], selectedNodeIds: [] });
     const radios = open({ nodeId: "n" });
     expect(screen.getByRole("radiogroup", { name: "Note color" })).toBeInTheDocument();
     expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(NOTE_SWATCHES.map((s) => s.name));
     expect(screen.getByRole("radio", { name: "Yellow" })).toHaveAttribute("aria-checked", "true");
-    const more = screen.getByRole("button", { name: "More colours" });
+    const more = screen.getByRole("button", { name: "More colors" });
     expect(more).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(more);
     expect(screen.getAllByRole("radio")).toHaveLength(7 + 8);
     expect(screen.getByRole("radio", { name: "Teal" })).toBeInTheDocument();
   });
 
-  it("an old note in a branch colour opens with More colours showing it checked", () => {
+  it("an old note in a branch colour opens with More colors showing it checked", () => {
     useEditorStore.setState({ nodes: [note("n", "#f59e0b")], edges: [], selectedNodeIds: [] });
     open({ nodeId: "n" });
-    expect(screen.getByRole("button", { name: "Fewer colours" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Fewer colors" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("radio", { name: "Amber" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
   });
 
-  it("a colour from neither palette shows as a checked 'Current colour'", () => {
+  it("a colour from neither palette shows as a checked 'Current color'", () => {
     useEditorStore.setState({ nodes: [note("n", "#123456")], edges: [], selectedNodeIds: [] });
     open({ nodeId: "n" });
-    expect(screen.getByRole("radio", { name: "Current colour" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Current color" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("picking a paper colour recolours the note", () => {

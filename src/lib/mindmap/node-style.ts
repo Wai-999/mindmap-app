@@ -1,4 +1,5 @@
 import { hasMyanmar } from "@/lib/i18n/script";
+import type { MindmapNodeData, NodeSize } from "@/types/mindmap";
 
 // Text size that actually tracks a node's own rendered height, rather than staying
 // frozen at whatever the small/medium/large preset picked when the node was created
@@ -145,4 +146,43 @@ function fitFont(width: number, height: number, text: string): number {
 /** Centre a note's text only while it reads as a short phrase (D7). */
 export function stickyTextCentered(text: string): boolean {
   return !text.includes("\n") && text.length <= 60;
+}
+
+// ── The size a label is drawn at (W1.14) ────────────────────────────────────────
+// One rule for the node renderer and the text-size control, so "Aa" shows the
+// size you actually see and its steps start from it.
+
+/** The small/medium/large presets' text classes (text-xs / text-sm / text-lg) in px. */
+export const PRESET_FONT_PX: Record<NodeSize, number> = { small: 12, medium: 14, large: 18 };
+export const MIN_FONT_SIZE = 10;
+export const MAX_FONT_SIZE = 64;
+
+export function clampFontSize(px: number): number {
+  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(px)));
+}
+
+export interface LabelSizeInput {
+  data: Pick<MindmapNodeData, "fontSize" | "size" | "sticky" | "label">;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * The inline font size a label is drawn with, or undefined where its size preset's
+ * CSS class applies. An explicit size wins; then a polygon's measured fit (passed
+ * by the renderer as `fitted`); then a resized box drives it — a note fits its
+ * text to the paper (`text` = what's being typed), anything else tracks the box's
+ * height.
+ */
+export function labelFontSize(node: LabelSizeInput, opts: { text?: string; fitted?: number } = {}): number | undefined {
+  if (node.data.fontSize != null) return node.data.fontSize;
+  if (opts.fitted != null) return opts.fitted;
+  if (node.width == null || node.height == null) return undefined;
+  if (node.data.sticky) return stickyFontSize(node.width, node.height, opts.text ?? node.data.label);
+  return dynamicFontSize(node.height);
+}
+
+/** The px size a label is drawn at — labelFontSize, or its preset's size. */
+export function effectiveFontSize(node: LabelSizeInput, opts: { text?: string; fitted?: number } = {}): number {
+  return labelFontSize(node, opts) ?? PRESET_FONT_PX[node.data.size ?? "medium"];
 }

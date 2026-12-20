@@ -9,7 +9,13 @@ import { useEditorStore } from "@/store/editor-store";
 import { getChildIds, getDescendantIds } from "@/lib/mindmap/tree-utils";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
-import { dynamicFontSize, readableTextColor, stickyFontSize, stickyTextCentered } from "@/lib/mindmap/node-style";
+import {
+  dynamicFontSize,
+  effectiveFontSize,
+  labelFontSize,
+  readableTextColor,
+  stickyTextCentered,
+} from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
@@ -215,6 +221,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // both the size preset and dynamicFontSize's box-driven calc below, in every
   // render branch that shows the label as real (scalable) text.
   const explicitFontSize = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fontSize);
+  // A text box's own text colour (absent = the theme's); see textColor in the schema.
+  const textColorOverride = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.textColor);
   const icon = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.icon);
   const imageOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.imageOnly ?? false);
   const fileOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fileOnly ?? false);
@@ -226,6 +234,13 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // that point.
   const explicitWidth = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.width);
   const explicitHeight = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.height);
+  // What labelFontSize needs: the one rule for "what size is this label drawn at",
+  // shared with the text-size control (W1.14).
+  const sizeInput = {
+    data: { fontSize: explicitFontSize, size, sticky, label },
+    width: explicitWidth,
+    height: explicitHeight,
+  };
   const note = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.note);
   const task = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.task);
   // First image attachment only — a small cover thumbnail, not a gallery, matching
@@ -491,13 +506,15 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     // Once manually resized, the text tracks the box's actual height instead of
     // staying frozen at the small/medium/large preset (same treatment as the
     // main card render path below) — unless the user has set an explicit size.
-    const fontSize = explicitFontSize ?? (hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
+    const fontSize = labelFontSize(sizeInput);
     return (
       <div
         {...hoverProps}
         className={cn("group relative", hasExplicitSize && "size-full")}
         title={remoteSelectorTitle}
+        data-label-px={effectiveFontSize(sizeInput)}
         style={{
+          color: textColorOverride,
           boxShadow: remoteSelectors[0]
             ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
             : undefined,
@@ -556,9 +573,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     const text = isEditing && liveText !== null ? liveText : label;
     // A sized note (every new one is 180×180) fits its text to the paper; an old
     // content-sized note keeps its S/M/L preset. An explicit text size wins.
-    const fontSize =
-      explicitFontSize ??
-      (hasExplicitSize ? stickyFontSize(explicitWidth, explicitHeight, text) : undefined);
+    const fontSize = labelFontSize(sizeInput, { text });
     const centered = stickyTextCentered(text);
     const ring = remoteSelectors[0]
       ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
@@ -594,6 +609,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           hasExplicitSize && "size-full",
         )}
         title={remoteSelectorTitle}
+        data-label-px={effectiveFontSize(sizeInput, { text })}
         style={{
           backgroundColor: bg,
           color: textColor,
@@ -679,9 +695,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // rectangle/pill card, which only switches to dynamic sizing once manually
   // resized (hasExplicitSize) and otherwise keeps its original preset look. Either
   // way, an explicit user-set size takes priority over both.
-  const computedFontSize =
-    explicitFontSize ??
-    (isPolygon ? fittedPolygonFontSize : hasExplicitSize ? dynamicFontSize(explicitHeight) : undefined);
+  const computedFontSize = labelFontSize(sizeInput, { fitted: isPolygon ? fittedPolygonFontSize : undefined });
 
   return (
     <div
@@ -706,6 +720,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         !isPolygon && (selected ? "shadow-elev-2" : "shadow-elev-1 hover:shadow-elev-2"),
       )}
       title={remoteSelectorTitle}
+      data-label-px={computedFontSize ?? effectiveFontSize(sizeInput)}
       style={{
         // A polygon's outline is drawn by its own SVG below instead — this div stays
         // borderless so no rectangular edge shows through its points.

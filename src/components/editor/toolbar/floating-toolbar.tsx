@@ -20,6 +20,10 @@ import { KeyboardShortcutsDialog } from "@/components/editor/toolbar/keyboard-sh
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+// One idea's tools now float next to it (SelectionMiniToolbar, W1.14). Flip this
+// to bring the old single-selection group back into the dock as a fallback.
+const SINGLE_SELECTION_IN_DOCK = false;
+
 interface FloatingToolbarProps {
   endpoint: string;
 }
@@ -84,7 +88,7 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
         </>
       )}
 
-      {!multi && selectedNodeId && (
+      {SINGLE_SELECTION_IN_DOCK && !multi && selectedNodeId && (
         <>
           <Divider />
           <ToolbarButton label="Add child" onClick={() => addChildNode(selectedNodeId)}>
