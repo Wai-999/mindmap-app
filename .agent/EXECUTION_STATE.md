@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | done | 88e4747 |
 
 ## Next executable task
-Wave 1 wrap-up: full e2e suites, COMPLETION_REPORT.md, ask the user about merge/push/reinstall
+Wave 1 COMPLETE (see COMPLETION_REPORT.md). Waiting for the user's approval to merge into main, push, and rebuild/reinstall the desktop app. Wave 2 not started.
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at

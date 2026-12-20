@@ -40,3 +40,6 @@
 | W1.17 | empty-canvas-hint (11: shows untouched ≤1 idea; hidden before load / other map in store / guests / 2 ideas / a line / after first edit / focus mode; renders click-through + disappears on edit; welcome copy); local-user (4: first launch → 1 user + 1 welcome map; existing → nothing new; race → 1 user, 1 map; real error surfaces) | all pass; race test FAILS with the re-read removed (mutation) |
 | W1.17 | real Prisma on a throwaway SQLite DB (scratchpad, local schema): 2 racing first calls + 1 later call | same user ×3, 1 user, 1 map "Welcome to Mindmap" with 6 ideas |
 | W1.17 | typecheck / lint / vitest; browser | pass / pass / 594 pass (55 files); server HTML of "Structure check" has no hint; new map: no hint during load, then the line centred 10px above the dock, pointer-events none, not over the idea; double-click ON the hint adds an idea in edit mode and the hint goes; stays gone after undo |
+| Wave 1 final | typecheck / lint / vitest | pass / pass / 594 pass (55 files) at 538163e |
+| Wave 1 final | `npm run test:e2e` (throwaway SQLite, port 3100) | 10 passed (1.2m), exit 0 |
+| Wave 1 final | `npm run test:e2e:local` (throwaway SQLite, launch guard) | 9 passed (13.3s), exit 0; teardown restored the Postgres Prisma client |
