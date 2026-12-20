@@ -20,6 +20,8 @@ import { OutlineView } from "@/components/editor/outline/outline-view";
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
 import { mindmapRoomId } from "@/lib/liveblocks/room-id";
 import type { MindmapContent } from "@/types/mindmap";
+import { SectionBoundary } from "@/components/error/section-boundary";
+import { DesktopServerStatus } from "@/components/editor/desktop-server-status";
 
 interface MindmapEditorShellProps {
   mindmap: {
@@ -87,15 +89,22 @@ export function MindmapEditorShell({
         <div className="relative flex-1">
           {viewMode === "canvas" ? (
             <>
-              <MindmapCanvas />
+              <SectionBoundary name="The canvas" fallbackClassName="absolute inset-0">
+                <MindmapCanvas />
+              </SectionBoundary>
               <EmptyCanvasHint mindmapId={mindmap.id} />
               <FocusModeBanner />
               <CollabStatusBanner />
               <FloatingToolbar endpoint={`/api/mindmaps/${mindmap.id}`} />
-              <NodeInspectorPanel endpoint={`/api/mindmaps/${mindmap.id}`} />
+              <SectionBoundary name="The details panel" fallbackClassName="absolute top-4 right-4 z-30 w-80 rounded-xl border shadow-elev-2">
+                <NodeInspectorPanel endpoint={`/api/mindmaps/${mindmap.id}`} />
+              </SectionBoundary>
+              <DesktopServerStatus />
             </>
           ) : (
-            <OutlineView />
+            <SectionBoundary name="The outline" fallbackClassName="absolute inset-0">
+              <OutlineView />
+            </SectionBoundary>
           )}
         </div>
       </ReactFlowProvider>

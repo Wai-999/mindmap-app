@@ -51,7 +51,7 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | Slice | Status | Commit |
 |---|---|---|
 | 2a-1 migrate on upgrade | done | 209da71 |
-| 2a-2 quit/crash/boundaries | in progress | |
+| 2a-2 quit/crash/boundaries | done | (this commit) |
 | 2a-3 attachments | pending | |
 | 2a-4 backups + versions | pending | |
 | 2a-5 version history UI | pending | |
@@ -66,4 +66,4 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-1 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2a-2 Flush before quit, error boundaries, crash/server restart, async first run
+2a-3 Attachments: lazy purge instead of delete-on-save; duplicate copies folder, tags and files (copyAttachment)

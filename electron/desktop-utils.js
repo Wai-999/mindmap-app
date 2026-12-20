@@ -83,6 +83,17 @@ function classifyNavigation(rawUrl, appOrigin) {
   return "deny";
 }
 
+/**
+ * Crash-loop guard: may something happen again, given when it last happened?
+ * Keeps only the times inside the window. Pure, so callers keep the list.
+ * e.g. renderer reloads: at most 3 a minute; server restarts: at most 3 in 5 minutes.
+ */
+function allowAgain(times, now, windowMs, max) {
+  const recent = (Array.isArray(times) ? times : []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) return { allowed: false, times: recent };
+  return { allowed: true, times: [...recent, now] };
+}
+
 module.exports = {
   PORT_RANGE_START,
   PORT_RANGE_SIZE,
@@ -92,4 +103,5 @@ module.exports = {
   backupsToDelete,
   clampBounds,
   classifyNavigation,
+  allowAgain,
 };

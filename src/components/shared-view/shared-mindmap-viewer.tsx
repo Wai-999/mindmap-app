@@ -18,6 +18,7 @@ import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-ro
 import { mindmapRoomId } from "@/lib/liveblocks/room-id";
 import type { MindmapContent } from "@/types/mindmap";
 import type { SharePermission } from "@/types/share";
+import { SectionBoundary } from "@/components/error/section-boundary";
 
 interface SharedMindmapViewerProps {
   token: string;
@@ -84,10 +85,14 @@ export function SharedMindmapViewer({
       <SharedViewBanner title={mindmap.title} permission={permission} endpoint={endpoint} />
       <ReactFlowProvider>
         <div className="relative flex-1">
-          <MindmapCanvas />
+          <SectionBoundary name="The canvas" fallbackClassName="absolute inset-0">
+            <MindmapCanvas />
+          </SectionBoundary>
           <CollabStatusBanner />
           {isEditable && <FloatingToolbar endpoint={endpoint} />}
-          <NodeInspectorPanel endpoint={endpoint} />
+          <SectionBoundary name="The details panel" fallbackClassName="absolute top-4 right-4 z-30 w-80 rounded-xl border shadow-elev-2">
+            <NodeInspectorPanel endpoint={endpoint} />
+          </SectionBoundary>
         </div>
       </ReactFlowProvider>
     </div>

@@ -83,3 +83,11 @@ D6 links stay in notes · D7 short sticky text centred · D8 templates deferred.
 | 71 | 2a-1: if the bundled migrations folder is missing, skip the check (log) instead of refusing to start | A packaging mistake must not lock the user out of their maps; refusing is only for a library from a newer build |
 | 72 | 2a-1: pre-migrate backup via `VACUUM INTO`, never overwriting an earlier one of the same version; only made when something will change | Up-to-date launches stay a single read; the W1.2 launch backup still runs every launch |
 | 73 | 2a-1: test loads `node:sqlite` via require with a local type | Project's @types/node is v20 (no sqlite types); no dependency bump |
+| 74 | 2a-2: the server is stopped in `will-quit`, not `before-quit` | before-quit waits for the page's save (≤3 s); the server must still be up for it and for the unload beacon |
+| 75 | 2a-2: closing the window (not only quitting) also asks the page to save first | On Windows the app quits right after its last window; on macOS a closed window is otherwise a lost edit while typing |
+| 76 | 2a-2: `flushNow()` blurs a label still being typed before saving | A label is committed on blur; Cmd+Q mid-typing was otherwise lost (e2e mutation check: label saved as "") |
+| 77 | 2a-2: a crashed server restarts on the SAME port, with a new launch secret cookie, no launch backup, appended log; max 3 per 5 min, then explain and quit | The page's unsaved-edit queue is per-origin (localStorage); a new port would strand it. Backups would rotate good launch copies out during a crash loop |
+| 78 | 2a-2: renderer crash → reload ≤3/min, else static electron/error.html | Recover automatically without a reload loop |
+| 79 | 2a-2: section boundaries render children directly (no wrapper element) until an error | No layout change to canvas/inspector/outline/presentation; header, store and autosave sit outside, so saving continues |
+| 80 | 2a-2: preload exposes only `setFlushHandler` and `onServerStatus` (contextIsolation stays on, sandboxed preload) | Smallest bridge that does the job |
+| 81 | 2a-2: new `npm run test:e2e:desktop` (Playwright `_electron`, throwaway MINDMAP_USER_DATA_DIR) | First automated check of the real desktop shell; needs `npm run electron:prepare` first |

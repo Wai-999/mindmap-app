@@ -383,6 +383,9 @@ export function initAutosave(endpoint: string): () => void {
     void flush(endpoint);
   }
 
+  // Desktop app only (see electron/preload.js): it asks for this before quitting.
+  window.mindmapDesktop?.setFlushHandler(flushNow);
+
   window.addEventListener("pagehide", handlePageLeave);
   window.addEventListener("beforeunload", handlePageLeave);
   document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -398,9 +401,43 @@ export function initAutosave(endpoint: string): () => void {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     window.removeEventListener("offline", handleOffline);
     window.removeEventListener("online", handleOnline);
-    if (activeSession === session) activeSession = null;
+    if (activeSession === session) {
+      activeSession = null;
+      window.mindmapDesktop?.setFlushHandler(null);
+    }
     unsubscribe();
   };
+}
+
+function waitWhileSaving(): Promise<void> {
+  if (useEditorStore.getState().saveStatus !== "saving") return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = useEditorStore.subscribe(
+      (s) => s.saveStatus,
+      (status) => {
+        if (status === "saving") return;
+        unsubscribe();
+        resolve();
+      },
+    );
+  });
+}
+
+/**
+ * Save everything now and resolve once it's on the server (or it couldn't be). Used
+ * by the desktop app right before it quits or closes the window, when the debounce
+ * and the unload beacon can't be relied on (the local server stops with the app).
+ * Commits a label that's still being typed first, then waits for a save already in
+ * flight, then saves what's left (no thumbnail: speed matters here).
+ */
+export async function flushNow(): Promise<void> {
+  const session = activeSession;
+  if (!session) return;
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  if (active instanceof HTMLElement && active.isContentEditable) active.blur();
+  await waitWhileSaving();
+  if (useEditorStore.getState().dirty) await flush(session.endpoint, false);
+  await waitWhileSaving();
 }
 
 export function forceSave(endpoint: string): Promise<void> {

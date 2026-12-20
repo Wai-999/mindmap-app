@@ -5,8 +5,9 @@
 // Fully local/offline by design: this spawns its own Next.js server and its own
 // SQLite database file on the user's own machine (see ensureFirstRunSetup below) —
 // no account or data is shared with any other install or the hosted web deployment.
-const { app, BrowserWindow, dialog, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
-const { execFileSync } = require("node:child_process");
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const net = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -17,6 +18,7 @@ const {
   backupsToDelete,
   clampBounds,
   classifyNavigation,
+  allowAgain,
 } = require("./desktop-utils");
 const { migrateDatabase, MigrationError } = require("./migrate");
 
@@ -50,6 +52,11 @@ if (process.env.MINDMAP_USER_DATA_DIR) {
 }
 
 let serverProcess = null;
+// Set once quitting starts, so a server that exits during quit isn't "restarted" and
+// the window's own close handler doesn't ask for a second save.
+let isQuitting = false;
+let serverRestarts = [];
+let rendererReloads = [];
 let mainWindow = null;
 // Origin of the page the window is allowed to show (set once the server is up).
 let appOrigin = null;
@@ -164,7 +171,7 @@ function parseEnvFile(filePath) {
 // generates+persists a NEXTAUTH_SECRET so sessions survive app restarts, and
 // extracts the bundled server code. Returns the paths/values startServer() needs to
 // spawn the Next.js server correctly.
-function ensureFirstRunSetup(userDataDir) {
+async function ensureFirstRunSetup(userDataDir, { backup = true, onPreparing } = {}) {
   fs.mkdirSync(userDataDir, { recursive: true });
 
   const dbPath = path.join(userDataDir, "mindmap.db");
@@ -172,7 +179,8 @@ function ensureFirstRunSetup(userDataDir) {
     fs.copyFileSync(getTemplateDbPath(), dbPath);
   }
 
-  backupDatabase(userDataDir, dbPath);
+  // Not on a server restart after a crash: that would rotate good launch backups out.
+  if (backup) backupDatabase(userDataDir, dbPath);
 
   // Bring an older library up to this build's schema BEFORE the server opens it.
   // Throws MigrationError (handled in createWindow) without starting the server.
@@ -218,9 +226,12 @@ function ensureFirstRunSetup(userDataDir) {
   const tarStat = fs.statSync(getStandaloneTarPath());
   const tarFingerprint = `${tarStat.size}:${tarStat.mtimeMs}`;
   if (config.extractedTar !== tarFingerprint || !fs.existsSync(path.join(appDir, "server.js"))) {
+    onPreparing?.();
     fs.rmSync(appDir, { recursive: true, force: true });
     fs.mkdirSync(appDir, { recursive: true });
-    execFileSync("tar", ["-xzf", getStandaloneTarPath(), "-C", appDir]);
+    // Async, so the window stays responsive (and says "Preparing…") on first launch
+    // and after an update, instead of the whole app freezing while it unpacks.
+    await promisify(execFile)("tar", ["-xzf", getStandaloneTarPath(), "-C", appDir]);
     config.extractedTar = tarFingerprint;
     delete config.extractedVersion; // retire the old version-based key
   }
@@ -230,14 +241,26 @@ function ensureFirstRunSetup(userDataDir) {
   return { config, dbPath, nextAuthSecret: config.nextAuthSecret, envPath, serverPath: path.join(appDir, "server.js") };
 }
 
-async function startServer(userDataDir, { forceNewPort = false } = {}) {
-  const { config, dbPath, nextAuthSecret, envPath, serverPath } = ensureFirstRunSetup(userDataDir);
-  const { port, changed } = await resolvePort(forceNewPort ? undefined : config.port, {
-    isPortFree,
-    getFreePort,
-    randomInt: (n) => crypto.randomInt(n),
+async function startServer(userDataDir, { forceNewPort = false, restartOnPort = null, onPreparing } = {}) {
+  const { config, dbPath, nextAuthSecret, envPath, serverPath } = await ensureFirstRunSetup(userDataDir, {
+    backup: restartOnPort == null,
+    onPreparing,
   });
-  if (changed) writeConfig(userDataDir, { ...readConfig(userDataDir), port });
+  let port;
+  if (restartOnPort != null) {
+    // A restart must come back on the SAME address: the open page (and its queue of
+    // unsaved edits in localStorage, which is per-origin) belongs to that origin.
+    if (!(await waitForPortFree(restartOnPort))) throw new Error(`Port ${restartOnPort} is still in use`);
+    port = restartOnPort;
+  } else {
+    const resolved = await resolvePort(forceNewPort ? undefined : config.port, {
+      isPortFree,
+      getFreePort,
+      randomInt: (n) => crypto.randomInt(n),
+    });
+    port = resolved.port;
+    if (resolved.changed) writeConfig(userDataDir, { ...readConfig(userDataDir), port });
+  }
   const userEnv = parseEnvFile(envPath);
   const origin = `http://127.0.0.1:${port}`;
   // Per-launch secret, handed to the server via env and to this app's own window as
@@ -286,12 +309,23 @@ async function startServer(userDataDir, { forceNewPort = false } = {}) {
   // rather than being discarded, so a startup problem is diagnosable after the fact.
   // `end: false` on both pipes: whichever stream closes first must not end the
   // shared file stream out from under the other.
-  const serverLog = fs.createWriteStream(path.join(userDataDir, "server.log"));
+  // Appended on a restart, so the crash that caused it is still in the log.
+  const serverLog = fs.createWriteStream(path.join(userDataDir, "server.log"), {
+    flags: restartOnPort != null ? "a" : "w",
+  });
   child.stdout.pipe(serverLog, { end: false });
   child.stderr.pipe(serverLog, { end: false });
 
   serverProcess = child;
   return { port, origin, launchSecret, child };
+}
+
+async function waitForPortFree(port, { attempts = 20, intervalMs = 150 } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    if (await isPortFree(port)) return true;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return false;
 }
 
 // Resolves once the server accepts connections; rejects early if the child exits
@@ -321,7 +355,9 @@ function waitForServerOrExit(port, child) {
   });
 }
 
-function waitForServer(port, { attempts = 40, intervalMs = 250 } = {}) {
+// Up to 30 s: a first launch on a slow disk can take a while. A crash still fails
+// fast through waitForServerOrExit.
+function waitForServer(port, { attempts = 120, intervalMs = 250 } = {}) {
   return new Promise((resolve, reject) => {
     let tries = 0;
     const tryOnce = () => {
@@ -338,6 +374,86 @@ function waitForServer(port, { attempts = 40, intervalMs = 250 } = {}) {
     };
     tryOnce();
   });
+}
+
+// Asks the page to save everything now (see src/store/autosave.ts flushNow, reached
+// through preload.js) and resolves when it says it's done, or after timeoutMs, so
+// quitting can never hang on a stuck page.
+function requestFlush(webContents, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    if (!webContents || webContents.isDestroyed()) return resolve();
+    const id = crypto.randomUUID();
+    const finish = () => {
+      clearTimeout(timer);
+      ipcMain.removeListener("desktop:flushed", onReply);
+      resolve();
+    };
+    const onReply = (_event, replyId) => {
+      if (replyId === id) finish();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    ipcMain.on("desktop:flushed", onReply);
+    webContents.send("desktop:flush", id);
+  });
+}
+
+function sendServerStatus(status) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:server-status", status);
+}
+
+function setLoadingText(win, text) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents
+    .executeJavaScript(`document.body && (document.body.textContent = ${JSON.stringify(text)})`)
+    .catch(() => {});
+}
+
+async function setLaunchCookie(server) {
+  await session.defaultSession.cookies.set({
+    url: server.origin,
+    name: "mm_launch",
+    value: server.launchSecret,
+    httpOnly: true,
+    sameSite: "strict",
+  });
+}
+
+// If the local server stops on its own (a crash, or something killed it), bring it
+// back on the same address with a fresh launch secret. The open page keeps its
+// unsaved edits in memory and in its save queue, and saves them once it's back.
+// At most 3 restarts in 5 minutes; past that, explain and quit (edits stay queued).
+function watchServer(server, userDataDir) {
+  server.child.once("exit", () => {
+    if (isQuitting || serverProcess !== server.child) return;
+    serverProcess = null;
+    void restartServer(server.port, userDataDir);
+  });
+}
+
+async function restartServer(port, userDataDir) {
+  const gate = allowAgain(serverRestarts, Date.now(), 5 * 60_000, 3);
+  serverRestarts = gate.times;
+  if (!gate.allowed) {
+    sendServerStatus("failed");
+    dialog.showErrorBox(
+      "Mindmap's local server keeps stopping",
+      "Your latest changes are kept on this computer and will be saved the next time you open " +
+        `Mindmap.\n\nDetails: ${path.join(userDataDir, "server.log")}`,
+    );
+    app.quit();
+    return;
+  }
+  sendServerStatus("restarting");
+  try {
+    const server = await startServer(userDataDir, { restartOnPort: port });
+    await waitForServerOrExit(server.port, server.child);
+    await setLaunchCookie(server);
+    watchServer(server, userDataDir);
+    sendServerStatus("ready");
+  } catch (err) {
+    console.error("Server restart failed:", err);
+    if (!isQuitting) setTimeout(() => void restartServer(port, userDataDir), 1000);
+  }
 }
 
 function lockNavigation(win) {
@@ -392,6 +508,7 @@ async function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, "preload.js"),
     },
   });
   if (savedWindow?.maximized) mainWindow.maximize();
@@ -400,8 +517,31 @@ async function createWindow() {
   rememberWindowBounds(mainWindow, userDataDir);
 
   mainWindow.loadFile(path.join(__dirname, "loading.html"));
-  mainWindow.on("closed", () => {
-    mainWindow = null;
+  const win = mainWindow;
+  win.on("closed", () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
+  // Closing the window (not quitting — before-quit handles that) saves first, while
+  // the server is still up: on Windows the app quits right after its last window.
+  let closeFlushed = false;
+  win.on("close", (event) => {
+    if (isQuitting || closeFlushed || !serverProcess) return;
+    event.preventDefault();
+    closeFlushed = true;
+    requestFlush(win.webContents).then(() => {
+      if (!win.isDestroyed()) win.close();
+    });
+  });
+
+  // The page's renderer crashed: reload it (at most 3 times a minute), otherwise show
+  // a plain page instead of looping. The server and the library are unaffected.
+  win.webContents.on("render-process-gone", (_event, details) => {
+    if (isQuitting || details.reason === "clean-exit" || win.isDestroyed()) return;
+    const gate = allowAgain(rendererReloads, Date.now(), 60_000, 3);
+    rendererReloads = gate.times;
+    if (gate.allowed) win.webContents.reload();
+    else win.loadFile(path.join(__dirname, "error.html"));
   });
 
   try {
@@ -421,25 +561,21 @@ async function createWindow() {
       return;
     }
 
-    let server = await startServer(userDataDir);
+    const onPreparing = () => setLoadingText(win, "Preparing Mindmap…");
+    let server = await startServer(userDataDir, { onPreparing });
     try {
       await waitForServerOrExit(server.port, server.child);
     } catch (err) {
       if (!err.serverExited) throw err;
       // Most likely the saved port was grabbed between our probe and the server's
       // listen (EADDRINUSE). Retry once on a fresh port.
-      server = await startServer(userDataDir, { forceNewPort: true });
+      server = await startServer(userDataDir, { forceNewPort: true, onPreparing });
       await waitForServerOrExit(server.port, server.child);
     }
     appOrigin = server.origin;
-    await session.defaultSession.cookies.set({
-      url: server.origin,
-      name: "mm_launch",
-      value: server.launchSecret,
-      httpOnly: true,
-      sameSite: "strict",
-    });
-    await mainWindow.loadURL(server.origin);
+    await setLaunchCookie(server);
+    watchServer(server, userDataDir);
+    await win.loadURL(server.origin);
   } catch (err) {
     if (err instanceof MigrationError) {
       showMigrationError(userDataDir, err);
@@ -500,7 +636,19 @@ if (!gotLock) {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 
-  app.on("before-quit", () => {
+  // Quitting saves first: ask the page to flush (up to 3 s), then quit for real. The
+  // server is stopped only in will-quit, after the windows are gone, so the save (and
+  // the page's unload beacon) still has a server to reach.
+  app.on("before-quit", (event) => {
+    if (isQuitting) return;
+    isQuitting = true;
+    const win = mainWindow;
+    if (!win || win.isDestroyed() || !serverProcess) return;
+    event.preventDefault();
+    requestFlush(win.webContents).then(() => app.quit());
+  });
+
+  app.on("will-quit", () => {
     if (serverProcess) serverProcess.kill();
   });
 }

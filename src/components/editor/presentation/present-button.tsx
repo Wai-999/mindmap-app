@@ -5,6 +5,7 @@ import { Play } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { PresentationOverlay } from "@/components/editor/presentation/presentation-overlay";
+import { SectionBoundary } from "@/components/error/section-boundary";
 
 interface PresentButtonProps {
   endpoint: string;
@@ -27,7 +28,13 @@ export function PresentButton({ endpoint }: PresentButtonProps) {
         <Play className="size-4" />
       </Button>
       {isPresenting && (
-        <PresentationOverlay endpoint={endpoint} onClose={() => setIsPresenting(false)} />
+        <SectionBoundary
+          name="The presentation"
+          fallbackClassName="fixed inset-0 z-50"
+          onDismiss={() => setIsPresenting(false)}
+        >
+          <PresentationOverlay endpoint={endpoint} onClose={() => setIsPresenting(false)} />
+        </SectionBoundary>
       )}
     </>
   );
