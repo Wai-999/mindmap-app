@@ -28,3 +28,32 @@ app has open; no push/merge/release/reinstall without the user's approval.
 | W1.16 | Dock diet + More menu (nothing removed, only regrouped) | browser |
 | W1.17 | Empty-canvas hint, welcome copy, desktop welcome map | browser |
 | End | Full e2e + e2e:local, completion report, ask approval to merge/push/reinstall | — |
+
+---
+
+# Implementation plan — Wave 2 ("power features")
+
+Source: report §4 Wave 2 + §7 "Wave 2 (self-contained)" prompt. Branch `wave-2-power` from main after the
+Wave 1 release (232619f + records). Same hard rules as Wave 1, plus: Prisma table changes ONLY after 2a-1 and
+always in BOTH schemas with migrations in both folders; allowed new deps only remark-gfm, remark-math,
+rehype-katex, katex (cmdk only after confirming MIT); jszip may move to dependencies. Web-only items (W-1..W-3)
+wait for the user to confirm the web build is in use (D1). Wave 3 items each need the user's explicit go-ahead.
+One commit per slice (`W2a.n:` / `W2b.n:`), tests + typecheck + lint + vitest, browser check for UI slices on
+the throwaway `desktop-preview` DB.
+
+| Slice | Scope (short) |
+|---|---|
+| 2a-1 | Desktop DB migrations on upgrade (pre-migrate backup, refuse unknown, rollback) + schema parity test |
+| 2a-2 | Flush before quit, error boundaries, crash/server restart, async first run |
+| 2a-3 | Undo-safe attachment cleanup (lazy purge); complete duplicate (folder, tags, files) |
+| 2a-4 | Automatic backups, version thinning/dedupe, export-all zip + import as new maps |
+| 2a-5 | Version history: grouping, title, preview diff, restore title |
+| 2a-6 | Undo UX: title in history, select/pan to changes, keep collapse, no-op task commits |
+| 2a-7 | Size-aware Tidy rest: gaps in px, free items stay, branch tidy, balanced, satellites |
+| 2a-8 | Children follow parent, drag-to-reparent, delete node only |
+| 2a-9 | Link → branch, detach from parent |
+| 2a-10 | Outline view keyboard outlining |
+| 2a-11 | Clipboard: copy/cut/paste, Select All, duplicate any kind |
+| 2a-12 | Drop/paste files, URLs, outlines; sources; HTML viewer export |
+| 2a-13 | Recently Deleted (deletedAt, restore, purge) |
+| 2b-1…20 | Links styling, connect mode, connections list, right-click, Find, KaTeX/GFM, bold/align, resize semantics, navigation, snap/align, copy style, task ticks, slides, export fidelity, import, dashboard/tags, desktop menu, JSON content-type, performance, a11y/Zawgyi |

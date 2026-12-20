@@ -38,3 +38,32 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 `tests/e2e-local/.tmp/preview/`, LOCAL_NO_AUTH, port 3400, Liveblocks off. Never `preview_start dev`
 (its DATABASE_URL is the hosted database). The preview generates the SQLite Prisma client: run
 `npx prisma generate` (or an e2e teardown) afterwards to restore the Postgres client.
+
+---
+
+# Execution state — Wave 2 (power features)
+
+- Branch: `wave-2-power` (from `main` @ the Wave 1 release + records commit)
+- User instruction 2026-12-20: "continue next waves". Same constraints as Wave 1 (no push/merge/release/
+  reinstall without approval). Wave 3 + web-only items: ask at the end of Wave 2.
+
+## Slices
+| Slice | Status | Commit |
+|---|---|---|
+| 2a-1 migrate on upgrade | in progress | |
+| 2a-2 quit/crash/boundaries | pending | |
+| 2a-3 attachments | pending | |
+| 2a-4 backups + versions | pending | |
+| 2a-5 version history UI | pending | |
+| 2a-6 undo UX | pending | |
+| 2a-7 size-aware Tidy | pending | |
+| 2a-8 structure by dragging | pending | |
+| 2a-9 link ↔ branch | pending | |
+| 2a-10 outline keyboard | pending | |
+| 2a-11 clipboard | pending | |
+| 2a-12 drop/paste + HTML export | pending | |
+| 2a-13 Recently Deleted | pending | |
+| 2b-1 … 2b-20 | pending | |
+
+## Next executable task (Wave 2)
+2a-1 Desktop DB migrations on upgrade
