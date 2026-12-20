@@ -129,3 +129,31 @@ describe("rendering shapes (W1.13)", () => {
     expect(c.querySelector('[data-id="a"]')!.textContent).toContain("a");
   });
 });
+
+describe("Insert menu keeps the new item's typing focus (pre-existing bug)", () => {
+  it("Insert ▸ Text: the new text box keeps focus and survives the menu closing", async () => {
+    load([idea("root")]);
+    const { nodes } = useEditorStore.getState();
+    render(
+      <ReactFlowProvider>
+        <div style={{ width: 800, height: 600 }}>
+          <ReactFlow nodes={nodes} edges={[]} nodeTypes={{ mindmapNode: MindmapNode }} />
+        </div>
+        <InsertMenu endpoint="/api/mindmaps/m/attachments" />
+      </ReactFlowProvider>,
+    );
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("button", { name: "Insert" }), { key: "Enter" });
+    });
+    act(() => fireEvent.click(screen.getByRole("menuitem", { name: "Text" })));
+    // Let the label take focus and the menu finish closing (its focus return runs late).
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    const state = useEditorStore.getState();
+    const added = state.nodes.find((n) => n.data.textOnly);
+    expect(added).toBeDefined();
+    expect(state.editingNodeId).toBe(added!.id);
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Insert" }));
+  });
+});

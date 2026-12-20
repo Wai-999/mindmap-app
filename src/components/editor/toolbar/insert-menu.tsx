@@ -141,7 +141,10 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
           </Button>
         </DropdownMenuTrigger>
         {/* Sized to its items (not the 32px trigger) so labels and shortcuts fit on one line. */}
-        <DropdownMenuContent align="center" className="w-auto">
+        {/* Not back to the Insert button on close: everything here starts typing
+            into the new item, and handing focus back would end that at once — an
+            empty new text box would even delete itself. */}
+        <DropdownMenuContent align="center" className="w-auto" onCloseAutoFocus={(e) => e.preventDefault()}>
           <DropdownMenuItem onClick={() => addRootNode(viewportCenter())}>
             <CirclePlus /> Idea
           </DropdownMenuItem>
