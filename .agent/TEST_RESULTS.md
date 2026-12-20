@@ -46,3 +46,10 @@
 | Release | main 232619f: tree == tested branch; tsc | identical; pass |
 | Release | Vercel Production deploy of 232619f (commit status) | success ("Deployment has completed"); URL behind Vercel login — not loaded |
 | Release | installed desktop app 0.1.1: launch, server.log, launch backup, maps before/after, dashboard screenshot | running; "Ready"; backups/launch-2026-12-20T23-08-32-514Z; 10/10 maps identical; dashboard lists them |
+
+## Wave 2
+| Slice | Tests | Result |
+|---|---|---|
+| 2a-1 | electron-migrate (10: plan, ordering, new library from real migrations with Prisma-format rows, SAME schema as Prisma's template.db, up-to-date = no-op/no backup/byte-identical, older = backup first + apply + maps kept + idempotent, newer = refuse + unchanged + no backup, failing step rolled back while earlier stay, FK violation refused, backup never overwritten); prisma-schema-parity (3) | all pass; parity test FAILS when one default differs (mutation) |
+| 2a-1 | real Electron 43 main process, copy of the user's real library (from the pre-Wave-1 backup) + a probe migration | applied; 10 maps kept; pre-migrate backup has 10 maps, integrity ok; second run no-op |
+| 2a-1 | typecheck / lint / vitest | pass / pass / 607 pass (57 files). Packaged-app check of the bundled migrations folder: at release time (pack + smoke test) |

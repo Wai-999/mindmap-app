@@ -72,3 +72,14 @@ D6 links stay in notes · D7 short sticky text centred · D8 templates deferred.
 | 64 | W1.17: hint stays hidden after undoing back to an untouched-looking map | `revision` counts edits (undo too) — once someone has started, they don't need the tip again this visit |
 | 65 | W1.17: welcome copy also fixed "Keyboard icon in the toolbar lists every shortcut" → "Press ? to see every shortcut" | W1.16 moved that icon into More; the old line became wrong. (Report only listed the Insert line) |
 | 66 | W1.17: `ensureLocalUser` → `src/lib/local-user.ts` (injectable db for tests): findUnique → nested create(user + welcome map) → on failure re-read (race) else rethrow | Report: "first creation only (findUnique → create)". Nested write = no user-without-map if a crash lands between; the old upsert's race safety kept via the re-read. Existing desktop users (e.g. this Mac's) are untouched — one lookup, no map added |
+
+## Wave 2
+| # | Decision | Why |
+|---|---|---|
+| 67 | Wave 2 runs on `wave-2-power`; Wave 3 items and web-only W-1..W-3 are asked about at the end of Wave 2, not started on "continue next waves" | Report: Wave 3 "each needs your go-ahead"; web items gated on D1 confirmation |
+| 68 | 2a-1: verified finding — `node:sqlite` works in Electron 43 (Node 24.17, SQLite 3.53), in ELECTRON_RUN_AS_NODE and a real main process → migrator runs in main.js before the server forks; the Prisma/instrumentation fallback is not needed | Report listed it as unverified |
+| 69 | 2a-1: each migration = its own transaction incl. the `_prisma_migrations` row; connection opened with foreign keys OFF (Prisma's SQLite table rebuilds expect it; their own PRAGMA lines are no-ops in a transaction) + `PRAGMA foreign_key_check` before COMMIT | All-or-nothing per step without losing integrity checking |
+| 70 | 2a-1: rows written exactly as Prisma does (uuid id, sha256-hex checksum of migration.sql, epoch-ms times, applied_steps_count 1) | Checked against template.db rows, so `prisma migrate` tooling still agrees with the library |
+| 71 | 2a-1: if the bundled migrations folder is missing, skip the check (log) instead of refusing to start | A packaging mistake must not lock the user out of their maps; refusing is only for a library from a newer build |
+| 72 | 2a-1: pre-migrate backup via `VACUUM INTO`, never overwriting an earlier one of the same version; only made when something will change | Up-to-date launches stay a single read; the W1.2 launch backup still runs every launch |
+| 73 | 2a-1: test loads `node:sqlite` via require with a local type | Project's @types/node is v20 (no sqlite types); no dependency bump |
