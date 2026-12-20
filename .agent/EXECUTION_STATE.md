@@ -31,7 +31,7 @@
 | W1.17 hint/welcome | done | 88e4747 |
 
 ## Next executable task
-Wave 1 COMPLETE (see COMPLETION_REPORT.md). Waiting for the user's approval to merge into main, push, and rebuild/reinstall the desktop app. Wave 2 not started.
+Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), pushed; Vercel auto-deployed Production (reported success); desktop app rebuilt (0.1.1) and reinstalled. Wave 2 not started.
 
 ## Verification environment
 `desktop-preview` launch config → `scripts/preview-desktop.sh`: throwaway SQLite at

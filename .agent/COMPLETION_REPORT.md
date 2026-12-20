@@ -2,8 +2,8 @@
 
 **Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS**
 
-- Branch `wave-1-freeform-tidy`, from `main` @ 17f9f56. **Not merged, not pushed, nothing released,
-  deployed or reinstalled.** All of those are waiting for your go-ahead.
+- Branch `wave-1-freeform-tidy`, from `main` @ 17f9f56. **Released on your approval (2026-12-20)** — see
+  "Release" at the end.
 - Spec: `docs/research/freeform-power-upgrade-report.md` §4 Wave 1, with the report's defaults
   D1–D8 assumed as documented (see DECISION_LOG.md header).
 - 18 slices (W1.0–W1.17) plus 2 pre-existing bugs found and fixed along the way. Each slice has its
@@ -69,7 +69,14 @@ Pre-existing bugs fixed (also present on `main`):
 4. There's no CI workflow in the repo (`.github/workflows` is absent), so only the local runs above
    have checked this branch.
 
-## Needs your approval
-- Merge `wave-1-freeform-tidy` into `main`
-- Push to GitHub
-- Rebuild and reinstall the desktop app (needed for limitation 1 and to get Wave 1 on your Mac)
+## Release (approved by you, 2026-12-20)
+- Merged into `main` as 232619f (a merge commit, so `git revert -m 1 232619f` undoes all of Wave 1);
+  tree identical to the tested branch; typecheck re-run on main ✓.
+- Pushed `17f9f56..232619f`. That push triggered Vercel's automatic Production deploy: Vercel reports
+  "Deployment has completed". The deploy URL is behind Vercel's login, so I couldn't load it myself. No
+  database migrations (nothing under `prisma/` changed).
+- Desktop app: built with `npm run electron:pack` (0.1.1, arm64); quit the running app; copied the
+  library first to `~/Library/Application Support/Mindmap/manual-backups/pre-wave1-20261220-150815/`
+  (byte-identical, integrity ok, 10 maps, 1 user); replaced /Applications/Mindmap.app; launched it.
+  The new app made its first launch backup, its server started, all 10 maps are unchanged (title + size
+  compared before and after), and the dashboard shows them all.

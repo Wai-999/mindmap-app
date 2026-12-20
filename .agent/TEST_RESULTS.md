@@ -43,3 +43,6 @@
 | Wave 1 final | typecheck / lint / vitest | pass / pass / 594 pass (55 files) at 538163e |
 | Wave 1 final | `npm run test:e2e` (throwaway SQLite, port 3100) | 10 passed (1.2m), exit 0 |
 | Wave 1 final | `npm run test:e2e:local` (throwaway SQLite, launch guard) | 9 passed (13.3s), exit 0; teardown restored the Postgres Prisma client |
+| Release | main 232619f: tree == tested branch; tsc | identical; pass |
+| Release | Vercel Production deploy of 232619f (commit status) | success ("Deployment has completed"); URL behind Vercel login — not loaded |
+| Release | installed desktop app 0.1.1: launch, server.log, launch backup, maps before/after, dashboard screenshot | running; "Ready"; backups/launch-2026-12-20T23-08-32-514Z; 10/10 maps identical; dashboard lists them |
