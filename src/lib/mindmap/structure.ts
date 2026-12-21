@@ -120,6 +120,31 @@ export function nextChildSlot(
   return { x, y: far + SLOT_GAP };
 }
 
+/** One way to turn a link into a branch: `childId` hangs from `parentId`. */
+export type BranchOption = {
+  parentId: string;
+  childId: string;
+  // The child already has a parent, so this moves it (the UI says so).
+  move: boolean;
+  // False when it would loop (the parent is inside the child's branch) or change nothing.
+  allowed: boolean;
+};
+
+/** Both directions a plain link between two ideas could become a branch line. */
+export function linkBranchOptions(edges: MindmapEdge[], edgeId: string): BranchOption[] {
+  const link = edges.find((e) => e.id === edgeId);
+  if (!link || isHierarchyEdge(link)) return [];
+  return [
+    [link.source, link.target],
+    [link.target, link.source],
+  ].map(([parentId, childId]) => ({
+    parentId,
+    childId,
+    move: getParentId(edges, childId) !== null,
+    allowed: canReparent(edges, childId, parentId),
+  }));
+}
+
 /**
  * Edges after deleting `id` but keeping its children: each child hangs from `id`'s
  * parent instead (or becomes a primary idea if `id` was one). Links that touched `id`

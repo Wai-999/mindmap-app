@@ -25,7 +25,7 @@ import "@xyflow/react/dist/style.css";
 
 import { useEditorStore } from "@/store/editor-store";
 import { MindmapNode } from "@/components/editor/nodes/mindmap-node";
-import { MindmapEdge } from "@/components/editor/edges/mindmap-edge";
+import { MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/mindmap-edge";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
@@ -35,6 +35,7 @@ import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolba
 import { revealCenter } from "@/lib/mindmap/reveal";
 import { dragFollowers, findDropTarget } from "@/lib/mindmap/structure";
 import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
+import { shortLabel } from "@/lib/mindmap/node-label";
 
 // What a drag in progress carries along (2a-8): the dragged idea's unselected
 // descendants and where everything started, so each frame sets them to start + delta.
@@ -167,8 +168,7 @@ export function MindmapCanvas() {
       if (!targetId || !session.single) return;
       if (reparentNode(node.id, targetId, { withinDrag: true })) {
         const target = useEditorStore.getState().nodes.find((n) => n.id === targetId);
-        const name = target?.data.label?.trim();
-        toast(name ? `Moved under “${name.length > 40 ? `${name.slice(0, 40)}…` : name}”` : "Moved under that idea", {
+        toast(target ? `Moved under “${shortLabel(target, 40)}”` : "Moved under that idea", {
           action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
         });
       }
@@ -342,6 +342,18 @@ export function MindmapCanvas() {
     [selectEdge],
   );
 
+  // Right-click a link: select it and open its "Make branch" menu (2a-9).
+  const handleEdgeContextMenu: EdgeMouseHandler<MindmapEdgeType> = useCallback(
+    (event, edge) => {
+      if (isHierarchyEdge(edge) || readOnly) return;
+      event.preventDefault();
+      event.stopPropagation();
+      selectEdge(edge.id);
+      window.dispatchEvent(new CustomEvent(OPEN_LINK_MENU_EVENT, { detail: edge.id }));
+    },
+    [selectEdge, readOnly],
+  );
+
   const handleNodeDoubleClick: NodeMouseHandler = useCallback(
     (event, node) => {
       if (readOnly) return;
@@ -366,6 +378,7 @@ export function MindmapCanvas() {
       onEdgesChange={onEdgesChange}
       onNodeDoubleClick={handleNodeDoubleClick}
       onEdgeClick={handleEdgeClick}
+      onEdgeContextMenu={handleEdgeContextMenu}
       onNodeDragStart={handleNodeDragStart}
       onNodeDrag={handleNodeDrag}
       onNodeDragStop={handleNodeDragStop}

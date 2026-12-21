@@ -23,6 +23,7 @@ import { useHistoryStore, type HistorySnapshot } from "@/store/history-store";
 import { changedNodeIds, keepCurrentCollapse } from "@/lib/mindmap/history-diff";
 import {
   canReparent,
+  linkBranchOptions,
   nextChildSlot,
   promoteChildrenEdges,
   reparentEdges,
@@ -205,6 +206,12 @@ interface EditorState {
   // child slot — or, with null, a primary idea where it is. Refuses loops and no-ops
   // (returns false). One undo step, or none `withinDrag` (the drag already made one).
   reparentNode: (id: string, newParentId: string | null, options?: { withinDrag?: boolean }) => boolean;
+  // Turn the plain link `edgeId` into a branch line from `parentId` (one of its ends)
+  // to the other end. Refuses a loop, and a child that already has a parent unless
+  // `move` says to move it. Positions stay. One undo step.
+  convertLinkToHierarchy: (edgeId: string, parentId: string, options?: { move?: boolean }) => boolean;
+  // Make the idea (with its branch) a primary idea, where it is. One undo step.
+  detachFromParent: (id: string) => boolean;
   // Children follow a dragged parent (mindmap-canvas): puts each of these ideas at
   // its start position + delta. No undo step of its own — the drag made one.
   moveNodesBy: (start: Record<string, { x: number; y: number }>, delta: { x: number; y: number }) => void;
@@ -1269,6 +1276,26 @@ export const useEditorStore = create<EditorState>()(
       }));
       return true;
     },
+
+    convertLinkToHierarchy: (edgeId, parentId, options) => {
+      const state = get();
+      if (state.readOnly) return false;
+      const option = linkBranchOptions(state.edges, edgeId).find((o) => o.parentId === parentId);
+      if (!option || !option.allowed || (option.move && !options?.move)) return false;
+      commitHistory(state.nodes, state.edges);
+      const edges = reparentEdges(state.edges, option.childId, parentId);
+      set((s) => ({
+        edges,
+        selectedNodeId: option.childId,
+        selectedNodeIds: [option.childId],
+        selectedEdgeId: null,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return true;
+    },
+
+    detachFromParent: (id) => get().reparentNode(id, null),
 
     moveNodesBy: (start, delta) => {
       if (get().readOnly) return;

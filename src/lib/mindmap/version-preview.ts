@@ -1,5 +1,6 @@
 import type { MindmapContent, MindmapNode } from "@/types/mindmap";
 import { walkForestPreOrder } from "@/lib/mindmap/walk-tree";
+import { displayLabel } from "@/lib/mindmap/node-label";
 
 // Helpers for the Version history panel: grouping by day, what changed since a
 // version, and a read-only outline of it (shown before Restore).
@@ -59,14 +60,6 @@ export function changesSinceVersion(current: MindmapContent, version: MindmapCon
   let removed = 0;
   for (const id of before.keys()) if (!now.has(id)) removed += 1;
   return { added, removed, renamed };
-}
-
-function displayLabel(node: MindmapNode): string {
-  const text = (node.data.label ?? "").replace(/\s+/g, " ").trim();
-  if (text) return text;
-  if (node.data.imageOnly) return "Image";
-  if (node.data.fileOnly) return "File";
-  return "Untitled";
 }
 
 /** The version's ideas as an indented list, in map order. */

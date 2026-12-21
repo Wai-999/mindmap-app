@@ -62,11 +62,11 @@ const names = (el: HTMLElement) => within(el).getAllByRole("button").map((b) => 
 
 describe("what the mini-toolbar offers (toolbarItemsFor)", () => {
   const table: Record<NodeKind, [string[], string[]]> = {
-    card: [["color", "textSize", "shape", "icon"], ["addChild", "addSibling", "focus", "details", "delete"]],
-    sticky: [["color", "textSize"], ["addChild", "addSibling", "focus", "details", "delete"]],
-    text: [["textColor", "textSize"], ["lineColor", "addChild", "addSibling", "focus", "details", "delete"]],
-    image: [["lineColor", "details"], ["addChild", "addSibling", "focus", "delete"]],
-    file: [["lineColor", "details"], ["addChild", "addSibling", "focus", "delete"]],
+    card: [["color", "textSize", "shape", "icon"], ["addChild", "addSibling", "focus", "detach", "details", "delete"]],
+    sticky: [["color", "textSize"], ["addChild", "addSibling", "focus", "detach", "details", "delete"]],
+    text: [["textColor", "textSize"], ["lineColor", "addChild", "addSibling", "focus", "detach", "details", "delete"]],
+    image: [["lineColor", "details"], ["addChild", "addSibling", "focus", "detach", "delete"]],
+    file: [["lineColor", "details"], ["addChild", "addSibling", "focus", "detach", "delete"]],
   };
   for (const [kind, [items, more]] of Object.entries(table)) {
     it(`${kind}`, () => expect(toolbarItemsFor(kind as NodeKind)).toEqual({ items, more }));

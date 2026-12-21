@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, useInternalNode, type EdgeProps } from "@xyflow/react";
-import { X } from "lucide-react";
+import { GitBranch, X } from "lucide-react";
+import { toast } from "sonner";
 
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
@@ -10,6 +12,64 @@ import { getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/ed
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { branchStrokeColor } from "@/lib/mindmap/color";
+import { linkBranchOptions } from "@/lib/mindmap/structure";
+import { shortLabel } from "@/lib/mindmap/node-label";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+// Right-clicking a link (mindmap-canvas) opens its "Make branch" menu.
+export const OPEN_LINK_MENU_EVENT = "mindmap:open-link-menu";
+
+// The two ways a selected link can become a branch line (2a-9).
+function MakeBranchMenu({ edgeId, open, onOpenChange }: { edgeId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const edges = useEditorStore((s) => s.edges);
+  const nodes = useEditorStore((s) => s.nodes);
+  const convert = useEditorStore((s) => s.convertLinkToHierarchy);
+  const name = (id: string) => {
+    const n = nodes.find((m) => m.id === id);
+    return n ? shortLabel(n, 24) : "this idea";
+  };
+  const options = linkBranchOptions(edges, edgeId);
+
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="flex h-5 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+          aria-label="Make branch"
+          title="Make this connection a branch"
+        >
+          <GitBranch className="size-3" /> Branch
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="center" className="w-72">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Make a branch</DropdownMenuLabel>
+        {options.map((o) => (
+          <DropdownMenuItem
+            key={o.parentId}
+            disabled={!o.allowed}
+            title={o.allowed ? undefined : "It's already above it in this branch"}
+            onSelect={() => {
+              if (convert(edgeId, o.parentId, { move: o.move })) {
+                toast(`“${name(o.childId)}” is now under “${name(o.parentId)}”`, {
+                  action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
+                });
+              }
+            }}
+          >
+            {o.move ? "Move " : ""}“{name(o.childId)}” under “{name(o.parentId)}”
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export function MindmapEdge({
   id,
@@ -57,6 +117,15 @@ export function MindmapEdge({
   const treeMode = useEditorStore((s) =>
     isLink ? null : (getTreeLayoutModes(s.nodes, s.edges).get(source) ?? "LR"),
   );
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!isLink) return;
+    const open = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === id) setMenuOpen(true);
+    };
+    window.addEventListener(OPEN_LINK_MENU_EVENT, open);
+    return () => window.removeEventListener(OPEN_LINK_MENU_EVENT, open);
+  }, [id, isLink]);
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
 
@@ -111,20 +180,31 @@ export function MindmapEdge({
           used to stack their buttons on top of each other; only one edge can ever
           be selected at a time, so this can't happen anymore. Hidden while dimmed in
           focus mode. */}
-      {isLink && isSelected && !readOnly && !dimmed && (
+      {isLink && (isSelected || menuOpen) && !readOnly && !dimmed && (
         <EdgeLabelRenderer>
-          <button
-            type="button"
-            className="nodrag nopan absolute flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-elev-1 hover:text-foreground"
+          {/* Its menu is portalled, but React still bubbles the menu's clicks up here
+              and on into the edge's own click (which would re-select this link and
+              drop the selection a menu action just made) — so they stop here. */}
+          <div
+            className="nodrag nopan absolute flex items-center rounded-full border bg-background shadow-elev-1"
             style={{
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               pointerEvents: "all",
             }}
-            onClick={() => removeLinkEdgeWithUndo(id)}
-            aria-label="Remove connection"
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.stopPropagation()}
           >
-            <X className="size-3" />
-          </button>
+            <MakeBranchMenu edgeId={id} open={menuOpen} onOpenChange={setMenuOpen} />
+            <button
+              type="button"
+              className="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+              onClick={() => removeLinkEdgeWithUndo(id)}
+              aria-label="Remove connection"
+            >
+              <X className="size-3" />
+            </button>
+          </div>
         </EdgeLabelRenderer>
       )}
     </>

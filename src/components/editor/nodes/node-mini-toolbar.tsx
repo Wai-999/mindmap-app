@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { NodeToolbar, Position, useConnection, useStore as useFlowStore } from "@xyflow/react";
-import { Focus, GitBranch, Info, MoreHorizontal, Plus, Spline, Trash2 } from "lucide-react";
+import { Focus, GitBranch, Info, MoreHorizontal, Plus, Spline, Trash2, Unlink } from "lucide-react";
+import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
 import { deleteNodeWithUndo, deleteNodesOnlyWithUndo } from "@/lib/mindmap/delete-with-undo";
@@ -209,6 +210,8 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
   const setInspectorNode = useEditorStore((s) => s.setInspectorNode);
   const updateNodeStyle = useEditorStore((s) => s.updateNodeStyle);
   const hasChildren = useEditorStore((s) => s.edges.some((e) => e.source === nodeId && isHierarchyEdge(e)));
+  const hasParent = useEditorStore((s) => s.edges.some((e) => e.target === nodeId && isHierarchyEdge(e)));
+  const detachFromParent = useEditorStore((s) => s.detachFromParent);
 
   return (
     <DropdownMenu>
@@ -269,6 +272,23 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
                 <DropdownMenuItem key={item} onSelect={() => setFocusedNode(nodeId)}>
                   <Focus /> Focus on branch
                 </DropdownMenuItem>
+              );
+            case "detach":
+              // A primary idea has nothing to detach from.
+              return (
+                hasParent && (
+                  <DropdownMenuItem
+                    key={item}
+                    onSelect={() => {
+                      if (detachFromParent(nodeId))
+                        toast("Detached — it's a main idea now", {
+                          action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
+                        });
+                    }}
+                  >
+                    <Unlink /> Detach from parent
+                  </DropdownMenuItem>
+                )
               );
             case "details":
               return (
