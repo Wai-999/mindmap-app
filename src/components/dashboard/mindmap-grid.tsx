@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { FolderSidebar } from "@/components/dashboard/folder-sidebar";
 import { SearchInput } from "@/components/dashboard/search-input";
 import { TagFilter } from "@/components/dashboard/tag-filter";
+import { TRASH_RETENTION_DAYS } from "@/lib/mindmap/trash-days";
 import type { MindmapSummary, FolderSummary, TagSummary } from "@/types/mindmap";
 
 interface MindmapGridProps {
@@ -19,6 +20,8 @@ interface MindmapGridProps {
   activeFolderId: string | null;
   activeTagId: string | null;
   searchQuery: string;
+  /** "deleted" = the Recently deleted list. */
+  view?: "all" | "deleted";
 }
 
 export function MindmapGrid({
@@ -28,7 +31,9 @@ export function MindmapGrid({
   activeFolderId,
   activeTagId,
   searchQuery,
+  view = "all",
 }: MindmapGridProps) {
+  const inTrash = view === "deleted";
   const router = useRouter();
   const [mindmaps, setMindmaps] = useState(initialMindmaps);
   const [folders, setFolders] = useState(initialFolders);
@@ -64,11 +69,48 @@ export function MindmapGrid({
     router.refresh();
   }
 
+  // Delete = move to Recently deleted, with Undo right there.
   async function handleDelete(id: string) {
     const previous = mindmaps;
+    const title = mindmaps.find((m) => m.id === id)?.title ?? "Map";
     setMindmaps((prev) => prev.filter((m) => m.id !== id));
 
     const res = await fetch(`/api/mindmaps/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      setMindmaps(previous);
+      toast.error("Couldn't delete the mindmap.");
+      return;
+    }
+    // Longer than the editor's undo toasts: there's no Cmd+Z behind this one (the map
+    // is still in Recently deleted either way).
+    toast(`“${title}” moved to Recently deleted`, {
+      duration: 8000,
+      action: { label: "Undo", onClick: () => void restore(id, () => router.refresh()) },
+    });
+  }
+
+  async function restore(id: string, onDone: () => void) {
+    const res = await fetch(`/api/mindmaps/${id}/restore`, { method: "POST" });
+    if (!res.ok) {
+      toast.error("Couldn't restore the mindmap.");
+      return false;
+    }
+    onDone();
+    return true;
+  }
+
+  async function handleRestore(id: string) {
+    const previous = mindmaps;
+    const title = mindmaps.find((m) => m.id === id)?.title ?? "Map";
+    setMindmaps((prev) => prev.filter((m) => m.id !== id));
+    if (await restore(id, () => toast(`Restored “${title}”`))) return;
+    setMindmaps(previous);
+  }
+
+  async function handleDeleteForever(id: string) {
+    const previous = mindmaps;
+    setMindmaps((prev) => prev.filter((m) => m.id !== id));
+    const res = await fetch(`/api/mindmaps/${id}?permanent=1`, { method: "DELETE" });
     if (!res.ok) {
       setMindmaps(previous);
       toast.error("Couldn't delete the mindmap.");
@@ -116,14 +158,19 @@ export function MindmapGrid({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <SearchInput initialQuery={searchQuery} />
-            <TagFilter tags={tags} activeTagId={activeTagId} />
+            {!inTrash && <TagFilter tags={tags} activeTagId={activeTagId} />}
           </div>
-          <CreateMindmapButton />
+          {!inTrash && <CreateMindmapButton />}
         </div>
+        {inTrash && (
+          <p className="text-muted-foreground mt-3 text-sm">
+            Deleted maps stay here for {TRASH_RETENTION_DAYS} days, then they&apos;re removed for good.
+          </p>
+        )}
 
         {mindmaps.length === 0 ? (
           <div className="mt-4">
-            <EmptyState />
+            <EmptyState variant={inTrash ? "deleted" : undefined} />
           </div>
         ) : (
           <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -137,6 +184,8 @@ export function MindmapGrid({
                   onDelete={handleDelete}
                   onMove={handleMove}
                   onTagsChange={handleTagsChange}
+                  onRestore={inTrash ? handleRestore : undefined}
+                  onDeleteForever={inTrash ? handleDeleteForever : undefined}
                 />
               </li>
             ))}

@@ -58,10 +58,13 @@ function safeEntryName(name: string): string {
   return (name || "file").normalize("NFC").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").slice(0, 150);
 }
 
-/** Builds the zip for every map the owner has. Unreadable maps are listed, not lost. */
+/**
+ * Builds the zip for every map the owner has (not those in Recently Deleted).
+ * Unreadable maps are listed, not lost.
+ */
 export async function buildLibraryZip(ownerId: string, { db = prisma, store = storage }: Deps = {}): Promise<JSZip> {
   const maps = await db.mindmap.findMany({
-    where: { ownerId },
+    where: { ownerId, deletedAt: null },
     orderBy: { updatedAt: "desc" },
     include: { folder: { select: { name: true } }, tags: { select: { name: true } }, attachments: true },
   });

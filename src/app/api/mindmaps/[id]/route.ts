@@ -7,6 +7,7 @@ import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-
 import { updateMindmapSchema } from "@/lib/validations/mindmap";
 import { decodeContent, decodeErrorMessage, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
 import { applyMindmapUpdate } from "@/lib/mindmap/update-content";
+import { deleteMindmapForever } from "@/lib/mindmap/trash";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -102,14 +103,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   return new Response(null, { status: 202 });
 }
 
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+// Moves the map to Recently Deleted (restorable for 30 days). With ?permanent=1 it is
+// removed for good, files included — from Recently Deleted or straight away.
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
   const { id } = await params;
-  const mindmap = await getOwnedMindmap(session.user.id, id);
+  const mindmap = await getOwnedMindmap(session.user.id, id, { includeDeleted: true });
   if (!mindmap) return jsonError("Mindmap not found", 404);
 
-  await prisma.mindmap.delete({ where: { id } });
-  return jsonOk({ id });
+  if (request.nextUrl.searchParams.get("permanent") === "1") {
+    await deleteMindmapForever(id);
+    return jsonOk({ id, permanent: true });
+  }
+  // updatedAt stays: it's the save-conflict check, and nothing in the map changed.
+  const deletedAt = mindmap.deletedAt ?? new Date();
+  if (!mindmap.deletedAt) await prisma.mindmap.update({ where: { id }, data: { deletedAt } });
+  return jsonOk({ id, deletedAt: deletedAt.toISOString() });
 }

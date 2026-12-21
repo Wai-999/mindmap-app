@@ -27,6 +27,8 @@ export interface MindmapSummary {
   thumbnail: string | null;
   folderId: string | null;
   tags: TagSummary[];
+  /** Only in the Recently Deleted list: when it was deleted. */
+  deletedAt?: string | null;
 }
 
 export interface FolderSummary {

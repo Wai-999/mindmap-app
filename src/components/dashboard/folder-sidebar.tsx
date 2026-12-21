@@ -17,6 +17,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -45,6 +55,8 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
   // during render, which would throw during SSR) — the stored preference is applied
   // a moment later via the effect below, same as the app's other client-only prefs.
   const [collapsed, setCollapsed] = useState(false);
+  const [confirmFolder, setConfirmFolder] = useState<FolderSummary | null>(null);
+  const inTrash = searchParams.get("view") === "deleted";
 
   useEffect(() => {
     setCollapsed(localStorage.getItem(COLLAPSED_STORAGE_KEY) === "1");
@@ -60,9 +72,15 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
 
   function navigateToFolder(folderId: string | null) {
     const params = new URLSearchParams(searchParams.toString());
+    params.delete("view");
     if (folderId) params.set("folder", folderId);
     else params.delete("folder");
     router.push(`/dashboard?${params.toString()}`);
+  }
+
+  // Recently deleted is its own list: folders and tags don't apply there.
+  function navigateToTrash() {
+    router.push("/dashboard?view=deleted");
   }
 
   async function handleCreate() {
@@ -136,7 +154,7 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
           aria-label="All mindmaps"
           className={cn(
             "hover:bg-accent flex size-8 items-center justify-center rounded-md",
-            activeFolderId === null && "bg-accent",
+            activeFolderId === null && !inTrash && "bg-accent",
           )}
         >
           <LayoutGrid className="size-4" />
@@ -171,6 +189,19 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
         >
           <FolderPlus className="size-4" />
         </button>
+
+        <button
+          type="button"
+          onClick={navigateToTrash}
+          title="Recently deleted"
+          aria-label="Recently deleted"
+          className={cn(
+            "hover:bg-accent text-muted-foreground mt-2 flex size-8 items-center justify-center rounded-md",
+            inTrash && "bg-accent text-foreground",
+          )}
+        >
+          <Trash2 className="size-4" />
+        </button>
       </nav>
     );
   }
@@ -183,7 +214,7 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
           onClick={() => navigateToFolder(null)}
           className={cn(
             "hover:bg-accent flex-1 rounded-md px-2 py-1.5 text-left text-sm",
-            activeFolderId === null && "bg-accent font-medium",
+            activeFolderId === null && !inTrash && "bg-accent font-medium",
           )}
         >
           All mindmaps
@@ -248,7 +279,7 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
               >
                 <Pencil /> Rename
               </DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onSelect={() => handleDelete(folder.id)}>
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmFolder(folder)}>
                 <Trash2 /> Delete
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -280,6 +311,38 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
           New folder
         </button>
       )}
+
+      <button
+        type="button"
+        onClick={navigateToTrash}
+        className={cn(
+          "hover:bg-accent text-muted-foreground mt-3 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm",
+          inTrash && "bg-accent text-foreground font-medium",
+        )}
+      >
+        <Trash2 className="size-3.5" />
+        Recently deleted
+      </button>
+
+      <AlertDialog open={confirmFolder !== null} onOpenChange={(open) => !open && setConfirmFolder(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the folder &ldquo;{confirmFolder?.name}&rdquo;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Only the folder goes. The maps in it aren&apos;t deleted: they move to All mindmaps.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => confirmFolder && handleDelete(confirmFolder.id)}
+            >
+              Delete folder
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </nav>
   );
 }

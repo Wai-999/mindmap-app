@@ -61,9 +61,11 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-9 link ↔ branch | done | 373d544 |
 | 2a-10 outline keyboard | done | 666a377 |
 | 2a-11 clipboard | done | f70dc07 |
-| 2a-12 drop/paste + HTML export | done | (this commit) |
-| 2a-13 Recently Deleted | pending | |
+| 2a-12 drop/paste + HTML export | done | 2c62fc0 |
+| 2a-13 Recently Deleted | done | (this commit) |
 | 2b-1 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2a-13 Recently Deleted: soft delete for maps (deletedAt in BOTH Prisma schemas, a migration in BOTH migrations folders); dashboard "Recently deleted" list with Restore and Delete forever; purge after 30 days; existing maps untouched (deletedAt null)
+2b-1 Links (C10-slim): edge label (<=200), start/end markers (none|arrow), line (dashed|solid), colorOverride wired; lib/mindmap/edge-style.ts with today's look as defaults; per-edge <marker> defs; label pill via EdgeLabelRenderer, edited by double-click / Enter / F2 with IME guard; edge bar (colour, arrows, solid/dashed, label, delete); one undo per change.
+
+SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.

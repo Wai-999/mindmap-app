@@ -4,34 +4,41 @@ import { auth } from "@/lib/auth";
 import { prisma, isPostgres } from "@/lib/prisma";
 import { buildDashboardWhere } from "@/lib/mindmap/dashboard-filter";
 import { purgeUnreferencedAttachments } from "@/lib/mindmap/attachments";
+import { purgeExpiredTrash } from "@/lib/mindmap/trash";
 import { MindmapGrid } from "@/components/dashboard/mindmap-grid";
 import type { MindmapSummary, FolderSummary, TagSummary } from "@/types/mindmap";
 
 interface DashboardPageProps {
-  searchParams: Promise<{ folder?: string; q?: string; tag?: string }>;
+  searchParams: Promise<{ folder?: string; q?: string; tag?: string; view?: string }>;
 }
 
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const session = await auth();
-  const { folder, q, tag } = await searchParams;
+  const { folder, q, tag, view } = await searchParams;
   const ownerId = session!.user.id;
+  const deleted = view === "deleted";
 
   // Housekeeping after the response is sent (never slows the page): remove files no
   // map or kept version refers to any more. Throttled to once an hour per owner.
-  after(() => purgeUnreferencedAttachments(ownerId).catch((err) => console.error("Attachment purge failed", err)));
+  // Maps first (30 days in Recently Deleted → gone, files too), then stray files.
+  after(async () => {
+    await purgeExpiredTrash(ownerId).catch((err) => console.error("Recently Deleted purge failed", err));
+    await purgeUnreferencedAttachments(ownerId).catch((err) => console.error("Attachment purge failed", err));
+  });
 
   const where = buildDashboardWhere({
     ownerId,
     folderId: folder,
     query: q,
     tagId: tag,
+    deleted,
     isPostgres: isPostgres(),
   });
 
   const [mindmaps, folders, tags] = await Promise.all([
     prisma.mindmap.findMany({
       where,
-      orderBy: { updatedAt: "desc" },
+      orderBy: deleted ? { deletedAt: "desc" } : { updatedAt: "desc" },
       select: {
         id: true,
         title: true,
@@ -39,6 +46,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
         createdAt: true,
         thumbnail: true,
         folderId: true,
+        deletedAt: true,
         tags: { select: { id: true, name: true } },
       },
     }),
@@ -62,6 +70,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     thumbnail: m.thumbnail,
     folderId: m.folderId,
     tags: m.tags,
+    ...(m.deletedAt ? { deletedAt: m.deletedAt.toISOString() } : {}),
   }));
   const folderSummaries: FolderSummary[] = folders;
   const tagSummaries: TagSummary[] = tags;
@@ -76,7 +85,8 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
           initialMindmaps={summaries}
           folders={folderSummaries}
           tags={tagSummaries}
-          activeFolderId={folder ?? null}
+          activeFolderId={deleted ? null : (folder ?? null)}
+          view={deleted ? "deleted" : "all"}
           activeTagId={tag ?? null}
           searchQuery={q ?? ""}
         />

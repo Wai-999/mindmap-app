@@ -1,6 +1,16 @@
-import { Brain } from "lucide-react";
+import { Brain, Trash2 } from "lucide-react";
 
-export function EmptyState() {
+export function EmptyState({ variant }: { variant?: "deleted" } = {}) {
+  if (variant === "deleted") {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed py-24 text-center">
+        <div className="bg-muted flex size-14 items-center justify-center rounded-full">
+          <Trash2 className="text-muted-foreground size-7" />
+        </div>
+        <p className="font-medium">Nothing in Recently deleted</p>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed py-24 text-center">
       <div className="bg-muted flex size-14 items-center justify-center rounded-full">

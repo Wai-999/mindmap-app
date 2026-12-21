@@ -14,7 +14,7 @@ export async function GET() {
   if (!session?.user) return jsonError("Unauthorized", 401);
 
   const mindmaps = await prisma.mindmap.findMany({
-    where: { ownerId: session.user.id },
+    where: { ownerId: session.user.id, deletedAt: null },
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,

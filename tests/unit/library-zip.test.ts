@@ -8,7 +8,7 @@ import { buildLibraryZip, importLibraryZip, LibraryImportError } from "@/lib/exp
 import { decodeContent, encodeContent } from "@/lib/mindmap/content-codec";
 import { parseJsonImport } from "@/lib/export/from-json";
 
-type Map_ = { id: string; ownerId: string; title: string; content: string; folderId: string | null; tagIds: string[]; updatedAt: Date };
+type Map_ = { id: string; ownerId: string; title: string; content: string; folderId: string | null; tagIds: string[]; updatedAt: Date; deletedAt?: Date | null };
 type Att = { id: string; mindmapId: string; nodeId: string; name: string; mimeType: string; size: number; url: string; createdAt: Date };
 
 function world() {
@@ -29,9 +29,10 @@ function world() {
   };
   const db = {
     mindmap: {
-      findMany: vi.fn(async ({ where }: { where: { ownerId: string } }) =>
+      findMany: vi.fn(async ({ where }: { where: { ownerId: string; deletedAt?: null } }) =>
         maps
           .filter((m) => m.ownerId === where.ownerId)
+          .filter((m) => !("deletedAt" in where) || (m.deletedAt ?? null) === where.deletedAt)
           .map((m) => ({
             ...m,
             folder: folders.find((f) => f.id === m.folderId) ?? null,
@@ -113,6 +114,7 @@ describe("library zip: export all → import", () => {
     w.addFile(m1.id, "removed-node", "OLD"); // only in version history: not exported
     w.addMap("u1", "Plain", ["root"]);
     w.addMap("u2", "Someone else's", ["root"]);
+    w.addMap("u1", "In Recently deleted", ["root"], { deletedAt: new Date() }); // not exported
 
     const zip = await buildLibraryZip("u1", { db: w.db, store: w.store });
     const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"));

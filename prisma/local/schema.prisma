@@ -101,6 +101,9 @@ model Mindmap {
   // value autosave's optimistic-concurrency check compares against, so it must only
   // change on real content/title writes, never as a side effect of an unrelated update.
   updatedAt DateTime @default(now())
+  // Set when the map is moved to Recently Deleted (null = in use). Such maps are hidden
+  // everywhere except that list, can be restored, and are removed for good 30 days on.
+  deletedAt DateTime?
 
   owner       User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   folder      Folder?          @relation(fields: [folderId], references: [id], onDelete: SetNull)
@@ -111,6 +114,7 @@ model Mindmap {
 
   @@index([ownerId])
   @@index([folderId])
+  @@index([ownerId, deletedAt])
   @@map("mindmaps")
 }
 
