@@ -2,6 +2,7 @@
 
 import { useReactFlow } from "@xyflow/react";
 import { Network } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   DropdownMenu,
@@ -15,13 +16,30 @@ import { useEditorStore } from "@/store/editor-store";
 import { computeSubtreeLayout, computeTreeLayout } from "@/lib/mindmap/layout-tree";
 import { getChildIds, getParentId } from "@/lib/mindmap/tree-utils";
 import { computeRadialLayout } from "@/lib/mindmap/layout-radial";
+import { collapseAllIds, expandAllIds } from "@/lib/mindmap/collapse-all";
 import type { NodePositions } from "@/lib/mindmap/layout-tree";
+
+/**
+ * Expand all / Collapse all (2b-9) over the map, or the focused branch in focus mode.
+ * Collapsing isn't an undo step anywhere, so the toast carries its own Undo: it puts
+ * back exactly the ideas this changed.
+ */
+export function setAllCollapsedWithUndo(collapse: boolean) {
+  const { nodes, edges, focusedNodeId, setCollapsed } = useEditorStore.getState();
+  const ids = (collapse ? collapseAllIds : expandAllIds)(nodes, edges, focusedNodeId);
+  const n = setCollapsed(ids, collapse);
+  if (n === 0) return;
+  toast(`${n} ${n === 1 ? "branch" : "branches"} ${collapse ? "collapsed" : "expanded"}`, {
+    action: { label: "Undo", onClick: () => useEditorStore.getState().setCollapsed(ids, !collapse) },
+  });
+}
 
 export function LayoutMenu() {
   const nodes = useEditorStore((s) => s.nodes);
   const edges = useEditorStore((s) => s.edges);
   const applyLayout = useEditorStore((s) => s.applyLayout);
   const selectedNodeId = useEditorStore((s) => s.selectedNodeId);
+  const focusedNodeId = useEditorStore((s) => s.focusedNodeId);
   const { fitView } = useReactFlow();
   // A branch = a selected idea that's part of a tree (has a parent or children).
   const branchId =
@@ -72,6 +90,20 @@ export function LayoutMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!branchId} onClick={tidyBranch}>
           Tidy selected branch
+        </DropdownMenuItem>
+        {/* 2b-9: in focus mode these act on the focused branch only. */}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={expandAllIds(nodes, edges, focusedNodeId).length === 0}
+          onClick={() => setAllCollapsedWithUndo(false)}
+        >
+          Expand all
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={collapseAllIds(nodes, edges, focusedNodeId).length === 0}
+          onClick={() => setAllCollapsedWithUndo(true)}
+        >
+          Collapse all
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

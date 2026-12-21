@@ -40,6 +40,7 @@ import {
   duplicateSelectionWithFiles,
   modKeyLabel,
   pasteFromMenu,
+  shiftKeyLabel,
 } from "@/components/editor/keyboard/use-clipboard";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { deleteNodesOnlyWithUndo, deleteNodeWithUndo, deleteSelectedWithUndo } from "@/lib/mindmap/delete-with-undo";
@@ -306,7 +307,7 @@ function CanvasItems({ at, endpoint }: { at: { x: number; y: number }; endpoint:
         <SquareDashedMousePointer /> Select all <Shortcut>{mod}A</Shortcut>
       </ContextMenuItem>
       <ContextMenuItem onSelect={() => void fitView({ duration: 300, padding: 0.2 })}>
-        <Maximize /> Fit to content
+        <Maximize /> Fit to content <Shortcut>{shiftKeyLabel()}1</Shortcut>
       </ContextMenuItem>
     </>
   );

@@ -42,6 +42,9 @@ import { revealCenter } from "@/lib/mindmap/reveal";
 import { dragFollowers, findDropTarget } from "@/lib/mindmap/structure";
 import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
 import { shortLabel } from "@/lib/mindmap/node-label";
+import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from "@/lib/mindmap/viewport-memory";
+import { useSpacePan, useViewportMemory, useZoomToListener } from "@/components/editor/use-canvas-view";
+import { cn } from "@/lib/utils";
 
 // What a drag in progress carries along (2a-8): the dragged idea's unselected
 // descendants and where everything started, so each frame sets them to start + delta.
@@ -80,6 +83,10 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const selectEdge = useEditorStore((s) => s.selectEdge);
   // Connect mode (2b-2): the next idea clicked gets linked, empty canvas gets a new idea.
   const connecting = useEditorStore((s) => !!s.connectFromId && s.nodes.some((n) => n.id === s.connectFromId));
+  // Getting around (2b-9): the map opens where it was left; ⇧1/⇧2 zoom; Space pans.
+  const rememberView = useViewportMemory();
+  useZoomToListener();
+  const spacePan = useSpacePan();
   const connectAt = useEditorStore((s) => s.connectAt);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
@@ -469,7 +476,9 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       isValidConnection={isValidConnection}
       connectionMode={ConnectionMode.Loose}
       deleteKeyCode={null}
-      nodesDraggable={!readOnly}
+      // While Space is held, a drag over an idea pans instead of moving it (a
+      // draggable idea is "nopan" to React Flow).
+      nodesDraggable={!readOnly && !spacePan}
       nodesConnectable={!readOnly}
       // React Flow drives selection now (click, Cmd/Ctrl-click to add, Shift-drag for
       // a marquee box) and reports it through onNodesChange's `select` changes, which
@@ -486,11 +495,17 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       edgesFocusable={false}
       edgesReconnectable={false}
       zoomOnDoubleClick={false}
-      minZoom={0.1}
-      maxZoom={2}
+      // Space is handled by useSpacePan, which has to know when it's held (see
+      // nodesDraggable above).
+      panActivationKeyCode={null}
+      panOnScroll={spacePan}
+      minZoom={CANVAS_MIN_ZOOM}
+      maxZoom={CANVAS_MAX_ZOOM}
       proOptions={{ hideAttribution: true }}
-      fitView
-      className={connecting ? "mm-connecting" : undefined}
+      // No fitView prop: useViewportMemory restores this device's last view of the
+      // map, or fits it the same way the prop did.
+      onMoveEnd={rememberView}
+      className={cn(connecting && "mm-connecting", spacePan && "mm-space-pan")}
     >
       {dropActive && (
         <div

@@ -195,6 +195,11 @@ export function modKeyLabel(): string {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
 }
 
+/** "⇧" on a Mac, "Shift+" elsewhere — for shortcut hints. */
+export function shiftKeyLabel(): string {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⇧" : "Shift+";
+}
+
 function cutToast(payload: ClipboardPayload) {
   const n = payload.nodes.length;
   toast(n === 1 ? "Idea cut" : `${n} ideas cut`, { action: undoAction });

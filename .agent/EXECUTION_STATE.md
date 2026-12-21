@@ -70,11 +70,12 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-5 find (⌘F) | done | 754ae6a |
 | 2b-6 notes maths + tables | done | 7b38b5d |
 | 2b-7 bold + alignment | done | 250c961 |
-| 2b-8 resize semantics + Fit to text | done | (this commit) |
-| 2b-9 … 2b-20 | pending | |
+| 2b-8 resize semantics + Fit to text | done | 27e2878 |
+| 2b-9 navigation | done | (this commit) |
+| 2b-10 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-9 Navigation (C08-trim): Shift+1 fit all, Shift+2 zoom to selection (e.code Digit1/Digit2), Expand/Collapse all in Tidy menu, panActivationKeyCode Space (ignored while editing), per-device viewport memory by map id with fitView fallback.
+2b-10 Snap/align (C03-slim): "Snap to grid" checkbox (snapToGrid, [20,20], per device); multi-select "Arrange" popover with align L/C/R/T/M/B and distribute H/V (>=3) as single-undo store actions.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 

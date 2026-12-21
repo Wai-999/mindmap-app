@@ -14,6 +14,7 @@ import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
 import { duplicateSelectionWithFiles } from "./use-clipboard";
 import { EDIT_LINK_LABEL_EVENT } from "@/components/editor/edges/mindmap-edge";
+import { ZOOM_TO_EVENT } from "@/components/editor/use-canvas-view";
 
 /** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
 export const OPEN_SHORTCUTS_EVENT = "mindmap:open-shortcuts";
@@ -38,6 +39,17 @@ function focusFollowsSelection(id: string) {
     (el) => el.dataset.id === id,
   );
   next?.focus({ preventScroll: true });
+}
+
+/** What Shift+2 zooms to: the selected ideas that are showing, else a selected link's ends. */
+function zoomTargets(): string[] | undefined {
+  const { nodes, edges, selectedNodeIds, selectedEdgeId } = useEditorStore.getState();
+  const hidden = getHiddenIds(nodes, edges);
+  const ideas = selectedNodeIds.filter((id) => !hidden.has(id));
+  if (ideas.length > 0) return ideas;
+  const link = selectedEdgeId ? edges.find((e) => e.id === selectedEdgeId) : undefined;
+  const ends = link ? [link.source, link.target].filter((id) => !hidden.has(id)) : [];
+  return ends.length > 0 ? ends : undefined;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -98,6 +110,18 @@ export function useKeyboardShortcuts(endpoint: string) {
         e.preventDefault();
         store.selectAll();
         return;
+      }
+
+      // Shift+1 shows every idea; Shift+2 zooms to the selected ones — or a selected
+      // link's two ends (2b-9). By physical key, so any layout's Shift+1 works. Also
+      // on view-only maps. Nothing showing is selected → the key is left alone.
+      if (e.shiftKey && !isMod && !e.altKey && !editing && isCanvasScope(e.target)) {
+        const ids = e.code === "Digit1" ? null : e.code === "Digit2" ? zoomTargets() : undefined;
+        if (ids !== undefined) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent(ZOOM_TO_EVENT, { detail: ids }));
+          return;
+        }
       }
 
       if (store.readOnly) return;

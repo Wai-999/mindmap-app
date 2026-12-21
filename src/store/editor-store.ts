@@ -161,6 +161,9 @@ interface EditorState {
   updateNodeNote: (id: string, note: string) => void;
   updateNodeTask: (id: string, task: MindmapNodeData["task"]) => void;
   toggleCollapsed: (id: string) => void;
+  // Open or close these ideas' branches at once (2b-9: Expand all / Collapse all and
+  // their toast's Undo). Like toggleCollapsed, not an undo step. Returns how many changed.
+  setCollapsed: (ids: string[], collapsed: boolean) => number;
   // Bulk operations over the whole current selection (selectedNodeIds), each a single
   // undo step. Color applies to every selected node; delete removes each node with its
   // subtree.
@@ -890,6 +893,30 @@ export const useEditorStore = create<EditorState>()(
         dirty: true,
         revision: s.revision + 1,
       })),
+
+    // Not an undo step, like a single toggle (Undo keeps the current collapse state,
+    // see keepCurrentCollapse) — Expand/Collapse all offer their own Undo instead.
+    // Allowed on a view-only map, locally, like toggleCollapsed.
+    setCollapsed: (ids, collapsed) => {
+      const state = get();
+      const want = new Set(ids);
+      const changing = state.nodes.filter((n) => want.has(n.id) && Boolean(n.data.collapsed) !== collapsed);
+      if (changing.length === 0) return 0;
+      const change = new Set(changing.map((n) => n.id));
+      const nodes = state.nodes.map((n) => (change.has(n.id) ? { ...n, data: { ...n.data, collapsed } } : n));
+      // Ideas now inside a closed branch can't stay selected (nothing would show them).
+      const hidden = collapsed ? getHiddenIds(nodes, state.edges) : new Set<string>();
+      const selectedNodeIds = state.selectedNodeIds.filter((id) => !hidden.has(id));
+      set((s) => ({
+        nodes,
+        dirty: true,
+        revision: s.revision + 1,
+        ...(selectedNodeIds.length !== state.selectedNodeIds.length
+          ? { selectedNodeIds, selectedNodeId: selectedNodeIds.at(-1) ?? null }
+          : {}),
+      }));
+      return change.size;
+    },
 
     addChildNode: (parentId, at, forcedSide) => {
       const state = get();

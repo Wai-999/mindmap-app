@@ -168,6 +168,18 @@
   cursor: pointer;
 }
 
+/* Space held (2b-9): the whole canvas, ideas included, is something to grab and move. */
+.react-flow.mm-space-pan .react-flow__pane,
+.react-flow.mm-space-pan .react-flow__node,
+.react-flow.mm-space-pan .react-flow__node * {
+  cursor: grab;
+}
+.react-flow.mm-space-pan .react-flow__pane.dragging,
+.react-flow.mm-space-pan:active .react-flow__node,
+.react-flow.mm-space-pan:active .react-flow__node * {
+  cursor: grabbing;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

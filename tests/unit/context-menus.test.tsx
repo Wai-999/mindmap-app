@@ -217,7 +217,7 @@ describe("canvas menu", () => {
   it("new idea, text or sticky note right where you clicked; select all; fit", () => {
     render(<Canvas />);
     rightClick(screen.getByTestId("pane"), { clientX: 640, clientY: 480 });
-    expect(items()).toEqual(["New idea here", "Text here", "Sticky note here", "Paste here Ctrl+V", "Select all Ctrl+A", "Fit to content"]);
+    expect(items()).toEqual(["New idea here", "Text here", "Sticky note here", "Paste here Ctrl+V", "Select all Ctrl+A", "Fit to content Shift+1"]);
     pick(/New idea here/);
     const added = st().nodes.at(-1)!;
     expect(added.id).not.toMatch(/^[abc]$/);
@@ -234,7 +234,7 @@ describe("canvas menu", () => {
     load([node("a")], [], true);
     render(<Canvas />);
     rightClick(screen.getByTestId("pane"));
-    expect(items()).toEqual(["Select all Ctrl+A", "Fit to content"]);
+    expect(items()).toEqual(["Select all Ctrl+A", "Fit to content Shift+1"]);
   });
 });
 
