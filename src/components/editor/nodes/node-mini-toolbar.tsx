@@ -5,7 +5,8 @@ import { NodeToolbar, Position, useConnection, useStore as useFlowStore } from "
 import { Focus, GitBranch, Info, MoreHorizontal, Plus, Spline, Trash2 } from "lucide-react";
 
 import { useEditorStore } from "@/store/editor-store";
-import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { deleteNodeWithUndo, deleteNodesOnlyWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { NODE_SWATCHES } from "@/lib/mindmap/defaults";
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
 import { NodeShapePicker } from "@/components/editor/nodes/node-shape-picker";
@@ -198,12 +199,16 @@ function ToolbarItemView({ item, nodeId }: { item: ToolbarItem; nodeId: string }
   }
 }
 
+// Shown only after a click, so reading the platform here can't mismatch the server render.
+const isApplePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
 function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[]; lineColor?: string }) {
   const addChildNode = useEditorStore((s) => s.addChildNode);
   const addSiblingNode = useEditorStore((s) => s.addSiblingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
   const setInspectorNode = useEditorStore((s) => s.setInspectorNode);
   const updateNodeStyle = useEditorStore((s) => s.updateNodeStyle);
+  const hasChildren = useEditorStore((s) => s.edges.some((e) => e.source === nodeId && isHierarchyEdge(e)));
 
   return (
     <DropdownMenu>
@@ -278,6 +283,13 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
                   <Trash2 /> Delete
                   <DropdownMenuShortcut className="pl-4">Del</DropdownMenuShortcut>
                 </DropdownMenuItem>,
+                // Only differs from Delete when something hangs off the idea.
+                hasChildren && (
+                  <DropdownMenuItem key="deleteOnly" variant="destructive" onSelect={() => deleteNodesOnlyWithUndo([nodeId])}>
+                    <Trash2 /> Delete, keep its ideas
+                    <DropdownMenuShortcut className="pl-4">{isApplePlatform() ? "⌘Del" : "Ctrl+Del"}</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                ),
               ];
           }
         })}

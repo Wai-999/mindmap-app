@@ -56,8 +56,8 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-4 backups + versions | done | 200befd |
 | 2a-5 version history UI | done | 67d0713 |
 | 2a-6 undo UX | done | 3184f22 |
-| 2a-7 size-aware Tidy | done | (this commit) |
-| 2a-8 structure by dragging | pending | |
+| 2a-7 size-aware Tidy | done | 1d0f7e6 |
+| 2a-8 structure by dragging | done | (this commit) |
 | 2a-9 link ↔ branch | pending | |
 | 2a-10 outline keyboard | pending | |
 | 2a-11 clipboard | pending | |
@@ -66,4 +66,4 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-1 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2a-8 Structure by dragging (C06-core): parent drags its unselected descendants (Alt = alone, one undo); reparentNode with cycle guard and drop ring + "Move here"; deleteNodeOnly promotes children
+2a-9 Link → branch / detach (N10): convertLinkToHierarchy(edgeId, parentId) with cycle guard, detachFromParent(id); in the link's bar / right-click and the idea's "…"

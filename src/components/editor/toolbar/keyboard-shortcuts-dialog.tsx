@@ -31,6 +31,8 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["F2"], description: "Rename the selected idea" },
   { keys: ["L"], description: "Connect the selected ideas (select 2 or more)" },
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },
+  { keys: ["⌘", "Delete"], description: "Delete only the idea — its ideas move up (Ctrl on Windows)" },
+  { keys: ["⌥", "drag"], description: "Move an idea without its branch (Alt on Windows)" },
   { keys: ["Esc"], description: "Deselect, or step out of focus mode" },
   { keys: ["⌥", "F10"], description: "Go to the selected idea's toolbar (Alt+F10 on Windows)" },
   { keys: ["⌘", "Z"], description: "Undo" },

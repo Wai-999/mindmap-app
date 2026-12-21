@@ -21,6 +21,12 @@ import {
 import { POLYGON_SHAPES, SHAPE_ASPECT, SHAPE_DEFAULT_WIDTH } from "@/lib/mindmap/shapes";
 import { useHistoryStore, type HistorySnapshot } from "@/store/history-store";
 import { changedNodeIds, keepCurrentCollapse } from "@/lib/mindmap/history-diff";
+import {
+  canReparent,
+  nextChildSlot,
+  promoteChildrenEdges,
+  reparentEdges,
+} from "@/lib/mindmap/structure";
 import { stableStringify } from "@/lib/mindmap/canonical-content";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
@@ -192,6 +198,19 @@ interface EditorState {
   // actions above.
   reconnectLinkEdge: (edgeId: string, newSource: string, newTarget: string) => void;
   deleteNodeAndSubtree: (nodeId: string) => void;
+  // Delete just these ideas; each one's children move up to its parent (or become
+  // primary ideas). One undo step.
+  deleteNodesOnly: (nodeIds: string[]) => void;
+  // Make `id` a child of `newParentId` — its whole branch moves to the parent's next
+  // child slot — or, with null, a primary idea where it is. Refuses loops and no-ops
+  // (returns false). One undo step, or none `withinDrag` (the drag already made one).
+  reparentNode: (id: string, newParentId: string | null, options?: { withinDrag?: boolean }) => boolean;
+  // Children follow a dragged parent (mindmap-canvas): puts each of these ideas at
+  // its start position + delta. No undo step of its own — the drag made one.
+  moveNodesBy: (start: Record<string, { x: number; y: number }>, delta: { x: number; y: number }) => void;
+  // The idea a dragged idea would join if dropped now (it shows a ring + "Move here").
+  dropTargetId: string | null;
+  setDropTarget: (id: string | null) => void;
   duplicateSubtree: (nodeId: string) => string | null;
   // `mode` (when given) is stamped onto every affected root's data.layout in the same
   // step, so branch lines dock the way that layout reads (see edge-docking.ts).
@@ -469,6 +488,7 @@ export const useEditorStore = create<EditorState>()(
     selectedNodeId: null,
     selectedNodeIds: [],
     revealRequest: null,
+    dropTargetId: null,
     selectedEdgeId: null,
     focusedNodeId: null,
     editingNodeId: null,
@@ -490,6 +510,7 @@ export const useEditorStore = create<EditorState>()(
         selectedNodeId: null,
         selectedNodeIds: [],
         revealRequest: null,
+        dropTargetId: null,
         selectedEdgeId: null,
         focusedNodeId: null,
         editingNodeId: null,
@@ -1185,6 +1206,84 @@ export const useEditorStore = create<EditorState>()(
           revision: s.revision + 1,
         };
       });
+    },
+
+    deleteNodesOnly: (nodeIds) => {
+      const state = get();
+      const ids = new Set(nodeIds.filter((id) => state.nodes.some((n) => n.id === id)));
+      if (state.readOnly || ids.size === 0) return;
+      commitHistory(state.nodes, state.edges);
+
+      // One at a time, so a deleted idea's children climb past a deleted parent too.
+      // (Their files stay in memory, like any delete: Undo brings the images back.)
+      let edges = state.edges;
+      for (const id of ids) edges = promoteChildrenEdges(edges, id);
+      const gone = (id: string | null) => id !== null && ids.has(id);
+      set((s) => {
+        const remainingSelected = s.selectedNodeIds.filter((id) => !ids.has(id));
+        return {
+          nodes: s.nodes.filter((n) => !ids.has(n.id)),
+          edges,
+          selectedNodeIds: remainingSelected,
+          selectedNodeId: remainingSelected.length > 0 ? remainingSelected[remainingSelected.length - 1] : null,
+          selectedEdgeId: s.selectedEdgeId && edges.some((e) => e.id === s.selectedEdgeId) ? s.selectedEdgeId : null,
+          editingNodeId: gone(s.editingNodeId) ? null : s.editingNodeId,
+          inspectorNodeId: gone(s.inspectorNodeId) ? null : s.inspectorNodeId,
+          focusedNodeId: gone(s.focusedNodeId) ? null : s.focusedNodeId,
+          dirty: true,
+          revision: s.revision + 1,
+        };
+      });
+    },
+
+    reparentNode: (id, newParentId, options) => {
+      const state = get();
+      if (state.readOnly) return false;
+      const node = state.nodes.find((n) => n.id === id);
+      if (!node || (newParentId && !state.nodes.some((n) => n.id === newParentId))) return false;
+      if (!canReparent(state.edges, id, newParentId)) return false;
+      if (!options?.withinDrag) commitHistory(state.nodes, state.edges);
+
+      const edges = reparentEdges(state.edges, id, newParentId);
+      let nodes = state.nodes;
+      if (newParentId) {
+        const topToBottom = getTreeLayoutModes(state.nodes, state.edges).get(newParentId) === "TB";
+        const side = pickChildSide(state.nodes, state.edges, newParentId);
+        const slot = nextChildSlot(state.nodes, edges, newParentId, id, side, topToBottom);
+        const dx = slot.x - node.position.x;
+        const dy = slot.y - node.position.y;
+        const moving = new Set(getSubtreeIds(edges, id));
+        nodes = state.nodes.map((n) =>
+          moving.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n,
+        );
+      }
+      set((s) => ({
+        nodes,
+        edges,
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        selectedEdgeId: null,
+        dropTargetId: null,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return true;
+    },
+
+    moveNodesBy: (start, delta) => {
+      if (get().readOnly) return;
+      set((s) => ({
+        nodes: s.nodes.map((n) => {
+          const from = start[n.id];
+          return from ? { ...n, position: { x: from.x + delta.x, y: from.y + delta.y } } : n;
+        }),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+    },
+
+    setDropTarget: (id) => {
+      if (get().dropTargetId !== id) set({ dropTargetId: id });
     },
 
     updateSelectedNodesColor: (color) => {

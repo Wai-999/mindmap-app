@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
 import { forceSave } from "@/store/autosave";
-import { deleteNodeWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { deleteNodeWithUndo, deleteNodesOnlyWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
@@ -130,6 +130,11 @@ export function useKeyboardShortcuts(endpoint: string) {
           store.setSelectedNodeIds(visibleSelection);
         }
         const count = visibleSelection.length;
+        // Cmd/Ctrl+Delete: only these ideas go; what hangs off them moves up.
+        if (isMod) {
+          deleteNodesOnlyWithUndo(visibleSelection);
+          return;
+        }
         useEditorStore.getState().deleteSelectedNodes();
         toast(`${count} ideas deleted`, {
           action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
@@ -212,7 +217,8 @@ export function useKeyboardShortcuts(endpoint: string) {
 
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        deleteNodeWithUndo(selectedId);
+        if (isMod) deleteNodesOnlyWithUndo([selectedId]);
+        else deleteNodeWithUndo(selectedId);
         return;
       }
 

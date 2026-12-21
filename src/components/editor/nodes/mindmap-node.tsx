@@ -114,6 +114,17 @@ const HANDLE_STRIPS: { id: string; position: Position; style: React.CSSPropertie
  * and this one exists only during the drag), so the ring follows the pointer
  * itself. Mounted fresh for each drag, so the hover state never goes stale.
  */
+// Shown on the idea a dragged idea would join if let go now (2a-8).
+function MoveHereRing() {
+  return (
+    <div aria-hidden data-move-here className="pointer-events-none absolute -inset-1.5 z-20 rounded-2xl ring-2 ring-primary">
+      <span className="bg-primary text-primary-foreground shadow-elev-2 absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium">
+        Move here
+      </span>
+    </div>
+  );
+}
+
 function ConnectionDropTarget() {
   const [hovered, setHovered] = useState(false);
   return (
@@ -286,6 +297,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     !c.inProgress ? null : c.fromNode?.id === id ? "source" : "target",
   );
   const isConnectionTarget = connectionRole === "target";
+  // A dragged idea's centre is over this one: dropping makes it a child here.
+  const isDropTarget = useEditorStore((s) => s.dropTargetId === id);
 
   const readOnly = useEditorStore((s) => s.readOnly);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
@@ -362,6 +375,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         <Handle key={strip.id} type="source" id={strip.id} position={strip.position} style={strip.style} />
       ))}
       {isConnectionTarget && <ConnectionDropTarget />}
+      {isDropTarget && <MoveHereRing />}
     </>
   );
 

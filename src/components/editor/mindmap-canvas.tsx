@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import {
   ReactFlow,
@@ -13,6 +13,7 @@ import {
   useStoreApi,
 } from "@xyflow/react";
 import type {
+  OnNodeDrag,
   NodeMouseHandler,
   EdgeMouseHandler,
   Connection,
@@ -32,6 +33,22 @@ import { blockerMessage, connectionBlocker, resolveConnectEnd } from "@/lib/mind
 import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolbar";
 import { revealCenter } from "@/lib/mindmap/reveal";
+import { dragFollowers, findDropTarget } from "@/lib/mindmap/structure";
+import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
+
+// What a drag in progress carries along (2a-8): the dragged idea's unselected
+// descendants and where everything started, so each frame sets them to start + delta.
+type DragSession = {
+  anchorId: string;
+  anchorStart: { x: number; y: number };
+  followerStart: Record<string, { x: number; y: number }>;
+  // Ideas that can't be a drop target: off screen (collapsed, outside focus).
+  hidden: Set<string>;
+  // A drop onto another idea only for a single dragged idea.
+  single: boolean;
+  frame: number | null;
+  lastDelta: { x: number; y: number };
+};
 
 export const CONNECTION_DRAG_THRESHOLD_PX = 6;
 
@@ -59,6 +76,9 @@ export function MindmapCanvas() {
   const addChildNode = useEditorStore((s) => s.addChildNode);
   const addRootNode = useEditorStore((s) => s.addRootNode);
   const reconnectLinkEdge = useEditorStore((s) => s.reconnectLinkEdge);
+  const moveNodesBy = useEditorStore((s) => s.moveNodesBy);
+  const setDropTarget = useEditorStore((s) => s.setDropTarget);
+  const reparentNode = useEditorStore((s) => s.reparentNode);
   const revealRequest = useEditorStore((s) => s.revealRequest);
   const { screenToFlowPosition, getInternalNode, getViewport, setCenter } = useReactFlow();
   const flowStore = useStoreApi();
@@ -83,6 +103,78 @@ export function MindmapCanvas() {
     // Only a new request (seq) should move the view, not later node edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revealRequest?.seq]);
+
+  // ── Dragging moves the whole branch; dropping onto an idea makes it the parent ──
+  const dragRef = useRef<DragSession | null>(null);
+
+  const handleNodeDragStart: OnNodeDrag<MindmapNodeType> = useCallback(
+    (event, node, dragged) => {
+      commitBeforeDrag(); // the drag's one undo step (followers + any re-parent ride on it)
+      if (readOnly) return;
+      const { nodes: all, edges: allEdges } = useEditorStore.getState();
+      // Alt/Option-drag moves just the idea, leaving its branch where it is.
+      const followerIds = event.altKey ? [] : dragFollowers(allEdges, dragged.map((n) => n.id));
+      const byId = new Map(all.map((n) => [n.id, n]));
+      const followerStart: DragSession["followerStart"] = {};
+      for (const id of followerIds) {
+        const n = byId.get(id);
+        if (n) followerStart[id] = { ...n.position };
+      }
+      const shown = flowStore.getState().nodeLookup;
+      dragRef.current = {
+        anchorId: node.id,
+        anchorStart: { ...node.position },
+        followerStart,
+        hidden: new Set(all.filter((n) => !shown.has(n.id)).map((n) => n.id)),
+        single: dragged.length === 1,
+        frame: null,
+        lastDelta: { x: 0, y: 0 },
+      };
+    },
+    [commitBeforeDrag, readOnly, flowStore],
+  );
+
+  const handleNodeDrag: OnNodeDrag<MindmapNodeType> = useCallback(
+    (_event, node) => {
+      const session = dragRef.current;
+      if (!session || node.id !== session.anchorId) return;
+      session.lastDelta = { x: node.position.x - session.anchorStart.x, y: node.position.y - session.anchorStart.y };
+      if (session.frame !== null) return; // one store update per frame
+      session.frame = requestAnimationFrame(() => {
+        session.frame = null;
+        if (Object.keys(session.followerStart).length > 0) moveNodesBy(session.followerStart, session.lastDelta);
+        if (!session.single) return;
+        const { nodes: all, edges: allEdges } = useEditorStore.getState();
+        const width = node.measured?.width ?? 0;
+        const height = node.measured?.height ?? 0;
+        const centre = { x: node.position.x + width / 2, y: node.position.y + height / 2 };
+        setDropTarget(findDropTarget(all, allEdges, node.id, centre, session.hidden));
+      });
+    },
+    [moveNodesBy, setDropTarget],
+  );
+
+  const handleNodeDragStop: OnNodeDrag<MindmapNodeType> = useCallback(
+    (_event, node) => {
+      const session = dragRef.current;
+      dragRef.current = null;
+      if (!session) return;
+      if (session.frame !== null) cancelAnimationFrame(session.frame);
+      const delta = { x: node.position.x - session.anchorStart.x, y: node.position.y - session.anchorStart.y };
+      if (Object.keys(session.followerStart).length > 0) moveNodesBy(session.followerStart, delta);
+      const targetId = useEditorStore.getState().dropTargetId;
+      setDropTarget(null);
+      if (!targetId || !session.single) return;
+      if (reparentNode(node.id, targetId, { withinDrag: true })) {
+        const target = useEditorStore.getState().nodes.find((n) => n.id === targetId);
+        const name = target?.data.label?.trim();
+        toast(name ? `Moved under “${name.length > 40 ? `${name.slice(0, 40)}…` : name}”` : "Moved under that idea", {
+          action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
+        });
+      }
+    },
+    [moveNodesBy, setDropTarget, reparentNode],
+  );
 
   // Track where the cursor is over the canvas (in flow coordinates) so addRootNode
   // can place a new primary idea at that spot. Cleared on unmount — a stale point
@@ -274,7 +366,9 @@ export function MindmapCanvas() {
       onEdgesChange={onEdgesChange}
       onNodeDoubleClick={handleNodeDoubleClick}
       onEdgeClick={handleEdgeClick}
-      onNodeDragStart={commitBeforeDrag}
+      onNodeDragStart={handleNodeDragStart}
+      onNodeDrag={handleNodeDrag}
+      onNodeDragStop={handleNodeDragStop}
       onPaneClick={handlePaneClick}
       onPaneMouseMove={handlePaneMouseMove}
       onConnect={handleConnect}

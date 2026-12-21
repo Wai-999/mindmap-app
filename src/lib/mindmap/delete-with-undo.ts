@@ -17,6 +17,15 @@ export function deleteNodeWithUndo(nodeId: string, message = "Idea deleted") {
   });
 }
 
+// Delete the idea(s) but keep what hangs off them: children move up a level.
+export function deleteNodesOnlyWithUndo(nodeIds: string[]) {
+  useEditorStore.getState().deleteNodesOnly(nodeIds);
+  const message = nodeIds.length === 1 ? "Idea deleted — its ideas moved up" : `${nodeIds.length} ideas deleted — their ideas moved up`;
+  toast(message, {
+    action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
+  });
+}
+
 // Same toast-with-Undo affordance for removing a free-form link edge.
 export function removeLinkEdgeWithUndo(edgeId: string) {
   const store = useEditorStore.getState();
