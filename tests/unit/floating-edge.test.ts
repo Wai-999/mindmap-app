@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { Position } from "@xyflow/react";
 
 import {
+  dockAvoiding,
   getRectIntersection,
   getSideForPoint,
   getFloatingEdgeParams,
@@ -101,5 +102,34 @@ describe("getFloatingEdgeParams", () => {
     expect(toFar.sourcePosition).toBe(Position.Bottom);
     expect(toNear.sx).toBeCloseTo(toFar.sx);
     expect(toNear.sy).toBeCloseTo(toFar.sy);
+  });
+});
+
+// 2b-1: an arrowed link end never lands on the side an idea's branches leave from.
+describe("dockAvoiding", () => {
+  const idea = { x: 0, y: 0, width: 200, height: 50 }; // centre (100, 25)
+
+  it("keeps the usual side when it isn't the one to avoid", () => {
+    const upRight = { x: 400, y: -300, width: 200, height: 50 }; // dx 400, dy -300 → Right
+    expect(dockAvoiding(idea, upRight, [Position.Left])).toEqual({ x: 200, y: 25, position: Position.Right });
+  });
+
+  it("moves to the best side on the other axis when the usual side is the branch side", () => {
+    const upRight = { x: 400, y: -300, width: 200, height: 50 };
+    expect(dockAvoiding(idea, upRight, [Position.Right])).toEqual({ x: 100, y: 0, position: Position.Top });
+    const downRight = { x: 400, y: 300, width: 200, height: 50 };
+    expect(dockAvoiding(idea, downRight, [Position.Right])).toEqual({ x: 100, y: 50, position: Position.Bottom });
+    // Top-to-bottom tree: branches leave from the bottom, so a link from below docks left/right.
+    const belowLeft = { x: -150, y: 400, width: 200, height: 50 };
+    expect(dockAvoiding(idea, belowLeft, [Position.Bottom])).toEqual({ x: 0, y: 25, position: Position.Left });
+  });
+
+  it("skips every side a branch line uses — the knot and where the parent's branch arrives", () => {
+    // A middle idea: its parent's branch arrives on the left, its own leave on the right.
+    const upLeft = { x: -400, y: -300, width: 200, height: 50 }; // dominant Left, then Top
+    expect(dockAvoiding(idea, upLeft, [Position.Left, Position.Right])).toEqual({ x: 100, y: 0, position: Position.Top });
+    // Nothing free: keeps the usual side rather than failing.
+    const all = [Position.Left, Position.Right, Position.Top, Position.Bottom];
+    expect(dockAvoiding(idea, upLeft, all).position).toBe(Position.Left);
   });
 });

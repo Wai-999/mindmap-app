@@ -12,6 +12,7 @@ import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-na
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
 import { duplicateSelectionWithFiles } from "./use-clipboard";
+import { EDIT_LINK_LABEL_EVENT } from "@/components/editor/edges/mindmap-edge";
 
 /** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
 export const OPEN_SHORTCUTS_EVENT = "mindmap:open-shortcuts";
@@ -126,6 +127,13 @@ export function useKeyboardShortcuts(endpoint: string) {
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedEdgeId) {
         e.preventDefault();
         removeLinkEdgeWithUndo(store.selectedEdgeId);
+        return;
+      }
+
+      // Enter or F2 on a selected link types its label (2b-1).
+      if ((e.key === "Enter" || e.key === "F2") && store.selectedEdgeId && !isMod && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(EDIT_LINK_LABEL_EVENT, { detail: store.selectedEdgeId }));
         return;
       }
 

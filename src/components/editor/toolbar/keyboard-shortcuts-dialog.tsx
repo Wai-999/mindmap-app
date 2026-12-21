@@ -30,6 +30,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["⇧", "Enter"], description: "New line while editing an idea's text" },
   { keys: ["F2"], description: "Rename the selected idea" },
   { keys: ["L"], description: "Connect the selected ideas (select 2 or more)" },
+  { keys: ["Enter"], description: "Label the selected link (or double-click it; F2 too)" },
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },
   { keys: ["⌘", "Delete"], description: "Delete only the idea — its ideas move up (Ctrl on Windows)" },
   { keys: ["⌥", "drag"], description: "Move an idea without its branch (Alt on Windows)" },

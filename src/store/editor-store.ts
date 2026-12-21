@@ -3,7 +3,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { applyNodeChanges, applyEdgeChanges } from "@xyflow/react";
 import type { NodeChange, EdgeChange } from "@xyflow/react";
 
-import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeShape, NodeSize, AttachmentRecord } from "@/types/mindmap";
+import type { MindmapNode, MindmapEdge, MindmapEdgeData, MindmapNodeData, NodeShape, NodeSize, AttachmentRecord } from "@/types/mindmap";
 import { generateNodeId, generateEdgeId } from "@/lib/mindmap/id";
 import { getChildIds, getHiddenIds, getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
@@ -40,6 +40,7 @@ import {
   reparentEdges,
 } from "@/lib/mindmap/structure";
 import { stableStringify } from "@/lib/mindmap/canonical-content";
+import { clampEdgeLabel } from "@/lib/mindmap/edge-style";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
 // "blocked": the server refused the content itself (400 invalid / 413 too large);
@@ -49,6 +50,10 @@ export type SaveStatus = "idle" | "saving" | "saved" | "error" | "offline" | "bl
 
 const STYLE_KEYS = ["color", "textColor", "size", "fontSize", "shape", "icon"] as const;
 export type NodeStylePatch = Partial<Pick<MindmapNodeData, (typeof STYLE_KEYS)[number]>>;
+
+// What updateLinkEdge may change — only how a link looks, never what it joins.
+const LINK_LOOK_KEYS = ["label", "startMarker", "endMarker", "line", "colorOverride"] as const;
+export type LinkEdgePatch = Partial<Pick<MindmapEdgeData, (typeof LINK_LOOK_KEYS)[number]>>;
 
 interface EditorState {
   mindmapId: string | null;
@@ -206,6 +211,10 @@ interface EditorState {
   // on the point, selected and ready to type into. "rounded" is the plain card.
   addShapeNode: (shape: NodeShape, at?: { x: number; y: number }) => string | null;
   removeLinkEdge: (edgeId: string) => void;
+  // Changes how a link looks (2b-1): its label, arrowheads, solid/dashed line,
+  // colour. A key set to undefined (or an empty label) goes back to the default.
+  // One undo step; false when nothing changed or it isn't a link.
+  updateLinkEdge: (edgeId: string, patch: LinkEdgePatch) => boolean;
   // Re-targets an existing link edge's endpoints (dragging one end to a different
   // node) — never applies to hierarchy edges, which only change via the structural
   // actions above.
@@ -1198,6 +1207,30 @@ export const useEditorStore = create<EditorState>()(
         dirty: true,
         revision: s.revision + 1,
       }));
+    },
+
+    updateLinkEdge: (edgeId, patch) => {
+      const state = get();
+      if (state.readOnly) return false;
+      const edge = state.edges.find((e) => e.id === edgeId);
+      if (!edge || isHierarchyEdge(edge)) return false;
+      const data: Record<string, unknown> = { ...edge.data };
+      for (const key of LINK_LOOK_KEYS) {
+        if (!(key in patch)) continue;
+        const raw = patch[key];
+        const value = key === "label" && typeof raw === "string" ? clampEdgeLabel(raw) : raw;
+        if (value === undefined || value === "") delete data[key];
+        else data[key] = value;
+      }
+      if (stableStringify(data) === stableStringify(edge.data ?? {})) return false;
+
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        edges: s.edges.map((e) => (e.id === edgeId ? { ...e, data: data as MindmapEdgeData } : e)),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return true;
     },
 
     reconnectLinkEdge: (edgeId, newSource, newTarget) => {

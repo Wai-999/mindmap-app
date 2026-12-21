@@ -1,75 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, useInternalNode, type EdgeProps } from "@xyflow/react";
-import { GitBranch, X } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position, useInternalNode, type EdgeProps } from "@xyflow/react";
 import { toast } from "sonner";
 
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
-import { getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
-import { getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
+import { dockAvoiding, getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
+import { getBranchSideMap, getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
-import { removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { branchStrokeColor } from "@/lib/mindmap/color";
-import { linkBranchOptions } from "@/lib/mindmap/structure";
-import { shortLabel } from "@/lib/mindmap/node-label";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { clipEdgeLabel, edgeColor, resolveEdgeLook } from "@/lib/mindmap/edge-style";
+import { EDGE_LABEL_MAX } from "@/lib/validations/mindmap";
+import { isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
+import { cn } from "@/lib/utils";
+import { LinkBar } from "./link-bar";
 
 // Right-clicking a link (mindmap-canvas) opens its "Make branch" menu.
 export const OPEN_LINK_MENU_EVENT = "mindmap:open-link-menu";
-
-// The two ways a selected link can become a branch line (2a-9).
-function MakeBranchMenu({ edgeId, open, onOpenChange }: { edgeId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const edges = useEditorStore((s) => s.edges);
-  const nodes = useEditorStore((s) => s.nodes);
-  const convert = useEditorStore((s) => s.convertLinkToHierarchy);
-  const name = (id: string) => {
-    const n = nodes.find((m) => m.id === id);
-    return n ? shortLabel(n, 24) : "this idea";
-  };
-  const options = linkBranchOptions(edges, edgeId);
-
-  return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="flex h-5 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-          aria-label="Make branch"
-          title="Make this connection a branch"
-        >
-          <GitBranch className="size-3" /> Branch
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-72">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Make a branch</DropdownMenuLabel>
-        {options.map((o) => (
-          <DropdownMenuItem
-            key={o.parentId}
-            disabled={!o.allowed}
-            title={o.allowed ? undefined : "It's already above it in this branch"}
-            onSelect={() => {
-              if (convert(edgeId, o.parentId, { move: o.move })) {
-                toast(`“${name(o.childId)}” is now under “${name(o.parentId)}”`, {
-                  action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-                });
-              }
-            }}
-          >
-            {o.move ? "Move " : ""}“{name(o.childId)}” under “{name(o.parentId)}”
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+// Double-click, Enter or F2 on a selected link edits its label (2b-1).
+export const EDIT_LINK_LABEL_EVENT = "mindmap:edit-link-label";
 
 export function MindmapEdge({
   id,
@@ -117,15 +67,56 @@ export function MindmapEdge({
   const treeMode = useEditorStore((s) =>
     isLink ? null : (getTreeLayoutModes(s.nodes, s.edges).get(source) ?? "LR"),
   );
+  const selectEdge = useEditorStore((s) => s.selectEdge);
+  const updateLinkEdge = useEditorStore((s) => s.updateLinkEdge);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // Editing the label happens right on the line, in a small text box.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const editingRef = useRef(false);
+  const warnedRef = useRef(false);
+  const startEditing = useCallback(() => {
+    if (!isLink || useEditorStore.getState().readOnly) return;
+    setDraft(useEditorStore.getState().edges.find((e) => e.id === id)?.data?.label ?? "");
+    warnedRef.current = false;
+    editingRef.current = true;
+    setEditing(true);
+  }, [id, isLink]);
+  const finishEditing = (save: boolean) => {
+    // Enter then the box's blur would finish twice.
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    setEditing(false);
+    if (save) updateLinkEdge(id, { label: draft });
+  };
+
   useEffect(() => {
     if (!isLink) return;
     const open = (e: Event) => {
       if ((e as CustomEvent<string>).detail === id) setMenuOpen(true);
     };
+    const edit = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === id) startEditing();
+    };
     window.addEventListener(OPEN_LINK_MENU_EVENT, open);
-    return () => window.removeEventListener(OPEN_LINK_MENU_EVENT, open);
-  }, [id, isLink]);
+    window.addEventListener(EDIT_LINK_LABEL_EVENT, edit);
+    return () => {
+      window.removeEventListener(OPEN_LINK_MENU_EVENT, open);
+      window.removeEventListener(EDIT_LINK_LABEL_EVENT, edit);
+    };
+  }, [id, isLink, startEditing]);
+  // One arrowhead definition per edge, drawn in the edge's own colour and turned to
+  // fit either end (auto-start-reverse). useId keeps ids unique on the page.
+  const markerId = `mm-arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  // The sides of each end's idea that branch lines use, only needed for a link with
+  // an arrowhead — see dockAvoiding. A string, so it re-renders only on change.
+  const branchSides = useEditorStore((s) => {
+    if (!isLink || (data?.startMarker !== "arrow" && data?.endMarker !== "arrow")) return "|";
+    const map = getBranchSideMap(s.nodes, s.edges);
+    const list = (nodeId: string) => [...(map.get(nodeId) ?? [])].sort().join(",");
+    return `${list(source)}|${list(target)}`;
+  });
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
 
@@ -146,64 +137,161 @@ export function MindmapEdge({
     const params = treeMode
       ? resolveHierarchyEdgeParams(sourceRect, targetRect, treeMode)
       : getFloatingEdgeParams(sourceRect, targetRect);
+    let s = { x: params.sx, y: params.sy, position: params.sourcePosition };
+    let t = { x: params.tx, y: params.ty, position: params.targetPosition };
+    const [sourceSides, targetSides] = branchSides.split("|").map((l) => (l ? (l.split(",") as Position[]) : []));
+    if (data?.startMarker === "arrow") s = dockAvoiding(sourceRect, targetRect, sourceSides);
+    if (data?.endMarker === "arrow") t = dockAvoiding(targetRect, sourceRect, targetSides);
     pathParams = {
-      sourceX: params.sx,
-      sourceY: params.sy,
-      sourcePosition: params.sourcePosition,
-      targetX: params.tx,
-      targetY: params.ty,
-      targetPosition: params.targetPosition,
+      sourceX: s.x,
+      sourceY: s.y,
+      sourcePosition: s.position,
+      targetX: t.x,
+      targetY: t.y,
+      targetPosition: t.position,
     };
   }
 
   const [edgePath, labelX, labelY] = getBezierPath(pathParams);
+  const look = resolveEdgeLook(data, { branchColor: color, selected: isSelected });
+  const label = isLink ? data?.label : undefined;
+  const showBar = isLink && (isSelected || menuOpen) && !readOnly && !dimmed;
+  const showPill = isLink && (editing || !!label);
+  const own = edgeColor(data?.colorOverride);
+
+  const bar = showBar ? (
+    <LinkBar
+      edgeId={id}
+      source={source}
+      target={target}
+      data={data}
+      menuOpen={menuOpen}
+      onMenuOpenChange={setMenuOpen}
+      onEditLabel={startEditing}
+    />
+  ) : null;
 
   return (
     <>
+      {(look.start || look.end) && (
+        <defs>
+          <marker
+            id={markerId}
+            viewBox="0 0 10 10"
+            refX="8.5"
+            refY="5"
+            markerWidth="12"
+            markerHeight="12"
+            markerUnits="userSpaceOnUse"
+            orient="auto-start-reverse"
+          >
+            <path d="M0,0 L10,5 L0,10 z" style={{ fill: look.stroke }} />
+          </marker>
+        </defs>
+      )}
+      {/* Selection shows as a soft band, so a coloured link keeps its own colour. */}
+      {look.halo && (
+        <path
+          d={edgePath}
+          fill="none"
+          pointerEvents="none"
+          data-export-hide
+          style={{ stroke: "var(--primary)", strokeOpacity: 0.2, strokeWidth: 8, strokeLinecap: "round", opacity: dimmed ? 0.12 : undefined }}
+        />
+      )}
       <BaseEdge
         id={id}
         path={edgePath}
+        markerStart={look.start ? `url(#${markerId})` : undefined}
+        markerEnd={look.end ? `url(#${markerId})` : undefined}
         style={{
           opacity: dimmed ? 0.12 : undefined,
-          ...(isLink
-            ? {
-                stroke: isSelected ? "var(--primary)" : "var(--muted-foreground)",
-                strokeWidth: isSelected ? 2.5 : 2,
-                strokeDasharray: "6 4",
-                cursor: "pointer",
-              }
-            : { stroke: color, strokeWidth: 2.5 }),
+          stroke: look.stroke,
+          strokeWidth: look.strokeWidth,
+          strokeDasharray: look.dash,
+          cursor: isLink ? "pointer" : undefined,
         }}
       />
-      {/* Delete only surfaces once a link is clicked, instead of every link
-          permanently showing its own × — several crossing or nearby connections
-          used to stack their buttons on top of each other; only one edge can ever
-          be selected at a time, so this can't happen anymore. Hidden while dimmed in
-          focus mode. */}
-      {isLink && (isSelected || menuOpen) && !readOnly && !dimmed && (
+      {/* The bar only surfaces once a link is clicked, instead of every link
+          permanently showing its own controls — several crossing or nearby
+          connections used to stack their buttons on top of each other; only one edge
+          can ever be selected at a time, so this can't happen anymore. Hidden while
+          dimmed in focus mode. With a label, the bar sits just above it. */}
+      {(showPill || showBar) && (
         <EdgeLabelRenderer>
-          {/* Its menu is portalled, but React still bubbles the menu's clicks up here
+          {/* Its menus are portalled, but React still bubbles their clicks up here
               and on into the edge's own click (which would re-select this link and
               drop the selection a menu action just made) — so they stop here. */}
           <div
-            className="nodrag nopan absolute flex items-center rounded-full border bg-background shadow-elev-1"
+            className="nodrag nopan absolute"
             style={{
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               pointerEvents: "all",
+              opacity: dimmed ? 0.12 : undefined,
             }}
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.stopPropagation()}
           >
-            <MakeBranchMenu edgeId={id} open={menuOpen} onOpenChange={setMenuOpen} />
-            <button
-              type="button"
-              className="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
-              onClick={() => removeLinkEdgeWithUndo(id)}
-              aria-label="Remove connection"
-            >
-              <X className="size-3" />
-            </button>
+            {showPill ? (
+              <div className="relative">
+                {editing ? (
+                  <input
+                    autoFocus
+                    aria-label="Connection label"
+                    placeholder="Label"
+                    value={draft}
+                    className="field-sizing-content block min-w-[8ch] max-w-[220px] rounded-md border border-primary bg-background px-2 py-0.5 text-center text-xs leading-relaxed text-foreground shadow-elev-1 outline-none"
+                    onChange={(e) => {
+                      const next = clipEdgeLabel(e.target.value);
+                      if (next.length < e.target.value.length && !warnedRef.current) {
+                        warnedRef.current = true;
+                        toast(`A label can be up to ${EDGE_LABEL_MAX} characters.`);
+                      }
+                      setDraft(next);
+                    }}
+                    onKeyDown={(e) => {
+                      // Enter that confirms a Burmese/CJK composition isn't "done".
+                      if (isComposingKey(e.nativeEvent)) return;
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        finishEditing(true);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        finishEditing(false);
+                      }
+                    }}
+                    onBlur={() => finishEditing(true)}
+                  />
+                ) : (
+                  <div
+                    className={cn(
+                      "max-w-[220px] cursor-pointer whitespace-pre-wrap break-words rounded-md border bg-background px-2 py-0.5 text-center text-xs leading-relaxed text-foreground shadow-elev-1",
+                      isSelected && "border-primary",
+                    )}
+                    style={own && !isSelected ? { borderColor: own } : undefined}
+                    data-link-label
+                    onClick={() => selectEdge(id)}
+                    onDoubleClick={startEditing}
+                    onContextMenu={(e) => {
+                      if (readOnly) return;
+                      e.preventDefault();
+                      selectEdge(id);
+                      setMenuOpen(true);
+                    }}
+                  >
+                    {label}
+                  </div>
+                )}
+                {bar && (
+                  <div className="absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2" data-export-hide>
+                    {bar}
+                  </div>
+                )}
+              </div>
+            ) : (
+              bar && <div data-export-hide>{bar}</div>
+            )}
           </div>
         </EdgeLabelRenderer>
       )}

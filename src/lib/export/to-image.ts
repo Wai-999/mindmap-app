@@ -3,8 +3,10 @@ import type { ReactFlowInstance } from "@xyflow/react";
 
 export type ImageFormat = "png" | "svg";
 
+// [data-export-hide]: editing chrome drawn on the canvas itself, e.g. a selected
+// link's bar and selection band.
 const CHROME_SELECTOR =
-  ".react-flow__controls, .react-flow__minimap, .react-flow__panel, .react-flow__background, [data-drop-ring]";
+  ".react-flow__controls, .react-flow__minimap, .react-flow__panel, .react-flow__background, [data-drop-ring], [data-export-hide]";
 
 /**
  * A picture of the whole map: fits all content into view, hides the canvas controls

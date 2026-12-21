@@ -25,7 +25,7 @@ import "@xyflow/react/dist/style.css";
 
 import { useEditorStore } from "@/store/editor-store";
 import { MindmapNode } from "@/components/editor/nodes/mindmap-node";
-import { MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/mindmap-edge";
+import { EDIT_LINK_LABEL_EVENT, MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/mindmap-edge";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
@@ -358,6 +358,17 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
     [selectEdge, readOnly],
   );
 
+  // Double-click a link: type its label right on the line (2b-1).
+  const handleEdgeDoubleClick: EdgeMouseHandler<MindmapEdgeType> = useCallback(
+    (event, edge) => {
+      if (isHierarchyEdge(edge) || readOnly) return;
+      event.stopPropagation();
+      selectEdge(edge.id);
+      window.dispatchEvent(new CustomEvent(EDIT_LINK_LABEL_EVENT, { detail: edge.id }));
+    },
+    [selectEdge, readOnly],
+  );
+
   const handleNodeDoubleClick: NodeMouseHandler = useCallback(
     (event, node) => {
       if (readOnly) return;
@@ -415,6 +426,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       onNodeDoubleClick={handleNodeDoubleClick}
       onEdgeClick={handleEdgeClick}
       onEdgeContextMenu={handleEdgeContextMenu}
+      onEdgeDoubleClick={handleEdgeDoubleClick}
       onNodeDragStart={handleNodeDragStart}
       onNodeDrag={handleNodeDrag}
       onNodeDragStop={handleNodeDragStop}

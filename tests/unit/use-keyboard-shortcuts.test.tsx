@@ -226,3 +226,48 @@ describe("useKeyboardShortcuts (scope: menus, dialogs, presentation, layouts)", 
     expect(useEditorStore.getState().nodes.map((n) => n.id)).toContain("child");
   });
 });
+
+// 2b-1: Enter / F2 on a selected link opens its label for typing.
+describe("useKeyboardShortcuts (link labels)", () => {
+  beforeEach(() => {
+    load(
+      [makeNode("a", 0, 0), makeNode("b", 300, 0)],
+      [{ id: "e_a_b", type: "mindmapEdge", source: "a", target: "b", data: { kind: "link" } }],
+    );
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  function editRequests(press: () => void) {
+    const seen: string[] = [];
+    const listener = (e: Event) => seen.push((e as CustomEvent<string>).detail);
+    window.addEventListener("mindmap:edit-link-label", listener);
+    press();
+    window.removeEventListener("mindmap:edit-link-label", listener);
+    return seen;
+  }
+
+  it("Enter and F2 on a selected link ask to edit its label, and add no idea", () => {
+    useEditorStore.getState().selectEdge("e_a_b");
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    expect(editRequests(() => dispatchKey("Enter"))).toEqual(["e_a_b"]);
+    expect(editRequests(() => dispatchKey("F2"))).toEqual(["e_a_b"]);
+    expect(useEditorStore.getState().nodes).toHaveLength(2);
+  });
+
+  it("not with a modifier, not during IME composition, not on a view-only map, and not for an idea", () => {
+    useEditorStore.getState().selectEdge("e_a_b");
+    renderHook(() => useKeyboardShortcuts("/api/mindmaps/m1"));
+    expect(editRequests(() => dispatchKey("Enter", { shiftKey: true }))).toEqual([]);
+    expect(editRequests(() => dispatchKey("Enter", { isComposing: true }))).toEqual([]);
+    useEditorStore.setState({ readOnly: true });
+    expect(editRequests(() => dispatchKey("Enter"))).toEqual([]);
+    useEditorStore.setState({ readOnly: false });
+    useEditorStore.getState().selectNode("a");
+    expect(editRequests(() => dispatchKey("Enter"))).toEqual([]);
+    expect(useEditorStore.getState().nodes).toHaveLength(3); // Enter on an idea still adds a sibling
+  });
+});

@@ -91,14 +91,27 @@ export const mindmapNodeSchema = z.object({
   data: nodeDataSchema,
 });
 
+// How a link looks (2b-1). Absent = the original link: no arrowheads, a dashed line,
+// grey. Older builds keep these when they re-save a map (edge data passes through).
+export const edgeMarkerSchema = z.enum(["none", "arrow"]);
+export const edgeLineSchema = z.enum(["dashed", "solid"]);
+export const EDGE_LABEL_MAX = 200;
+
 export const edgeDataSchema = z.object({
   depth: z.number().optional(),
+  // A link's own colour (one of the branch colours). Absent = the default grey.
   colorOverride: z.string().max(20).optional(),
   // Absent/"hierarchy" = a structural parent→child edge (drives layout, export, and
   // subtree delete/collapse). "link" = a free-form relationship line the user drew by
   // dragging between two nodes' handles — purely cosmetic, ignored by every tree-utils
   // helper so it never affects layout, forest-root detection, or cascade delete.
   kind: z.enum(["hierarchy", "link"]).optional(),
+  // Words on the link, shown in a small pill at its middle.
+  label: z.string().max(EDGE_LABEL_MAX).optional(),
+  // Arrowheads at the source / target end.
+  startMarker: edgeMarkerSchema.optional(),
+  endMarker: edgeMarkerSchema.optional(),
+  line: edgeLineSchema.optional(),
 });
 
 export const mindmapEdgeSchema = z.object({
@@ -134,6 +147,8 @@ export type MindmapContentInput = z.infer<typeof mindmapContentSchema>;
 // silently drops what the newer version added:
 // - `shape` may be any short string; an unknown one is kept as-is and drawn as the
 //   default rounded card (toKnownShape in lib/mindmap/shapes.ts).
+// - a link's `startMarker`/`endMarker`/`line` may be any short string too; an unknown
+//   one is kept and drawn as the default (resolveEdgeLook in lib/mindmap/edge-style.ts).
 // - node `data` and edge `data` keep keys this version doesn't know (passthrough).
 // Everything else — caps, required fields, the top-level node/edge objects (which
 // still drop React Flow's runtime fields like `selected`) — is as strict as
@@ -144,7 +159,14 @@ const storedNodeSchema = mindmapNodeSchema.extend({
   data: nodeDataSchema.extend({ shape: storedShapeSchema.optional() }).passthrough(),
 });
 const storedEdgeSchema = mindmapEdgeSchema.extend({
-  data: edgeDataSchema.passthrough().optional(),
+  data: edgeDataSchema
+    .extend({
+      startMarker: z.union([edgeMarkerSchema, z.string().max(30)]).optional(),
+      endMarker: z.union([edgeMarkerSchema, z.string().max(30)]).optional(),
+      line: z.union([edgeLineSchema, z.string().max(30)]).optional(),
+    })
+    .passthrough()
+    .optional(),
 });
 export const storedContentSchema = z.object({
   nodes: z.array(storedNodeSchema).max(2000),

@@ -62,10 +62,11 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-10 outline keyboard | done | 666a377 |
 | 2a-11 clipboard | done | f70dc07 |
 | 2a-12 drop/paste + HTML export | done | 2c62fc0 |
-| 2a-13 Recently Deleted | done | (this commit) |
-| 2b-1 … 2b-20 | pending | |
+| 2a-13 Recently Deleted | done | 4b0c6c0 |
+| 2b-1 links: label, arrows, line, colour | done | (this commit) |
+| 2b-2 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-1 Links (C10-slim): edge label (<=200), start/end markers (none|arrow), line (dashed|solid), colorOverride wired; lib/mindmap/edge-style.ts with today's look as defaults; per-edge <marker> defs; label pill via EdgeLabelRenderer, edited by double-click / Enter / F2 with IME guard; edge bar (colour, arrows, solid/dashed, label, delete); one undo per change.
+2b-2 Connect mode (N09): connectFromId view state; L with one idea selected, or "Connect to…"; click a target idea → link; click the canvas → a linked idea there; Esc cancels; a banner says what to do. Tests.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.

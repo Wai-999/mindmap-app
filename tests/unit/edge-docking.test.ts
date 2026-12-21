@@ -4,6 +4,7 @@ import { Position } from "@xyflow/react";
 import { computeTreeLayout } from "@/lib/mindmap/layout-tree";
 import { getBranchEdgeParams, getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
 import {
+  getBranchSideMap,
   getFanSides,
   getTreeLayoutModes,
   inferMode,
@@ -162,5 +163,20 @@ describe("Tidy stamps the layout on the roots it moved (one undo step)", () => {
     expect(mindmapContentSchema.safeParse(content).success).toBe(true);
     const old = { nodes: [{ id: "a", type: "mindmapNode", position: { x: 0, y: 0 }, data: { label: "a" } }], edges: [] };
     expect(mindmapContentSchema.safeParse(old).success).toBe(true);
+  });
+});
+
+// 2b-1: the sides a link's arrowhead keeps off.
+describe("getBranchSideMap", () => {
+  it("lists where each idea's branches leave and where its parent's branch arrives; links don't count", () => {
+    const at = (n: MindmapNode, x: number, y: number) => ({ ...n, position: { x, y } });
+    const nodes = [at(node("root"), 0, 0), at(node("a"), 300, 0), at(node("a1"), 600, 0), at(node("lone"), 0, 300)];
+    const edges = [edge("root", "a"), edge("a", "a1"), edge("a1", "lone", "link")];
+    const map = getBranchSideMap(nodes, edges);
+    expect([...map.get("root")!]).toEqual([Position.Right]);
+    expect([...map.get("a")!].sort()).toEqual([Position.Left, Position.Right].sort());
+    expect([...map.get("a1")!]).toEqual([Position.Left]);
+    expect(map.has("lone")).toBe(false);
+    expect(getBranchSideMap(nodes, edges)).toBe(map); // cached per nodes/edges arrays
   });
 });
