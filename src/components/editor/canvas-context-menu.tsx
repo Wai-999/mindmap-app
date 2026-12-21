@@ -14,6 +14,8 @@ import {
   Info,
   Link2,
   Maximize,
+  Paintbrush,
+  PaintRoller,
   Plus,
   Scissors,
   Spline,
@@ -40,10 +42,13 @@ import {
 } from "@/components/ui/context-menu";
 import { useEditorStore } from "@/store/editor-store";
 import {
+  altModKeyLabel,
   clipboardFromMenu,
+  copyStyleWithToast,
   duplicateSelectionWithFiles,
   modKeyLabel,
   pasteFromMenu,
+  pasteStyleWithToast,
   shiftKeyLabel,
 } from "@/components/editor/keyboard/use-clipboard";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
@@ -190,6 +195,25 @@ function ClipboardItems({ endpoint, readOnly, paste }: { endpoint: string | unde
   );
 }
 
+// Copy Style / Paste Style (2b-11). Paste style shows greyed until a look is copied.
+function StyleItems({ copy }: { copy: boolean }) {
+  const copied = useEditorStore((s) => s.copiedStyle !== null);
+  const keys = altModKeyLabel();
+  return (
+    <>
+      <ContextMenuSeparator />
+      {copy && (
+        <ContextMenuItem onSelect={() => copyStyleWithToast()}>
+          <Paintbrush /> Copy style <Shortcut>{keys}C</Shortcut>
+        </ContextMenuItem>
+      )}
+      <ContextMenuItem disabled={!copied} onSelect={() => pasteStyleWithToast()}>
+        <PaintRoller /> Paste style <Shortcut>{keys}V</Shortcut>
+      </ContextMenuItem>
+    </>
+  );
+}
+
 function IdeaItems({ id, endpoint }: { id: string; endpoint: string | undefined }) {
   const node = useEditorStore((s) => s.nodes.find((n) => n.id === id));
   const readOnly = useEditorStore((s) => s.readOnly);
@@ -237,6 +261,7 @@ function IdeaItems({ id, endpoint }: { id: string; endpoint: string | undefined 
       )}
       <ContextMenuSeparator />
       <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste />
+      {!readOnly && <StyleItems copy />}
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={() => store().setInspectorNode(id)}>
         <Info /> Details
@@ -270,6 +295,7 @@ function SelectionItems({ count, endpoint }: { count: number; endpoint: string |
       )}
       {!readOnly && <ArrangeSubmenu />}
       <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste={false} />
+      {!readOnly && <StyleItems copy={false} />}
       {!readOnly && (
         <>
           <ContextMenuSeparator />

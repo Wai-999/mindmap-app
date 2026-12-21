@@ -1,19 +1,11 @@
-import type { MindmapNodeData } from "@/types/mindmap";
+import type { NodeKind } from "@/lib/mindmap/node-kind";
 
 // What the floating mini-toolbar (W1.14) offers for each kind of idea, kept pure so
 // the rules are testable on their own. Every action the dock's old single-selection
 // group had is still reachable for every kind it did anything on: shape and icon
 // only ever showed on cards, and a text size only on kinds that show text.
 
-export type NodeKind = "card" | "sticky" | "text" | "image" | "file";
-
-export function nodeKind(data: Pick<MindmapNodeData, "imageOnly" | "fileOnly" | "textOnly" | "sticky">): NodeKind {
-  if (data.imageOnly) return "image";
-  if (data.fileOnly) return "file";
-  if (data.textOnly) return "text";
-  if (data.sticky) return "sticky";
-  return "card";
-}
+export { nodeKind, type NodeKind } from "@/lib/mindmap/node-kind";
 
 /** Buttons on the pill itself. */
 export type ToolbarItem = "color" | "textColor" | "lineColor" | "textSize" | "shape" | "icon" | "details";

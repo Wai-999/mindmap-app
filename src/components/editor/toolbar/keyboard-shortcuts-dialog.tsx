@@ -47,6 +47,8 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["⌘", "C"], description: "Copy the selected ideas with their branches (⌘X cuts)" },
   { keys: ["⌘", "V"], description: "Paste — under the selected idea, or where the pointer is" },
   { keys: ["⌘", "D"], description: "Duplicate the selected ideas" },
+  { keys: ["⌥", "⌘", "C"], description: "Copy the selected idea's style (Ctrl+Alt+C on Windows)" },
+  { keys: ["⌥", "⌘", "V"], description: "Paste that style onto the selected ideas" },
   { keys: ["⌘", "F"], description: "Find on the canvas — Enter for the next match, ⇧Enter the previous" },
   { keys: ["⌘", "S"], description: "Save now" },
   { keys: ["?"], description: "Show these keyboard shortcuts" },

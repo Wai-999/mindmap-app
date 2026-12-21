@@ -72,11 +72,12 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-7 bold + alignment | done | 250c961 |
 | 2b-8 resize semantics + Fit to text | done | 27e2878 |
 | 2b-9 navigation | done | a2af7fd |
-| 2b-10 snap to grid + Arrange | done | (this commit) |
-| 2b-11 … 2b-20 | pending | |
+| 2b-10 snap to grid + Arrange | done | bb56642 |
+| 2b-11 Copy/Paste Style | done | (this commit) |
+| 2b-12 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-11 Copy/Paste Style (C24-A): Cmd/Ctrl+Alt+C/V copies color, shape, size, fontSize, icon, textColor; one undo.
+2b-12 Tasks tick (C26-A): clickable checkbox (stopPropagation) on text-bearing kinds; n/m beside collapsed count from one memoised pass; local-date overdue.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 

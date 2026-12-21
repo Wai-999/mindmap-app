@@ -43,6 +43,7 @@ import { stableStringify } from "@/lib/mindmap/canonical-content";
 import { clampEdgeLabel } from "@/lib/mindmap/edge-style";
 import { canFitToText, clampFontSize } from "@/lib/mindmap/node-style";
 import { alignPositions, distributePositions, withBranches, type AlignTo, type DistributeAxis, type Positions } from "@/lib/mindmap/arrange";
+import { pastePatch, styleOf, withStyle, type CopiedStyle } from "@/lib/mindmap/copy-style";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
 // "blocked": the server refused the content itself (400 invalid / 413 too large);
@@ -158,6 +159,15 @@ interface EditorState {
   // one undo step; a no-op (no history, no save) when nothing actually changes. The
   // single-field updaters above are shorthands for it.
   updateNodeStyle: (id: string, patch: NodeStylePatch) => void;
+  // Copy Style / Paste Style (2b-11). The copied look stays while this window is
+  // open, across maps; it isn't saved and isn't part of undo.
+  copiedStyle: CopiedStyle | null;
+  // Takes the look of the selected idea (the last one picked, if several) — false
+  // when nothing showing is selected.
+  copyStyle: () => boolean;
+  // Puts the copied look on every selected idea that's showing, as one undo step.
+  // Returns how many changed (0: nothing to paste, nothing different, or view-only).
+  pasteStyle: () => number;
   updateNodeIcon: (id: string, icon: MindmapNodeData["icon"]) => void;
   updateNodeNote: (id: string, note: string) => void;
   updateNodeTask: (id: string, task: MindmapNodeData["task"]) => void;
@@ -619,6 +629,7 @@ export const useEditorStore = create<EditorState>()(
     dirty: false,
     saveStatus: "idle",
     lastSyncedUpdatedAt: null,
+    copiedStyle: null,
 
     loadMindmap: ({ id, title, nodes, edges, updatedAt, readOnly = false }) => {
       useHistoryStore.getState().reset();
@@ -866,6 +877,41 @@ export const useEditorStore = create<EditorState>()(
         dirty: true,
         revision: s.revision + 1,
       }));
+    },
+
+    copyStyle: () => {
+      const { nodes, edges, selectedNodeId } = get();
+      if (!selectedNodeId || getHiddenIds(nodes, edges).has(selectedNodeId)) return false;
+      const node = nodes.find((n) => n.id === selectedNodeId);
+      if (!node) return false;
+      set({ copiedStyle: styleOf(node.data) });
+      return true;
+    },
+
+    pasteStyle: () => {
+      const state = get();
+      const copied = state.copiedStyle;
+      if (state.readOnly || !copied) return 0;
+      const hidden = getHiddenIds(state.nodes, state.edges);
+      const targets = new Set(state.selectedNodeIds.filter((id) => !hidden.has(id)));
+      const changed = new Map<string, MindmapNodeData>();
+      for (const n of state.nodes) {
+        if (!targets.has(n.id)) continue;
+        const data = withStyle(n.data, pastePatch(copied, n.data));
+        if (data !== n.data) changed.set(n.id, data);
+      }
+      if (changed.size === 0) return 0;
+
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: s.nodes.map((n) => {
+          const data = changed.get(n.id);
+          return data ? { ...n, data } : n;
+        }),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return changed.size;
     },
 
     updateNodeNote: (id, note) => {

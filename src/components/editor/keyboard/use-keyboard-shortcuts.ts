@@ -12,7 +12,7 @@ import { useFindStore } from "@/store/find-store";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
-import { duplicateSelectionWithFiles } from "./use-clipboard";
+import { copyStyleWithToast, duplicateSelectionWithFiles, pasteStyleWithToast } from "./use-clipboard";
 import { EDIT_LINK_LABEL_EVENT } from "@/components/editor/edges/mindmap-edge";
 import { ZOOM_TO_EVENT } from "@/components/editor/use-canvas-view";
 
@@ -158,6 +158,14 @@ export function useKeyboardShortcuts(endpoint: string) {
       // Everything below edits or navigates the canvas, so it only applies when focus
       // is on the canvas/page — not a focused toolbar button or other control.
       if (!isCanvasScope(e.target)) return;
+
+      // Cmd/Ctrl+Alt+C copies the selected idea's look; Cmd/Ctrl+Alt+V puts it on the
+      // selected ideas (2b-11). keyOf: Option turns C into "ç" on a Mac. Nothing to
+      // act on → the key is left alone.
+      if (isMod && e.altKey && !e.shiftKey && (key === "c" || key === "v")) {
+        if (key === "c" ? copyStyleWithToast() : pasteStyleWithToast()) e.preventDefault();
+        return;
+      }
 
       // Shift+Tab is the browser's "focus previous control" — leave it alone rather
       // than treating it as Tab (which would add a child).

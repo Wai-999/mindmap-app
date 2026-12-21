@@ -205,6 +205,34 @@ function cutToast(payload: ClipboardPayload) {
   toast(n === 1 ? "Idea cut" : `${n} ideas cut`, { action: undoAction });
 }
 
+/** "⌥⌘" on a Mac, "Ctrl+Alt+" elsewhere — for the Copy/Paste Style hints. */
+export function altModKeyLabel(): string {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌥⌘" : "Ctrl+Alt+";
+}
+
+/** Copy Style (2b-11): the selected idea's look. False when nothing showing is selected. */
+export function copyStyleWithToast(): boolean {
+  if (!useEditorStore.getState().copyStyle()) return false;
+  toast(`Style copied — select ideas and press ${altModKeyLabel()}V to paste it`);
+  return true;
+}
+
+/**
+ * Paste Style (2b-11) onto the selected ideas, as one undo step (the store refuses
+ * on a view-only map). False when there's nothing showing selected to paste onto.
+ */
+export function pasteStyleWithToast(): boolean {
+  const s = useEditorStore.getState();
+  const hidden = getHiddenIds(s.nodes, s.edges);
+  if (!s.selectedNodeIds.some((id) => !hidden.has(id))) return false;
+  if (!s.copiedStyle) {
+    toast(`Copy a style first — select an idea and press ${altModKeyLabel()}C`);
+    return true;
+  }
+  s.pasteStyle();
+  return true;
+}
+
 /** Cmd/Ctrl+D: copies of the selected ideas (any kind), files included. */
 export function duplicateSelectionWithFiles(endpoint: string) {
   const s = useEditorStore.getState();

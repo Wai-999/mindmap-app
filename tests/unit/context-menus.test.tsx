@@ -66,6 +66,7 @@ function pick(name: RegExp) {
 beforeEach(() => {
   toastMock.mockReset();
   toastMock.error.mockReset();
+  useEditorStore.setState({ copiedStyle: null });
   load([node("a", "Exams"), node("b", "Grammar", 200), node("c", "Vocab", 400)], [branch("a", "b")]);
 });
 afterEach(cleanup);
@@ -140,6 +141,8 @@ describe("idea menu", () => {
       "Copy Ctrl+C",
       "Paste Ctrl+V",
       "Duplicate Ctrl+D",
+      "Copy style Ctrl+Alt+C",
+      "Paste style Ctrl+Alt+V",
       "Details",
       "Delete Del",
     ]);
@@ -201,7 +204,7 @@ describe("selection menu", () => {
     rightClick(screen.getByTestId("node-b"));
     expect(st().selectedNodeIds).toEqual(["b", "c"]);
     expect(screen.getByText("2 ideas selected")).toBeTruthy();
-    expect(items()).toEqual(["Connect selected L", "Arrange", "Cut Ctrl+X", "Copy Ctrl+C", "Duplicate Ctrl+D", "Delete selected Del"]);
+    expect(items()).toEqual(["Connect selected L", "Arrange", "Cut Ctrl+X", "Copy Ctrl+C", "Duplicate Ctrl+D", "Paste style Ctrl+Alt+V", "Delete selected Del"]);
     pick(/Connect selected/);
     expect(st().edges.some((e) => e.data?.kind === "link")).toBe(true);
 
@@ -280,7 +283,7 @@ describe("Cut / Copy / Paste from the menu", () => {
     useEditorStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "a" ? { ...n, data: { ...n.data, color: "#e11d48" } } : n)) }));
     render(<Canvas />);
     rightClick(screen.getByTestId("node-a"));
-    pick(/^Copy/);
+    pick(/^Copy Ctrl/);
     expect(clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining("Exams"));
     const before = st().nodes.length;
 
@@ -302,7 +305,7 @@ describe("Cut / Copy / Paste from the menu", () => {
 
     clipboard.text = "- One\n- Two";
     rightClick(screen.getByTestId("node-a"));
-    pick(/^Paste/);
+    pick(/^Paste Ctrl/);
     await waitFor(() => expect(st().edges.filter((e) => e.source === "a")).toHaveLength(3));
   });
 
@@ -328,7 +331,7 @@ describe("Cut / Copy / Paste from the menu", () => {
       render(<Canvas />);
       rightClick(screen.getByTestId("node-a"));
       act(() => screen.getAllByRole("menuitem")[0].focus());
-      pick(/^Copy/);
+      pick(/^Copy Ctrl/);
       expect(exec).toHaveBeenCalledWith("copy");
       expect(data.has(CLIPBOARD_MIME)).toBe(true); // the app's own format, not just text
       expect(data.get("text/plain")).toContain("Exams");
