@@ -8,6 +8,7 @@ import { forceSave } from "@/store/autosave";
 import { deleteNodeWithUndo, deleteNodesOnlyWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import { useFindStore } from "@/store/find-store";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
@@ -73,6 +74,24 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
+      // Cmd/Ctrl+F finds on the canvas (2b-5) — also mid-edit and on view-only maps.
+      // Cmd/Ctrl+G / Shift+G step through the matches while it's open. Where there's
+      // no canvas (the Outline view) the browser's own find is left to work.
+      if (isMod && key === "f" && !e.altKey && !e.shiftKey) {
+        if (useFindStore.getState().openFind()) e.preventDefault();
+        return;
+      }
+      if (isMod && key === "g" && !e.altKey && useFindStore.getState().open) {
+        e.preventDefault();
+        useFindStore.getState().step(e.shiftKey ? -1 : 1);
+        return;
+      }
+      // Escape on the canvas closes Find before anything else it would do.
+      if (e.key === "Escape" && !editing && !store.connectFromId && useFindStore.getState().open) {
+        useFindStore.getState().closeFind();
+        return;
+      }
+
       // Cmd/Ctrl+A selects every idea that's showing — also on view-only maps, so
       // they can be copied. (Copy/cut/paste themselves: see use-clipboard.ts.)
       if (isMod && key === "a" && !editing && !e.altKey && !e.shiftKey && isCanvasScope(e.target)) {
@@ -94,7 +113,8 @@ export function useKeyboardShortcuts(endpoint: string) {
 
       if (editing) return;
 
-      // Escape steps back out: first connect mode, then focus mode, else the selection.
+      // Escape steps back out: first connect mode, then Find (above), then focus mode,
+      // else the selection.
       if (e.key === "Escape") {
         if (store.connectFromId) {
           store.cancelConnecting();

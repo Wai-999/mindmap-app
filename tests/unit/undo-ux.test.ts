@@ -139,6 +139,17 @@ describe("revealCenter", () => {
   });
   it("does nothing without boxes or a measured canvas", () => {
     expect(revealCenter([], { x: 0, y: 0, zoom: 1 }, screen)).toBeNull();
+  });
+
+  it("an idea under the find bar along the top is centred in the space below it", () => {
+    const underBar = { x: 100, y: 10, width: 100, height: 40 };
+    expect(revealCenter([underBar], { x: 0, y: 0, zoom: 1 }, screen)).toBeNull();
+    expect(revealCenter([underBar], { x: 0, y: 0, zoom: 1 }, screen, { top: 60 })).toEqual({ x: 150, y: 30 - 30 });
+    // Zoom-aware, and the bottom edge stays where it was.
+    expect(revealCenter([{ x: 0, y: 20, width: 20, height: 20 }], { x: 0, y: 0, zoom: 2 }, screen, { top: 60 })).toEqual({ x: 10, y: 30 - 15 });
+    expect(revealCenter([{ x: 0, y: 100, width: 20, height: 20 }], { x: 0, y: 0, zoom: 1 }, screen, { top: 60 })).toBeNull();
+    const nearBottom = { x: 0, y: screen.height - 40, width: 20, height: 40 };
+    expect(revealCenter([nearBottom], { x: 0, y: 0, zoom: 1 }, screen, { top: 60 })).toBeNull();
     expect(revealCenter([{ x: 0, y: 0, width: 1, height: 1 }], { x: 0, y: 0, zoom: 1 }, { width: 0, height: 0 })).toBeNull();
   });
 });

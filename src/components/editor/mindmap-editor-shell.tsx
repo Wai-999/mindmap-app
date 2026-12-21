@@ -16,6 +16,7 @@ import { FloatingToolbar } from "@/components/editor/toolbar/floating-toolbar";
 import { EmptyCanvasHint } from "@/components/editor/empty-canvas-hint";
 import { FocusModeBanner } from "@/components/editor/focus-mode-banner";
 import { ConnectModeBanner } from "@/components/editor/connect-mode-banner";
+import { FindBar } from "@/components/editor/find/find-bar";
 import { CollabStatusBanner } from "@/components/editor/collab/collab-status-banner";
 import { NodeInspectorPanel } from "@/components/editor/inspector/node-inspector-panel";
 import { OutlineView } from "@/components/editor/outline/outline-view";
@@ -98,6 +99,7 @@ export function MindmapEditorShell({
               <EmptyCanvasHint mindmapId={mindmap.id} />
               <FocusModeBanner />
               <ConnectModeBanner />
+              <FindBar />
               <CollabStatusBanner />
               <FloatingToolbar endpoint={`/api/mindmaps/${mindmap.id}`} />
               <SectionBoundary name="The details panel" fallbackClassName="absolute top-4 right-4 z-30 w-80 rounded-xl border shadow-elev-2">

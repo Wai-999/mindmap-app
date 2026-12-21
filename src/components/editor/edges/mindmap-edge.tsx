@@ -9,6 +9,8 @@ import { useEditorStore } from "@/store/editor-store";
 import { dockAvoiding, getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
 import { getBranchSideMap, getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import { edgeDim, FOCUS_DIM } from "@/lib/mindmap/dim";
+import { activeFindQuery, findMatchSet, useFindStore } from "@/store/find-store";
 import { branchStrokeColor } from "@/lib/mindmap/color";
 import { clipEdgeLabel, edgeColor, resolveEdgeLook } from "@/lib/mindmap/edge-style";
 import { EDGE_LABEL_MAX } from "@/lib/validations/mindmap";
@@ -43,13 +45,15 @@ export function MindmapEdge({
       s.nodes.find((n) => n.id === target)?.data,
     ),
   );
-  // Dims in focus mode when either endpoint is outside the focused subtree. The
-  // selector returns a plain boolean, so this edge only re-renders when its dim state
-  // actually flips (getFocusedSubtree is cached per edges-array, so it's cheap).
-  const dimmed = useEditorStore((s) => {
-    const set = getFocusedSubtree(s.edges, s.focusedNodeId);
-    return set ? !(set.has(source) && set.has(target)) : false;
-  });
+  // Fades with either end in focus mode or Find (lib/mindmap/dim.ts). The selector
+  // returns a plain number, so this edge only re-renders when its fade actually
+  // changes (both sets are cached, so it's cheap). Out of focus it's also out of
+  // reach: no bar.
+  const findQuery = useFindStore(activeFindQuery);
+  const dimOpacity = useEditorStore((s) =>
+    edgeDim(source, target, getFocusedSubtree(s.edges, s.focusedNodeId), findMatchSet(s.nodes, findQuery)),
+  );
+  const dimmed = dimOpacity === FOCUS_DIM;
   // Every edge floats between (at most) 4 fixed docking points per node — each end
   // sits at the midpoint of whichever side of its node faces the other node, so the
   // connection rotates between those points as either end moves, instead of staying
@@ -199,7 +203,7 @@ export function MindmapEdge({
           fill="none"
           pointerEvents="none"
           data-export-hide
-          style={{ stroke: "var(--primary)", strokeOpacity: 0.2, strokeWidth: 8, strokeLinecap: "round", opacity: dimmed ? 0.12 : undefined }}
+          style={{ stroke: "var(--primary)", strokeOpacity: 0.2, strokeWidth: 8, strokeLinecap: "round", opacity: dimOpacity }}
         />
       )}
       <BaseEdge
@@ -208,7 +212,7 @@ export function MindmapEdge({
         markerStart={look.start ? `url(#${markerId})` : undefined}
         markerEnd={look.end ? `url(#${markerId})` : undefined}
         style={{
-          opacity: dimmed ? 0.12 : undefined,
+          opacity: dimOpacity,
           stroke: look.stroke,
           strokeWidth: look.strokeWidth,
           strokeDasharray: look.dash,
@@ -230,7 +234,7 @@ export function MindmapEdge({
             style={{
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               pointerEvents: "all",
-              opacity: dimmed ? 0.12 : undefined,
+              opacity: dimOpacity,
             }}
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}

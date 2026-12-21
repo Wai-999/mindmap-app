@@ -34,7 +34,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },
   { keys: ["⌘", "Delete"], description: "Delete only the idea — its ideas move up (Ctrl on Windows)" },
   { keys: ["⌥", "drag"], description: "Move an idea without its branch (Alt on Windows)" },
-  { keys: ["Esc"], description: "Deselect, or step out of focus mode" },
+  { keys: ["Esc"], description: "Deselect, or step out of Find or focus mode" },
   { keys: ["⌥", "F10"], description: "Go to the selected idea's toolbar (Alt+F10 on Windows)" },
   { keys: ["Right-click"], description: "Actions for an idea, a selection, a link or empty canvas" },
   { keys: ["⌘", "Z"], description: "Undo" },
@@ -43,6 +43,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["⌘", "C"], description: "Copy the selected ideas with their branches (⌘X cuts)" },
   { keys: ["⌘", "V"], description: "Paste — under the selected idea, or where the pointer is" },
   { keys: ["⌘", "D"], description: "Duplicate the selected ideas" },
+  { keys: ["⌘", "F"], description: "Find on the canvas — Enter for the next match, ⇧Enter the previous" },
   { keys: ["⌘", "S"], description: "Save now" },
   { keys: ["?"], description: "Show these keyboard shortcuts" },
 ];

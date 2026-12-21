@@ -31,6 +31,8 @@ import { connectToWithToast } from "@/lib/mindmap/connect-selected";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import { withSelectionAndDim } from "@/lib/mindmap/dim";
+import { activeFindQuery, findMatchSet, useFindStore } from "@/store/find-store";
 import { canDropOnCanvas } from "@/lib/mindmap/paste-text";
 import { pasteForeign } from "@/components/editor/keyboard/use-clipboard";
 import { blockerMessage, connectionBlocker, resolveConnectEnd } from "@/lib/mindmap/connections";
@@ -70,6 +72,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const edges = useEditorStore((s) => s.edges);
   const selectedNodeIds = useEditorStore((s) => s.selectedNodeIds);
   const focusedNodeId = useEditorStore((s) => s.focusedNodeId);
+  const findQuery = useFindStore(activeFindQuery);
   const readOnly = useEditorStore((s) => s.readOnly);
   const onNodesChange = useEditorStore((s) => s.onNodesChange);
   const onEdgesChange = useEditorStore((s) => s.onEdgesChange);
@@ -113,11 +116,14 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       });
       const viewport = getViewport();
       const { width, height, domNode } = flowStore.getState();
-      // A panel over the canvas's right edge (details) hides what is under it.
+      // A panel over the canvas's right edge (details) or a bar along its top (Find)
+      // hides what is under it.
+      const canvas = domNode?.getBoundingClientRect();
       const panel = document.querySelector('[data-covers-canvas="right"]')?.getBoundingClientRect();
-      const canvasRight = domNode?.getBoundingClientRect().right;
-      const coverRight = panel && canvasRight !== undefined ? Math.max(0, canvasRight - panel.left) : 0;
-      const center = revealCenter(boxes, viewport, { width, height }, { right: coverRight });
+      const bar = document.querySelector('[data-covers-canvas="top"]')?.getBoundingClientRect();
+      const coverRight = panel && canvas ? Math.max(0, canvas.right - panel.left) : 0;
+      const coverTop = bar && canvas ? Math.max(0, bar.bottom - canvas.top) : 0;
+      const center = revealCenter(boxes, viewport, { width, height }, { right: coverRight, top: coverTop });
       if (center) void setCenter(center.x, center.y, { zoom: viewport.zoom, duration: 300 });
     };
     frame = requestAnimationFrame(reveal);
@@ -263,9 +269,9 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
 
   // Cheap second pass (kept out of the normalization memo above so it doesn't re-run
   // on every selection change): mirror the store's selection onto React Flow's
-  // node.selected (so multi-drag moves the whole set together), and apply focus-mode
-  // dimming. focusedSet is the isolated node's hierarchy subtree; everything outside
-  // it dims and goes non-interactive, edges dim if either end is outside.
+  // node.selected (so multi-drag moves the whole set together), and fade what focus
+  // mode or Find leave out (lib/mindmap/dim.ts). focusedSet is the isolated node's
+  // hierarchy subtree; foundSet the ideas matching Find.
   const displayNodes = useMemo(() => {
     const selectedSet = new Set(selectedNodeIds);
     // Full store edges (not the collapse-filtered baseEdges) so the focused subtree is
@@ -273,20 +279,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
     // themselves (see mindmap-edge.tsx reading the same cached set) — only nodes need
     // their style set here.
     const focusedSet = getFocusedSubtree(edges, focusedNodeId);
-
-    return baseNodes.map((n) => {
-      const isSelected = selectedSet.has(n.id);
-      const dim = focusedSet ? !focusedSet.has(n.id) : false;
-      if (!isSelected && !dim && !n.selected && !n.style?.opacity) return n;
-      return {
-        ...n,
-        selected: isSelected,
-        style: dim
-          ? { ...n.style, opacity: 0.12, pointerEvents: "none" as const }
-          : { ...n.style, opacity: undefined, pointerEvents: undefined },
-      };
-    });
-  }, [baseNodes, edges, selectedNodeIds, focusedNodeId]);
+    return withSelectionAndDim(baseNodes, selectedSet, focusedSet, findMatchSet(nodes, findQuery));
+  }, [baseNodes, nodes, edges, selectedNodeIds, focusedNodeId, findQuery]);
 
   const handleConnect = useCallback(
     (connection: Connection) => {
