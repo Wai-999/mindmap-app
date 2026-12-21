@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -17,6 +18,7 @@ import { computeSubtreeLayout, computeTreeLayout } from "@/lib/mindmap/layout-tr
 import { getChildIds, getParentId } from "@/lib/mindmap/tree-utils";
 import { computeRadialLayout } from "@/lib/mindmap/layout-radial";
 import { collapseAllIds, expandAllIds } from "@/lib/mindmap/collapse-all";
+import { setSnapToGrid, useSnapToGrid } from "@/components/editor/use-snap-to-grid";
 import type { NodePositions } from "@/lib/mindmap/layout-tree";
 
 /**
@@ -40,6 +42,7 @@ export function LayoutMenu() {
   const applyLayout = useEditorStore((s) => s.applyLayout);
   const selectedNodeId = useEditorStore((s) => s.selectedNodeId);
   const focusedNodeId = useEditorStore((s) => s.focusedNodeId);
+  const snapToGrid = useSnapToGrid();
   const { fitView } = useReactFlow();
   // A branch = a selected idea that's part of a tree (has a parent or children).
   const branchId =
@@ -105,6 +108,11 @@ export function LayoutMenu() {
         >
           Collapse all
         </DropdownMenuItem>
+        {/* 2b-10: moved and resized ideas land on the dots — this device, every map. */}
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={snapToGrid} onCheckedChange={(on) => setSnapToGrid(on === true)}>
+          Snap to grid
+        </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

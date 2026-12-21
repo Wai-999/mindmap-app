@@ -42,6 +42,7 @@ import {
 import { stableStringify } from "@/lib/mindmap/canonical-content";
 import { clampEdgeLabel } from "@/lib/mindmap/edge-style";
 import { canFitToText, clampFontSize } from "@/lib/mindmap/node-style";
+import { alignPositions, distributePositions, withBranches, type AlignTo, type DistributeAxis, type Positions } from "@/lib/mindmap/arrange";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
 // "blocked": the server refused the content itself (400 invalid / 413 too large);
@@ -289,6 +290,10 @@ interface EditorState {
   // `mode` (when given) is stamped onto every affected root's data.layout in the same
   // step, so branch lines dock the way that layout reads (see edge-docking.ts).
   applyLayout: (positions: Record<string, { x: number; y: number }>, mode?: "LR" | "TB" | "radial") => void;
+  // Arrange (2b-10): line the selected ideas up, or space them evenly (3+). Each is
+  // one undo step; each moved idea's branch goes along. False when nothing moved.
+  alignSelected: (to: AlignTo) => boolean;
+  distributeSelected: (axis: DistributeAxis) => boolean;
   // Wholesale swap for import — unlike loadMindmap, this is a real edit: it commits
   // history (so import is one Undo away) and marks the canvas dirty for autosave,
   // rather than treating the new content as "just synced from the server."
@@ -578,6 +583,19 @@ function applyHistorySnapshot(
     dirty: true,
     revision: state.revision + 1,
   };
+}
+
+// Arrange (2b-10): the selected ideas that are showing move where `plan` puts them,
+// their branches along with them, as one undo step (applyLayout).
+function arrangeSelected(plan: (nodes: MindmapNode[], ids: string[]) => Positions): boolean {
+  const { nodes, edges, selectedNodeIds, readOnly, applyLayout } = useEditorStore.getState();
+  if (readOnly) return false;
+  const hidden = getHiddenIds(nodes, edges);
+  const ids = selectedNodeIds.filter((id) => !hidden.has(id));
+  const moved = plan(nodes, ids);
+  if (Object.keys(moved).length === 0) return false;
+  applyLayout(withBranches(nodes, edges, ids, moved));
+  return true;
 }
 
 export const useEditorStore = create<EditorState>()(
@@ -1804,6 +1822,9 @@ export const useEditorStore = create<EditorState>()(
         revision: s.revision + 1,
       }));
     },
+
+    alignSelected: (to) => arrangeSelected((nodes, ids) => alignPositions(nodes, ids, to)),
+    distributeSelected: (axis) => arrangeSelected((nodes, ids) => distributePositions(nodes, ids, axis)),
 
     replaceContent: (nodes, edges, title) => {
       const state = get();

@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
 import {
+  AlignStartVertical,
   CirclePlus,
   ClipboardPaste,
   Copy,
@@ -32,6 +33,9 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useEditorStore } from "@/store/editor-store";
@@ -43,6 +47,7 @@ import {
   shiftKeyLabel,
 } from "@/components/editor/keyboard/use-clipboard";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
+import { ARRANGE_GROUPS, useShowingSelectedCount } from "@/components/editor/toolbar/arrange-menu";
 import { deleteNodesOnlyWithUndo, deleteNodeWithUndo, deleteSelectedWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
@@ -263,6 +268,7 @@ function SelectionItems({ count, endpoint }: { count: number; endpoint: string |
           <Spline /> Connect selected <Shortcut>L</Shortcut>
         </ContextMenuItem>
       )}
+      {!readOnly && <ArrangeSubmenu />}
       <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste={false} />
       {!readOnly && (
         <>
@@ -274,6 +280,34 @@ function SelectionItems({ count, endpoint }: { count: number; endpoint: string |
       )}
     </>
   );
+}
+
+// Arrange ▸ (2b-10): the dock's Arrange choices, for the selection under the pointer.
+function ArrangeSubmenu() {
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger>
+        <AlignStartVertical /> Arrange
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent>
+        <ArrangeSubmenuItems />
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  );
+}
+
+function ArrangeSubmenuItems() {
+  const count = useShowingSelectedCount();
+  return ARRANGE_GROUPS.map((group, i) => (
+    <Fragment key={i}>
+      {i > 0 && <ContextMenuSeparator />}
+      {group.map(({ label, icon: Icon, needs, run }) => (
+        <ContextMenuItem key={label} disabled={count < needs} onSelect={run}>
+          <Icon /> {label}
+        </ContextMenuItem>
+      ))}
+    </Fragment>
+  ));
 }
 
 function CanvasItems({ at, endpoint }: { at: { x: number; y: number }; endpoint: string | undefined }) {

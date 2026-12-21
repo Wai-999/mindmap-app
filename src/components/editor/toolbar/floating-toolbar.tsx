@@ -14,6 +14,7 @@ import { NodeIconPicker } from "@/components/editor/nodes/node-icon-picker";
 import { InsertMenu } from "@/components/editor/toolbar/insert-menu";
 import { LayoutMenu } from "@/components/editor/toolbar/layout-menu";
 import { DockMoreMenu } from "@/components/editor/toolbar/dock-more-menu";
+import { ArrangeMenu } from "@/components/editor/toolbar/arrange-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +71,7 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
           <ToolbarButton label="Connect selected (L)" onClick={() => connectSelectedWithToast()}>
             <Spline className="size-4" />
           </ToolbarButton>
+          <ArrangeMenu />
           <NodeColorPicker nodeId={selectedNodeId} bulk />
           <ToolbarButton label="Delete selected" onClick={deleteSelectedWithUndo} destructive>
             <Trash2 className="size-4" />

@@ -4,6 +4,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 
 import { MindmapCanvas } from "@/components/editor/mindmap-canvas";
 import { useEditorStore } from "@/store/editor-store";
+import { setSnapToGrid } from "@/components/editor/use-snap-to-grid";
 import type { MindmapNode } from "@/types/mindmap";
 
 // What 2b-9 hands React Flow — the parts jsdom can't act out (no wheel, no layout):
@@ -35,6 +36,8 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   seen.props = [];
+  setSnapToGrid(false);
+  localStorage.clear();
 });
 
 const node = (id: string): MindmapNode => ({ id, type: "mindmapNode", position: { x: 0, y: 0 }, data: { label: id } });
@@ -74,5 +77,25 @@ describe("the canvas's view settings", () => {
     renderCanvas();
     expect(last().minZoom).toBe(0.1);
     expect(last().maxZoom).toBe(2);
+  });
+});
+
+describe("snapping (2b-10)", () => {
+  it("off until turned on in the Tidy menu; then on a 20 grid", () => {
+    renderCanvas();
+    expect(last().snapToGrid).toBe(false);
+    act(() => setSnapToGrid(true));
+    expect(last().snapToGrid).toBe(true);
+    expect(last().snapGrid).toEqual([20, 20]);
+  });
+
+  it("the dots sit on the grid, so snapped ideas land on them", () => {
+    renderCanvas();
+    const pattern = document.querySelector("pattern")!;
+    const dot = pattern.querySelector("circle")!;
+    expect(pattern.getAttribute("width")).toBe("20");
+    // Dot centre = −shift + its radius: 0 → on multiples of 20, at zoom 1.
+    const shift = Number(/translate\(-([\d.]+),/.exec(pattern.getAttribute("patternTransform") ?? "")?.[1]);
+    expect(Number(dot.getAttribute("cx")) - shift).toBe(0);
   });
 });

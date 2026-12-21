@@ -44,6 +44,7 @@ import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from "@/lib/mindmap/viewport-memory";
 import { useSpacePan, useViewportMemory, useZoomToListener } from "@/components/editor/use-canvas-view";
+import { SNAP_GRID, useSnapToGrid } from "@/components/editor/use-snap-to-grid";
 import { cn } from "@/lib/utils";
 
 // What a drag in progress carries along (2a-8): the dragged idea's unselected
@@ -87,6 +88,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const rememberView = useViewportMemory();
   useZoomToListener();
   const spacePan = useSpacePan();
+  // Snap to grid (2b-10), a per-device choice in the Tidy menu.
+  const snapToGrid = useSnapToGrid();
   const connectAt = useEditorStore((s) => s.connectAt);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
@@ -499,6 +502,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       // nodesDraggable above).
       panActivationKeyCode={null}
       panOnScroll={spacePan}
+      snapToGrid={snapToGrid}
+      snapGrid={SNAP_GRID}
       minZoom={CANVAS_MIN_ZOOM}
       maxZoom={CANVAS_MAX_ZOOM}
       proOptions={{ hideAttribution: true }}
@@ -517,7 +522,9 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       )}
       {/* The selected idea's floating tools (portalled into the canvas layer). */}
       <SelectionMiniToolbar />
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
+      {/* The dots sit on multiples of the grid, so snapped ideas land on them (React
+          Flow centres each dot in its tile unless offset by half the dot's size). */}
+      <Background variant={BackgroundVariant.Dots} gap={SNAP_GRID} size={1} offset={0.5} />
       <Controls showInteractive={false} />
       <MiniMap
         pannable

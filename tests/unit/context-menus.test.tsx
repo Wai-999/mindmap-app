@@ -201,7 +201,7 @@ describe("selection menu", () => {
     rightClick(screen.getByTestId("node-b"));
     expect(st().selectedNodeIds).toEqual(["b", "c"]);
     expect(screen.getByText("2 ideas selected")).toBeTruthy();
-    expect(items()).toEqual(["Connect selected L", "Cut Ctrl+X", "Copy Ctrl+C", "Duplicate Ctrl+D", "Delete selected Del"]);
+    expect(items()).toEqual(["Connect selected L", "Arrange", "Cut Ctrl+X", "Copy Ctrl+C", "Duplicate Ctrl+D", "Delete selected Del"]);
     pick(/Connect selected/);
     expect(st().edges.some((e) => e.data?.kind === "link")).toBe(true);
 
