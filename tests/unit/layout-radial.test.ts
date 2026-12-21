@@ -76,18 +76,16 @@ describe("computeRadialLayout", () => {
       );
     });
 
-    it("separates two clusters' centers with no overlap", () => {
-      const soloPositions = computeRadialLayout(nodes, edges);
-      const soloRadius = radiusOf(soloPositions, "a");
-
+    it("keeps two clusters apart: no card of one touches a card of the other", () => {
+      // Both roots start on the same spot; the second cluster has to move clear.
       const positions = computeRadialLayout(forestNodes, forestEdges);
-      const centerDistance = Math.hypot(
-        positions.root2.x - positions.root.x,
-        positions.root2.y - positions.root.y,
-      );
-      // Clusters must be far enough apart that their outer rings (radius soloRadius
-      // here) don't visually touch.
-      expect(centerDistance).toBeGreaterThan(2 * soloRadius);
+      const box = (id: string) => ({ x: positions[id].x, y: positions[id].y, w: 180, h: 44 });
+      for (const a of ["root", "a", "b", "a1"].map(box)) {
+        for (const b of ["root2", "c1"].map(box)) {
+          const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+          expect(apart).toBe(true);
+        }
+      }
     });
   });
 });

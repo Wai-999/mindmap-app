@@ -1,23 +1,32 @@
 import { tree as d3Tree, stratify } from "d3-hierarchy";
 
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
-import { getParentId, getChildIds, getRootNodes, getSubtreeIds } from "@/lib/mindmap/tree-utils";
-import { getNodeBranchSide } from "@/lib/mindmap/branch-side";
+import { getParentId, getChildIds, getSubtreeIds, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
+import { getNodeBranchSide, sideOf } from "@/lib/mindmap/branch-side";
 import { getNodeSize } from "@/lib/mindmap/node-size";
+import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
+import {
+  classifyRoots,
+  placeSatellites,
+  placeTrees,
+  sizeLookup as boxSizeLookup,
+  type NodePositions,
+} from "@/lib/mindmap/layout-forest";
 
 export type LayoutDirection = "LR" | "TB";
-export type NodePositions = Record<string, { x: number; y: number }>;
+export type { NodePositions };
 
-// Pitches for default-size cards (unchanged from before sizes were considered, so a
-// map of ordinary cards tidies exactly as it always did) ...
-const DEPTH_SPACING = 260; // distance between generations
-const SIBLING_SPACING = 90; // distance between siblings at the same depth
-// ... and the clear space kept when real sizes need more than that: a wide root or a
-// long label must not overlap its children (branch lines would hook backwards into
-// them), and in a top-to-bottom tree 180px-wide siblings must not sit 90px apart.
+// Generations: at least this pitch for ordinary cards (as always), and never less than
+// the previous generation's widest card plus a clear gap — a wide root or a long label
+// must not overlap its children (branch lines would hook backwards into them).
+const DEPTH_SPACING = 260;
 const MIN_DEPTH_GAP = 80;
-const MIN_BREADTH_GAP = 24;
-const FOREST_GAP = 80; // clear space between unrelated primary ideas' trees, along the breadth axis
+// Box-to-box gaps along the breadth axis. Siblings: 46 keeps ordinary 44px cards at
+// their familiar 90px pitch and leaves room for a selected card's "+ above/below"
+// buttons (they sit 36px out). Cousins (neighbours under different parents) get more,
+// so each family reads as a group.
+export const SIBLING_GAP = 46;
+export const COUSIN_GAP = 64;
 
 interface FlatNode {
   id: string;
@@ -67,15 +76,13 @@ function layoutOneTree(
   );
 
   // Breadth: with a 1px node size, d3 places neighbours exactly `separation` px apart
-  // (centre to centre) — the default-card pitch, or more when the two cards' own
-  // half-extents plus a gap need it. Cousins keep d3's customary double spacing.
+  // centre to centre — their half-extents plus the sibling or cousin gap.
   const layout = d3Tree<FlatNode>()
     .nodeSize([1, 1])
-    .separation((a, b) =>
-      Math.max(
-        SIBLING_SPACING * (a.parent === b.parent ? 1 : 2),
-        (sizeOf(a.data.id).breadth + sizeOf(b.data.id).breadth) / 2 + MIN_BREADTH_GAP,
-      ),
+    .separation(
+      (a, b) =>
+        (sizeOf(a.data.id).breadth + sizeOf(b.data.id).breadth) / 2 +
+        (a.parent === b.parent ? SIBLING_GAP : COUSIN_GAP),
     );
   const laidOut = layout(stratified);
 
@@ -113,10 +120,16 @@ function layoutOneTree(
 // structure every time. Falls back to the plain single-direction layout when the root
 // has no left children at all — the overwhelmingly common case, and one extra
 // full layoutOneTree call isn't worth paying for when it wouldn't change anything.
-function layoutOneTreeLR(rootId: string, subNodes: MindmapNode[], subEdges: MindmapEdge[]): NodePositions {
+// `forcedLeft` (the balanced layout) overrides which direct children go left.
+function layoutOneTreeLR(
+  rootId: string,
+  subNodes: MindmapNode[],
+  subEdges: MindmapEdge[],
+  forcedLeft?: Set<string>,
+): NodePositions {
   const directChildIds = getChildIds(subEdges, rootId);
-  const leftChildIds = directChildIds.filter(
-    (id) => getNodeBranchSide(subNodes, subEdges, id) === "left",
+  const leftChildIds = directChildIds.filter((id) =>
+    forcedLeft ? forcedLeft.has(id) : getNodeBranchSide(subNodes, subEdges, id) === "left",
   );
   if (leftChildIds.length === 0) return layoutOneTree(subNodes, subEdges, "LR");
 
@@ -148,53 +161,174 @@ function layoutOneTreeLR(rootId: string, subNodes: MindmapNode[], subEdges: Mind
   return positions;
 }
 
-// Reingold–Tilford tree layout (d3-hierarchy). Mindmaps are a forest of strict trees
-// (multiple independent primary ideas are allowed), so each root's subtree is laid out
-// independently with the same single-tree primitive, then the trees are stacked along
-// the breadth axis with a gap so unrelated primary ideas never overlap.
+function leafCount(edges: MindmapEdge[], id: string): number {
+  const children = getChildIds(edges, id);
+  return children.length === 0 ? 1 : children.reduce((sum, c) => sum + leafCount(edges, c), 0);
+}
+
+/**
+ * "Balanced": the root's branches split between right and left so both sides carry
+ * about the same number of end ideas — biggest branches first, each onto the lighter
+ * side (right on a tie). Within a side, branches keep their on-screen order.
+ */
+export function balancedLeftIds(rootId: string, edges: MindmapEdge[]): Set<string> {
+  const children = getChildIds(edges, rootId).map((id, index) => ({ id, index, leaves: leafCount(edges, id) }));
+  children.sort((a, b) => b.leaves - a.leaves || a.index - b.index);
+  const left = new Set<string>();
+  let right = 0;
+  let leftLeaves = 0;
+  for (const c of children) {
+    if (leftLeaves < right) {
+      left.add(c.id);
+      leftLeaves += c.leaves;
+    } else right += c.leaves;
+  }
+  return left;
+}
+
+function subtree(nodes: MindmapNode[], edges: MindmapEdge[], rootId: string) {
+  const ids = new Set(getSubtreeIds(edges, rootId));
+  return {
+    subNodes: nodes.filter((n) => ids.has(n.id)),
+    subEdges: edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+  };
+}
+
+function translate(positions: NodePositions, dx: number, dy: number): NodePositions {
+  const out: NodePositions = {};
+  for (const [id, p] of Object.entries(positions)) out[id] = { x: p.x + dx, y: p.y + dy };
+  return out;
+}
+
+// Reingold–Tilford tree layout (d3-hierarchy) for every tree on the map. Each tree is
+// laid out around its own root, which stays where it is; trees then move apart only
+// where they'd overlap (layout-forest.ts). Childless sticky notes, text, images and
+// files stay put, and childless items linked to a tree keep their place beside it.
 export function computeTreeLayout(
   nodes: MindmapNode[],
   edges: MindmapEdge[],
   direction: LayoutDirection = "LR",
+  options: { balanced?: boolean } = {},
 ): NodePositions {
-  const roots = getRootNodes(nodes, edges);
-  if (roots.length === 0) return {};
+  const { trees, satellites } = classifyRoots(nodes, edges);
+  if (trees.length === 0 && satellites.length === 0) return {};
 
-  const positions: NodePositions = {};
-  let cursor = 0;
+  const laidOut = trees.map((root) => {
+    const { subNodes, subEdges } = subtree(nodes, edges, root.id);
+    const relative =
+      direction === "LR"
+        ? layoutOneTreeLR(root.id, subNodes, subEdges, options.balanced ? balancedLeftIds(root.id, subEdges) : undefined)
+        : layoutOneTree(subNodes, subEdges, direction);
+    const at = relative[root.id];
+    return { rootId: root.id, positions: translate(relative, root.position.x - at.x, root.position.y - at.y) };
+  });
 
-  for (const root of roots) {
-    const ids = new Set(getSubtreeIds(edges, root.id));
+  const axis = direction === "LR" ? "y" : "x";
+  const sizeOf = boxSizeLookup(nodes);
+  const positions = placeTrees(laidOut, axis, sizeOf);
+  return { ...positions, ...placeSatellites(satellites, positions, nodes, axis, sizeOf, SIBLING_GAP) };
+}
+
+/**
+ * "Tidy selected branch": lays out just this idea's branch in its tree's direction (a
+ * left branch grows left), with the idea itself staying put, then slides the
+ * neighbouring branches — at this level and every level up — just far enough that
+ * nothing overlaps. Everything else stays where it is. A whole tree when it's a root;
+ * radial trees are re-done whole (a part of a ring has no meaning on its own).
+ */
+export function computeSubtreeLayout(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  nodeId: string,
+  radial: (nodes: MindmapNode[], edges: MindmapEdge[]) => NodePositions,
+): NodePositions {
+  const node = nodes.find((n) => n.id === nodeId);
+  if (!node) return {};
+  const mode = getTreeLayoutModes(nodes, edges).get(nodeId) ?? "LR";
+  let rootId = nodeId;
+  for (let p = getParentId(edges, rootId); p; p = getParentId(edges, rootId)) rootId = p;
+
+  if (rootId === nodeId || mode === "radial") {
+    // The whole tree, plus the childless items linked to it so they come along.
+    const ids = new Set(getSubtreeIds(edges, rootId));
+    for (const e of edges) {
+      if (isHierarchyEdge(e)) continue;
+      for (const [from, to] of [[e.source, e.target], [e.target, e.source]]) {
+        if (ids.has(from) && getParentId(edges, to) === null && getChildIds(edges, to).length === 0) ids.add(to);
+      }
+    }
     const subNodes = nodes.filter((n) => ids.has(n.id));
     const subEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
-
-    const subPositions =
-      direction === "LR"
-        ? layoutOneTreeLR(root.id, subNodes, subEdges)
-        : layoutOneTree(subNodes, subEdges, direction);
-
-    // This tree's breadth span, edge to edge (top-left corners plus each card's extent).
-    const sizeOf = sizeLookup(subNodes, direction);
-    let breadthMin = Infinity;
-    let breadthMax = -Infinity;
-    for (const [id, pos] of Object.entries(subPositions)) {
-      const start = direction === "LR" ? pos.y : pos.x;
-      breadthMin = Math.min(breadthMin, start);
-      breadthMax = Math.max(breadthMax, start + sizeOf(id).breadth);
-    }
-
-    // The breadth axis is `y` for LR (siblings spread vertically) and `x` for TB
-    // (siblings spread horizontally) — offset only that axis so every tree's root
-    // still starts at depth 0 on the other axis.
-    for (const [id, pos] of Object.entries(subPositions)) {
-      positions[id] =
-        direction === "LR"
-          ? { x: pos.x, y: pos.y - breadthMin + cursor }
-          : { x: pos.x - breadthMin + cursor, y: pos.y };
-    }
-
-    cursor += breadthMax - breadthMin + FOREST_GAP;
+    return mode === "radial" ? radial(subNodes, subEdges) : computeTreeLayout(subNodes, subEdges, mode);
   }
 
-  return positions;
+  const { subNodes, subEdges } = subtree(nodes, edges, nodeId);
+  const mirrored = mode === "LR" && getNodeBranchSide(nodes, edges, nodeId) === "left";
+  const relative = layoutOneTree(subNodes, subEdges, mode, mirrored);
+  const at = relative[nodeId];
+  const branch = translate(relative, node.position.x - at.x, node.position.y - at.y);
+  return { ...branch, ...clearNeighbours(nodes, edges, nodeId, branch, mode === "LR" ? "y" : "x") };
+}
+
+// Walks up from the re-laid branch: at each level, siblings after it (along the
+// breadth axis) move forward and siblings before it move back, each with its whole
+// subtree, by exactly what they're short of clearing it. Returns only what moved.
+function clearNeighbours(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  branchId: string,
+  branch: NodePositions,
+  axis: "x" | "y",
+): NodePositions {
+  const pos: NodePositions = Object.fromEntries(nodes.map((n) => [n.id, { ...n.position }]));
+  Object.assign(pos, branch);
+  const sizes = new Map(nodes.map((n) => [n.id, getNodeSize(n)]));
+  const extent = (id: string) => (axis === "y" ? sizes.get(id)!.height : sizes.get(id)!.width);
+  const range = (rootId: string) => {
+    const ids = getSubtreeIds(edges, rootId);
+    return {
+      ids,
+      min: Math.min(...ids.map((id) => pos[id][axis])),
+      max: Math.max(...ids.map((id) => pos[id][axis] + extent(id))),
+    };
+  };
+  const moved = new Set<string>();
+  const move = (ids: string[], by: number) => {
+    for (const id of ids) {
+      pos[id] = { ...pos[id], [axis]: pos[id][axis] + by };
+      moved.add(id);
+    }
+  };
+
+  let current = branchId;
+  for (let parent = getParentId(edges, current); parent; parent = getParentId(edges, current)) {
+    const parentNode = { position: pos[parent], id: parent } as MindmapNode;
+    const side = (id: string) => sideOf({ position: pos[id], id } as MindmapNode, parentNode);
+    const isRootLevel = getParentId(edges, parent) === null;
+    const siblings = getChildIds(edges, parent).filter(
+      (id) => id !== current && (axis === "x" || !isRootLevel || side(id) === side(current)),
+    );
+    const at = pos[current][axis];
+    const own = range(current);
+
+    let edge = own.max;
+    for (const id of siblings.filter((s) => pos[s][axis] > at).sort((a, b) => pos[a][axis] - pos[b][axis])) {
+      const r = range(id);
+      const by = Math.max(0, edge + COUSIN_GAP - r.min);
+      if (by > 0) move(r.ids, by);
+      edge = Math.max(edge, r.max + by);
+    }
+    edge = own.min;
+    for (const id of siblings.filter((s) => pos[s][axis] <= at).sort((a, b) => pos[b][axis] - pos[a][axis])) {
+      const r = range(id);
+      const by = Math.max(0, r.max + COUSIN_GAP - edge);
+      if (by > 0) move(r.ids, -by);
+      edge = Math.min(edge, r.min - by);
+    }
+    current = parent;
+  }
+
+  const out: NodePositions = {};
+  for (const id of moved) out[id] = pos[id];
+  return out;
 }

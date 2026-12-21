@@ -186,3 +186,7 @@ export function labelFontSize(node: LabelSizeInput, opts: { text?: string; fitte
 export function effectiveFontSize(node: LabelSizeInput, opts: { text?: string; fitted?: number } = {}): number {
   return labelFontSize(node, opts) ?? PRESET_FONT_PX[node.data.size ?? "medium"];
 }
+
+// An image node's width before anyone resizes it (it's content-sized at this preset).
+// Shared by the node renderer and the layout maths (node-size.ts).
+export const SIZE_IMAGE_WIDTH: Record<NodeSize, number> = { small: 150, medium: 240, large: 360 };

@@ -15,6 +15,7 @@ import {
   labelFontSize,
   readableTextColor,
   stickyTextCentered,
+  SIZE_IMAGE_WIDTH,
 } from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
 import { myanmarTextProps } from "@/lib/i18n/script";
@@ -210,7 +211,6 @@ const SIZE_WIDTH: Record<NodeSize, string> = {
 const SIZE_PAD: Record<NodeSize, string> = { small: "px-3 py-1.5", medium: "px-4 py-2.5", large: "px-5 py-3.5" };
 // Rendered display width (px) of a standalone image node at each size — height is
 // derived from the image's own aspect ratio (object-contain, capped max-height).
-const SIZE_IMAGE_WIDTH: Record<NodeSize, number> = { small: 150, medium: 240, large: 360 };
 
 function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // Selection is driven entirely by our own store (selectedNodeId), not React Flow's
