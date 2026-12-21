@@ -10,11 +10,14 @@ import { getChildIds, getDescendantIds } from "@/lib/mindmap/tree-utils";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import {
+  boldPatch,
   dynamicFontSize,
   effectiveFontSize,
+  LABEL_ALIGN_CLASS,
+  labelAlign,
   labelFontSize,
+  labelWeightClass,
   readableTextColor,
-  stickyTextCentered,
   SIZE_IMAGE_WIDTH,
 } from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
@@ -250,6 +253,10 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   const fileOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fileOnly ?? false);
   const textOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.textOnly ?? false);
   const sticky = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.sticky ?? false);
+  // Bold and alignment (2b-7): absent keeps each kind's own look.
+  const bold = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.bold);
+  const align = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.align);
+  const weightClass = labelWeightClass({ bold });
   // Explicit dimensions once an image node has been manually resized (the corner
   // handles below write these top-level props via onNodesChange). Undefined until
   // first resize — the node is content-sized (image at its preset width) up to
@@ -350,7 +357,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     polygonRowRef,
     dynamicFontSize(polygonBoxHeight),
     isPolygonCard && explicitFontSize == null,
-    `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}`,
+    `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}|${bold ?? ""}`,
   );
 
   function commitEdit(rawText: string) {
@@ -364,6 +371,13 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
       return;
     }
     updateNodeLabel(id, text);
+  }
+
+  // ⌘B / Ctrl+B while typing a label: bold for the whole idea (labels are plain text).
+  function toggleBold() {
+    const state = useEditorStore.getState();
+    const node = state.nodes.find((n) => n.id === id);
+    if (node) state.updateNodeStyle(id, boldPatch(node.data));
   }
 
   // Shared by both render paths: the four invisible border strips that let a
@@ -532,6 +546,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     // staying frozen at the small/medium/large preset (same treatment as the
     // main card render path below) — unless the user has set an explicit size.
     const fontSize = labelFontSize(sizeInput);
+    const textAlignClass = LABEL_ALIGN_CLASS[labelAlign({ align, textOnly: true, label })];
     return (
       <div
         {...hoverProps}
@@ -562,8 +577,11 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
               "leading-snug whitespace-pre-wrap outline-none",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : cn("min-w-[4ch]", SIZE_WIDTH[size]),
+              textAlignClass,
+              weightClass,
             )}
             onCommit={commitEdit}
+            onToggleBold={toggleBold}
           />
         ) : (
           <span
@@ -572,6 +590,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
               "block leading-snug break-words whitespace-pre-wrap",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
+              textAlignClass,
+              weightClass,
               !label && "text-muted-foreground italic",
               myanmar.className,
             )}
@@ -605,7 +625,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     // A sized note (every new one is 180×180) fits its text to the paper; an old
     // content-sized note keeps its S/M/L preset. An explicit text size wins.
     const fontSize = labelFontSize(sizeInput, { text });
-    const centered = stickyTextCentered(text);
+    const stickyAlign = labelAlign({ align, sticky: true, label }, text);
     const ring = remoteSelectors[0]
       ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
       : selected
@@ -626,7 +646,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     };
     const labelClass = cn(
       "block w-full leading-snug break-words whitespace-pre-wrap",
-      centered ? "text-center" : "text-left",
+      LABEL_ALIGN_CLASS[stickyAlign],
+      weightClass,
       !fontSize && SIZE_TEXT[size],
       !hasExplicitSize && SIZE_WIDTH[size],
     );
@@ -673,6 +694,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
               setLiveText(null);
               commitEdit(t);
             }}
+            onToggleBold={toggleBold}
           />
         ) : (
           <span
@@ -696,6 +718,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   }
 
   const isPolygon = POLYGON_SHAPES.has(shape);
+  const cardAlignClass = LABEL_ALIGN_CLASS[labelAlign({ align, shape, label })];
   // Same explicit-dimensions convention as the image node above: undefined until the
   // card is manually resized (the corner handles below), content-sized via the
   // S/M/L preset up to that point. Once resized, the preset's own min/max-width
@@ -859,16 +882,19 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             polygon={isPolygon}
             className={cn(
               "min-w-[2ch] flex-1 leading-snug whitespace-pre-wrap outline-none",
-              isPolygon && "text-center",
+              cardAlignClass,
+              weightClass,
             )}
             onCommit={commitEdit}
+            onToggleBold={toggleBold}
           />
         ) : (
           <span
             lang={myanmar.lang}
             className={cn(
               "flex-1 leading-snug break-words whitespace-pre-wrap",
-              isPolygon && "text-center",
+              cardAlignClass,
+              weightClass,
               !label && "text-muted-foreground italic",
               myanmarTextProps(label, { polygon: isPolygon }).className,
             )}

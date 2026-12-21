@@ -1,12 +1,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ALargeSmall, Minus, Plus } from "lucide-react";
+import { ALargeSmall, AlignCenter, AlignLeft, AlignRight, Bold, Minus, Plus } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/store/editor-store";
-import { clampFontSize, effectiveFontSize, MAX_FONT_SIZE, MIN_FONT_SIZE } from "@/lib/mindmap/node-style";
+import {
+  alignPatch,
+  boldPatch,
+  clampFontSize,
+  effectiveFontSize,
+  labelAlign,
+  labelBold,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
+  type LabelAlign,
+} from "@/lib/mindmap/node-style";
+import { modKeyLabel } from "@/components/editor/keyboard/use-clipboard";
+import { cn } from "@/lib/utils";
+
+const ALIGNS: Array<{ value: LabelAlign; label: string; Icon: typeof AlignLeft }> = [
+  { value: "left", label: "Align left", Icon: AlignLeft },
+  { value: "center", label: "Align center", Icon: AlignCenter },
+  { value: "right", label: "Align right", Icon: AlignRight },
+];
 
 const STEP = 2;
 
@@ -39,6 +57,7 @@ function useDrawnFontPx(nodeId: string, fallback: number): number {
 // "Aa" shows the size you see: "18" once set, "Auto · 32" while the node sizes its
 // own text. − / + step from that size (the first + on a 40px auto label gives 42),
 // and a typed size is taken as-is within 10–64.
+// Below the size: Bold and alignment for the whole label (2b-7), each one undo step.
 export function NodeTextSizePicker({ nodeId }: { nodeId: string }) {
   const node = useEditorStore((s) => s.nodes.find((n) => n.id === nodeId));
   const updateNodeStyle = useEditorStore((s) => s.updateNodeStyle);
@@ -67,7 +86,7 @@ export function NodeTextSizePicker({ nodeId }: { nodeId: string }) {
           variant="ghost"
           className="h-8 gap-1 rounded-full px-2 text-xs font-medium tabular-nums"
           aria-label={`Text size: ${display}`}
-          title="Text size"
+          title="Text size, bold and alignment"
         >
           <ALargeSmall className="size-4" />
           <span className="whitespace-nowrap">{display}</span>
@@ -116,6 +135,41 @@ export function NodeTextSizePicker({ nodeId }: { nodeId: string }) {
             <Plus className="size-3.5" />
           </Button>
         </div>
+        {node && (
+          <div className="mt-1 flex items-center justify-center gap-0.5 border-t pt-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn("size-8", labelBold(node.data) && PRESSED)}
+              aria-pressed={labelBold(node.data)}
+              aria-label="Bold"
+              title={`Bold (${modKeyLabel()}B)`}
+              onClick={() => updateNodeStyle(nodeId, boldPatch(node.data))}
+            >
+              <Bold className="size-3.5" />
+            </Button>
+            <div className="bg-border mx-0.5 h-5 w-px" aria-hidden />
+            {ALIGNS.map(({ value, label, Icon }) => {
+              const on = labelAlign(node.data) === value;
+              return (
+                <Button
+                  key={value}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={cn("size-8", on && PRESSED)}
+                  aria-pressed={on}
+                  aria-label={label}
+                  title={label}
+                  onClick={() => updateNodeStyle(nodeId, alignPatch(node.data, value))}
+                >
+                  <Icon className="size-3.5" />
+                </Button>
+              );
+            })}
+          </div>
+        )}
         {explicit != null && (
           <button
             type="button"
@@ -129,3 +183,5 @@ export function NodeTextSizePicker({ nodeId }: { nodeId: string }) {
     </Popover>
   );
 }
+
+const PRESSED = "bg-accent text-accent-foreground";

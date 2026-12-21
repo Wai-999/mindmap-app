@@ -29,6 +29,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["Enter"], description: "Add a sibling idea" },
   { keys: ["⇧", "Enter"], description: "New line while editing an idea's text" },
   { keys: ["F2"], description: "Rename the selected idea" },
+  { keys: ["⌘", "B"], description: "Bold — the whole idea while typing its text; in a note, the selected words" },
   { keys: ["L"], description: "Connect the selected ideas — with one selected, click the idea to link it to" },
   { keys: ["Enter"], description: "Label the selected link (or double-click it; F2 too)" },
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },

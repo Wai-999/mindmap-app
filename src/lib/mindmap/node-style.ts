@@ -1,4 +1,5 @@
 import { hasMyanmar } from "@/lib/i18n/script";
+import { POLYGON_SHAPES } from "@/lib/mindmap/shapes";
 import type { MindmapNodeData, NodeSize } from "@/types/mindmap";
 
 // Text size that actually tracks a node's own rendered height, rather than staying
@@ -190,3 +191,54 @@ export function effectiveFontSize(node: LabelSizeInput, opts: { text?: string; f
 // An image node's width before anyone resizes it (it's content-sized at this preset).
 // Shared by the node renderer and the layout maths (node-size.ts).
 export const SIZE_IMAGE_WIDTH: Record<NodeSize, number> = { small: 150, medium: 240, large: 360 };
+
+// ── Bold and alignment (2b-7) ───────────────────────────────────────────────────
+// The whole label, never part of it (labels are plain text). Absent fields keep
+// each kind's own look, so maps made before this draw exactly as they did.
+
+export type LabelAlign = "left" | "center" | "right";
+export const LABEL_ALIGN_CLASS: Record<LabelAlign, string> = {
+  left: "text-left",
+  center: "text-center",
+  right: "text-right",
+};
+
+type LabelLookData = Pick<MindmapNodeData, "bold" | "align" | "sticky" | "textOnly" | "shape" | "label">;
+
+/** Whether the label is drawn bold: a sticky's text is bold unless turned off. */
+export function labelBold(data: Pick<MindmapNodeData, "bold" | "sticky">): boolean {
+  return data.bold ?? !!data.sticky;
+}
+
+/** The weight class for an explicit choice; none (the kind's own) when unset. */
+export function labelWeightClass(data: Pick<MindmapNodeData, "bold">): string | undefined {
+  return data.bold === true ? "font-semibold" : data.bold === false ? "font-normal" : undefined;
+}
+
+function isLabelAlign(value: unknown): value is LabelAlign {
+  return value === "left" || value === "center" || value === "right";
+}
+
+/** Each kind's own alignment; null on a sticky, where it follows the text's length. */
+function fixedDefaultAlign(data: LabelLookData): LabelAlign | null {
+  if (data.sticky) return null;
+  if (!data.textOnly && data.shape && POLYGON_SHAPES.has(data.shape)) return "center";
+  return "left";
+}
+
+/** How the label is aligned now (`text`: a sticky's live text while typing). */
+export function labelAlign(data: LabelLookData, text: string = data.label): LabelAlign {
+  if (isLabelAlign(data.align)) return data.align;
+  return fixedDefaultAlign(data) ?? (stickyTextCentered(text) ? "center" : "left");
+}
+
+/** The style change for "Bold" / ⌘B: flips it, storing nothing when it's the kind's own. */
+export function boldPatch(data: Pick<MindmapNodeData, "bold" | "sticky">): Pick<MindmapNodeData, "bold"> {
+  const next = !labelBold(data);
+  return { bold: next === !!data.sticky ? undefined : next };
+}
+
+/** The style change for an alignment button: the kind's own alignment is stored as nothing. */
+export function alignPatch(data: LabelLookData, align: LabelAlign): Pick<MindmapNodeData, "align"> {
+  return { align: align === fixedDefaultAlign(data) ? undefined : align };
+}

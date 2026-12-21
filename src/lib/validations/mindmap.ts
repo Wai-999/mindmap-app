@@ -29,6 +29,8 @@ export const nodeShapeSchema = z.enum([
 // small supporting details) without changing any of the tree/link semantics.
 export const nodeSizeSchema = z.enum(["small", "medium", "large"]);
 
+export const labelAlignSchema = z.enum(["left", "center", "right"]);
+
 export const nodeDataSchema = z.object({
   label: z.string().max(2000),
   color: z.string().max(20).optional(),
@@ -45,6 +47,12 @@ export const nodeDataSchema = z.object({
   // text-size control; absent means "let the node's own size drive it," same
   // fallback convention as size above.
   fontSize: z.number().min(10).max(64).optional(),
+  // Bold label (2b-7). Absent = the kind's own look (a sticky's text is already
+  // semibold, other kinds regular); false only matters on a sticky (regular text).
+  bold: z.boolean().optional(),
+  // Label alignment (2b-7). Absent = the kind's own: left, centred in a polygon
+  // shape, and on a sticky centred while its text is short (stickyTextCentered).
+  align: labelAlignSchema.optional(),
   // Renders the node as just its uploaded image (no label row, color dot, or card
   // chrome) — set when a node is created via "Add file" with an image upload
   // (see fileOnly below for a non-image upload through that same entry point).
@@ -149,6 +157,8 @@ export type MindmapContentInput = z.infer<typeof mindmapContentSchema>;
 //   default rounded card (toKnownShape in lib/mindmap/shapes.ts).
 // - a link's `startMarker`/`endMarker`/`line` may be any short string too; an unknown
 //   one is kept and drawn as the default (resolveEdgeLook in lib/mindmap/edge-style.ts).
+// - a label's `align` may be any short string; an unknown one is kept and drawn as
+//   the kind's own alignment (labelAlign in lib/mindmap/node-style.ts).
 // - node `data` and edge `data` keep keys this version doesn't know (passthrough).
 // Everything else — caps, required fields, the top-level node/edge objects (which
 // still drop React Flow's runtime fields like `selected`) — is as strict as
@@ -156,7 +166,13 @@ export type MindmapContentInput = z.infer<typeof mindmapContentSchema>;
 // (hence the cast): code in this version only ever reads the fields it knows.
 const storedShapeSchema = z.union([nodeShapeSchema, z.string().max(30)]);
 const storedNodeSchema = mindmapNodeSchema.extend({
-  data: nodeDataSchema.extend({ shape: storedShapeSchema.optional() }).passthrough(),
+  data: nodeDataSchema
+    .extend({
+      shape: storedShapeSchema.optional(),
+      // An alignment from a newer version is kept and drawn as the default.
+      align: z.union([labelAlignSchema, z.string().max(20)]).optional(),
+    })
+    .passthrough(),
 });
 const storedEdgeSchema = mindmapEdgeSchema.extend({
   data: edgeDataSchema

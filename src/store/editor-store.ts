@@ -48,7 +48,7 @@ import { clampEdgeLabel } from "@/lib/mindmap/edge-style";
 export type SaveStatus = "idle" | "saving" | "saved" | "error" | "offline" | "blocked";
 
 
-const STYLE_KEYS = ["color", "textColor", "size", "fontSize", "shape", "icon"] as const;
+const STYLE_KEYS = ["color", "textColor", "size", "fontSize", "shape", "icon", "bold", "align"] as const;
 export type NodeStylePatch = Partial<Pick<MindmapNodeData, (typeof STYLE_KEYS)[number]>>;
 
 // What updateLinkEdge may change — only how a link looks, never what it joins.

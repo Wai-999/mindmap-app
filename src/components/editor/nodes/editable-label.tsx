@@ -3,6 +3,7 @@
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 
 import { hasMyanmar } from "@/lib/i18n/script";
+import { keyOf } from "@/components/editor/keyboard/shortcut-scope";
 import { cn } from "@/lib/utils";
 
 // Block-level elements a browser may leave in a contentEditable (Chrome wraps lines in
@@ -137,6 +138,8 @@ export interface EditableLabelProps {
   onCommit: (text: string) => void;
   /** Called with the live text as it's typed (e.g. a sticky re-fits its font). */
   onTextChange?: (text: string) => void;
+  /** ⌘B / Ctrl+B: bold for the whole label (2b-7). */
+  onToggleBold?: () => void;
 }
 
 /**
@@ -152,6 +155,7 @@ export function EditableLabel({
   placeholder = "Type to enter text",
   onCommit,
   onTextChange,
+  onToggleBold,
 }: EditableLabelProps) {
   // Safari fires compositionend *before* the keydown of the Enter that confirms an IME
   // candidate (WebKit bug 165004), so that keydown reports isComposing=false. Holding
@@ -173,6 +177,18 @@ export function EditableLabel({
     // Never let a key inside the editor reach the canvas shortcuts (Delete, Tab…).
     e.stopPropagation();
     if (e.nativeEvent.isComposing || e.keyCode === 229 || composingRef.current) return;
+    // The browser's own ⌘B/⌘I/⌘U would format just the selection with <b>/<i>/<u> —
+    // markup a label can't keep (it's plain text), so it vanished on commit. ⌘B makes
+    // the whole idea bold instead; italic and underline stay off (they sit badly on
+    // Burmese marks). Any keyboard layout (e.code).
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+      const key = keyOf(e.nativeEvent);
+      if (key === "b" || key === "i" || key === "u") {
+        e.preventDefault();
+        if (key === "b") onToggleBold?.();
+        return;
+      }
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       if (e.shiftKey) {
