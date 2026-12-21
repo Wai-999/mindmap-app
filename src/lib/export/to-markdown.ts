@@ -1,5 +1,6 @@
 import type { MindmapContent } from "@/types/mindmap";
 import { walkForestPreOrder } from "@/lib/mindmap/walk-tree";
+import { formatRelationship, listRelationships, RELATIONSHIPS_HEADING } from "@/lib/export/relationships";
 
 function escapeMarkdown(text: string): string {
   return text.replace(/([*_`[\]])/g, "\\$1");
@@ -15,5 +16,11 @@ export function exportToMarkdown(content: MindmapContent): string {
     const label = escapeMarkdown(node.data.label || "Untitled");
     lines.push(`${"  ".repeat(depth)}- ${label}`);
   });
+  // Link lines, when there are any (2b-3) — importFromMarkdown reads them back.
+  const relationships = listRelationships(content);
+  if (relationships.length > 0) {
+    lines.push("", `## ${RELATIONSHIPS_HEADING}`, "");
+    for (const r of relationships) lines.push(`- ${formatRelationship(r, escapeMarkdown)}`);
+  }
   return lines.join("\n");
 }

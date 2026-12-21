@@ -124,6 +124,19 @@ describe("revealCenter", () => {
   it("centres on the changed ideas when all are off screen (zoom-aware)", () => {
     expect(revealCenter([{ x: 3000, y: 0, width: 100, height: 40 }, { x: 3200, y: 200, width: 100, height: 40 }], { x: 0, y: 0, zoom: 2 }, screen)).toEqual({ x: 3150, y: 120 });
   });
+  it("glides when the idea only peeks in at the edge", () => {
+    expect(revealCenter([{ x: 980, y: 100, width: 100, height: 40 }], { x: 0, y: 0, zoom: 1 }, screen)).toEqual({ x: 1030, y: 120 });
+  });
+  it("treats an idea under the details panel as off screen and centres it in the space left", () => {
+    // Canvas 1000 wide, panel covers the right 320: ideas are visible up to x=680.
+    const underPanel = { x: 700, y: 100, width: 100, height: 40 };
+    expect(revealCenter([underPanel], { x: 0, y: 0, zoom: 1 }, screen)).toBeNull();
+    expect(revealCenter([underPanel], { x: 0, y: 0, zoom: 1 }, screen, { right: 320 })).toEqual({ x: 750 + 160, y: 120 });
+    // Zoom 2: the 320 screen pixels are 160 flow units, so the shift is 80.
+    expect(revealCenter([{ x: 400, y: 0, width: 20, height: 20 }], { x: 0, y: 0, zoom: 2 }, screen, { right: 320 })).toEqual({ x: 410 + 80, y: 10 });
+    // Fully beside the panel: stays put.
+    expect(revealCenter([{ x: 500, y: 100, width: 100, height: 40 }], { x: 0, y: 0, zoom: 1 }, screen, { right: 320 })).toBeNull();
+  });
   it("does nothing without boxes or a measured canvas", () => {
     expect(revealCenter([], { x: 0, y: 0, zoom: 1 }, screen)).toBeNull();
     expect(revealCenter([{ x: 0, y: 0, width: 1, height: 1 }], { x: 0, y: 0, zoom: 1 }, { width: 0, height: 0 })).toBeNull();

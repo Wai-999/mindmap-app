@@ -101,3 +101,35 @@ export function getHiddenIds(nodes: MindmapNode[], edges: MindmapEdge[]): Set<st
   }
   return hidden;
 }
+
+export interface LinkedNode {
+  edgeId: string;
+  /** The idea at the link's other end. */
+  nodeId: string;
+  label?: string;
+  /** Arrowheads, seen from the idea asked about. */
+  pointsToOther: boolean;
+  pointsToThis: boolean;
+}
+
+// The ideas a node is joined to by link lines (2b-3) — never its parent or children.
+// In the order the links were drawn; a link to itself (not possible through the UI,
+// but stored data can hold anything) is left out.
+export function getLinkedNodes(edges: MindmapEdge[], nodeId: string): LinkedNode[] {
+  const result: LinkedNode[] = [];
+  for (const e of edges) {
+    if (isHierarchyEdge(e) || e.source === e.target) continue;
+    const outgoing = e.source === nodeId;
+    if (!outgoing && e.target !== nodeId) continue;
+    const toTarget = e.data?.endMarker === "arrow";
+    const toSource = e.data?.startMarker === "arrow";
+    result.push({
+      edgeId: e.id,
+      nodeId: outgoing ? e.target : e.source,
+      ...(e.data?.label ? { label: e.data.label } : {}),
+      pointsToOther: outgoing ? toTarget : toSource,
+      pointsToThis: outgoing ? toSource : toTarget,
+    });
+  }
+  return result;
+}

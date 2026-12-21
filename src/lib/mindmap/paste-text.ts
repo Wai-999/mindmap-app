@@ -1,5 +1,6 @@
 import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 import { parseOutline, type OutlineItem } from "@/lib/mindmap/parse-outline";
+import { splitRelationships } from "@/lib/export/relationships";
 import { generateEdgeId, generateNodeId } from "@/lib/mindmap/id";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { computeTreeLayout } from "@/lib/mindmap/layout-tree";
@@ -95,6 +96,14 @@ function htmlText(html: string): string {
   return new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
 }
 
+// A pasted export's "Relationships" lines (2b-3) aren't ideas: they're left out and
+// counted as skipped.
+function parseTextOutline(text: string) {
+  const { outline, relationships } = splitRelationships(text);
+  const parsed = parseOutline(outline);
+  return { items: parsed.items, skipped: parsed.skipped + relationships.length };
+}
+
 /**
  * Decides what a paste/drop from outside becomes. Pictures/files win — unless the
  * clipboard also has text and no picture in its web content: Word, Excel and Pages
@@ -106,7 +115,7 @@ export function routeForeignPaste(input: { files: File[]; text: string; html: st
   if (files.length > 0 && !(text.trim() && !/<img[\s>]/i.test(html))) return { kind: "files", files };
 
   const url = singleUrl(text);
-  const parsed = url ? { items: [urlItem(url)], skipped: 0 } : parseOutline(text);
+  const parsed = url ? { items: [urlItem(url)], skipped: 0 } : parseTextOutline(text);
   if (parsed.items.length === 0) return null;
 
   const sources = sourceLinks(html, url);

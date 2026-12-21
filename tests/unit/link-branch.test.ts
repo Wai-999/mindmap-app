@@ -58,7 +58,11 @@ describe("store: link → branch, detach", () => {
     expect(s().nodes.find((n) => n.id === "x")!.position).toEqual({ x: 0, y: 300 }); // stays put
     expect(s().selectedNodeIds).toEqual(["x"]);
     expect(exportToMarkdown({ nodes: s().nodes, edges: s().edges })).toBe(
-      ["- စာမေးပွဲ Exams", "  - Grammar", "    - Particles", "      - ပြန်လှန်လေ့ကျင့် Revision", "        - Past papers"].join("\n"),
+      [
+        "- စာမေးပွဲ Exams", "  - Grammar", "    - Particles", "      - ပြန်လှန်လေ့ကျင့် Revision", "        - Past papers",
+        // The other link (Particles — Exams) is still a link, so it is listed after the outline.
+        "", "## Relationships", "", "- Particles — စာမေးပွဲ Exams",
+      ].join("\n"),
     );
     s().undo();
     expect(getRootNodes(s().nodes, s().edges)).toHaveLength(2);

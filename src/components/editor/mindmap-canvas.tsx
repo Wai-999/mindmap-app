@@ -92,22 +92,34 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const { screenToFlowPosition, getInternalNode, getViewport, setCenter } = useReactFlow();
   const flowStore = useStoreApi();
 
-  // After Undo/Redo: if none of the changed ideas is on screen, glide to them (same
-  // zoom). Next frame, so React Flow has placed the restored nodes first.
+  // After Undo/Redo or "Go to": if none of the ideas is on screen, glide to them (same
+  // zoom). A restored idea, or one whose branch just opened, is new to React Flow and
+  // measured a frame or two later — wait for that (briefly) so its real size counts.
   useEffect(() => {
     if (!revealRequest) return;
-    const frame = requestAnimationFrame(() => {
-      const boxes = revealRequest.ids.flatMap((id) => {
-        const n = getInternalNode(id);
+    let frame = 0;
+    let waited = 0;
+    const reveal = () => {
+      const internals = revealRequest.ids.map((id) => getInternalNode(id));
+      if (waited++ < 20 && internals.some((n) => !n?.measured.width)) {
+        frame = requestAnimationFrame(reveal);
+        return;
+      }
+      const boxes = internals.flatMap((n) => {
         if (!n) return [];
         const { x, y } = n.internals.positionAbsolute;
         return [{ x, y, width: n.measured.width ?? 0, height: n.measured.height ?? 0 }];
       });
       const viewport = getViewport();
-      const { width, height } = flowStore.getState();
-      const center = revealCenter(boxes, viewport, { width, height });
+      const { width, height, domNode } = flowStore.getState();
+      // A panel over the canvas's right edge (details) hides what is under it.
+      const panel = document.querySelector('[data-covers-canvas="right"]')?.getBoundingClientRect();
+      const canvasRight = domNode?.getBoundingClientRect().right;
+      const coverRight = panel && canvasRight !== undefined ? Math.max(0, canvasRight - panel.left) : 0;
+      const center = revealCenter(boxes, viewport, { width, height }, { right: coverRight });
       if (center) void setCenter(center.x, center.y, { zoom: viewport.zoom, duration: 300 });
-    });
+    };
+    frame = requestAnimationFrame(reveal);
     return () => cancelAnimationFrame(frame);
     // Only a new request (seq) should move the view, not later node edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps

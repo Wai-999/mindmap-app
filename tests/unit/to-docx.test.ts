@@ -66,4 +66,19 @@ describe("exportToDocx", () => {
     const blob = await exportToDocx("Empty", { nodes: [], edges: [] });
     expect(blob.size).toBeGreaterThan(0);
   });
+
+  it("ends with a Relationships section listing the link lines — only when there are any (2b-3)", async () => {
+    const nodes = [makeNode("g", "Grammar"), makeNode("v", "ဝေါဟာရ Vocabulary"), makeNode("p", "Past papers")];
+    const plain = await readDocumentXml(await exportToDocx("Test", { nodes, edges: [makeEdge("g", "v")] }));
+    expect(plain).not.toContain("Relationships");
+
+    const edges: MindmapEdge[] = [
+      makeEdge("g", "v"),
+      { ...makeEdge("v", "p"), data: { kind: "link", endMarker: "arrow", label: "ပြီးရင် then" } },
+    ];
+    const xml = await readDocumentXml(await exportToDocx("Test", { nodes, edges }));
+    expect(xml).toContain("Relationships");
+    expect(xml).toContain("• ဝေါဟာရ Vocabulary → Past papers (“ပြီးရင် then”)");
+    expect(xml.indexOf("Relationships")).toBeGreaterThan(xml.indexOf("Past papers"));
+  });
 });

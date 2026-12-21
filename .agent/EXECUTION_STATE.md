@@ -64,10 +64,11 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-12 drop/paste + HTML export | done | 2c62fc0 |
 | 2a-13 Recently Deleted | done | 4b0c6c0 |
 | 2b-1 links: label, arrows, line, colour | done | 0fda632 |
-| 2b-2 connect mode | done | (this commit) |
-| 2b-3 … 2b-20 | pending | |
+| 2b-2 connect mode | done | f69fa68 |
+| 2b-3 connections list + Relationships appendix | done | (this commit) |
+| 2b-4 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-3 Connections list (N11): tree-utils getLinkedNodes; inspector "Connected to (n)" — click pans to that idea, × removes the link with Undo; Markdown/Word exports get a "Relationships" appendix only when the map has links (labels included).
+2b-4 Right-click (C27): src/components/ui/context-menu.tsx over radix-ui ContextMenu; node/pane/edge/selection menus with existing actions + Connect selected, Connect to…, Make branch, Fit to content; skip editable targets; Electron webContents 'context-menu' with Cut/Copy/Paste/Select All roles on editable fields. Tests: RTL menus.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.

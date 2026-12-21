@@ -131,6 +131,11 @@ interface EditorState {
   connectTo: (targetId: string) => { edgeId?: string; blocked?: ConnectionBlocker };
   // Empty canvas clicked while connecting: a new idea there, linked to it.
   connectAt: (position: { x: number; y: number }) => string | null;
+  // Take the user to an idea (2b-3 connections list; 2b-5 Find): open any collapsed
+  // branch it's hidden in, leave focus mode if it's outside the focused branch, select
+  // it, and glide to it if it's off screen. Opening branches isn't an undo step (no
+  // expand/collapse is). False when there's no such idea.
+  revealNode: (id: string) => boolean;
   setEditingNode: (id: string | null) => void;
   setInspectorNode: (id: string | null) => void;
   // One undo step per rename (the header calls this once, when editing ends).
@@ -542,7 +547,7 @@ function commitHistory(nodes: MindmapNode[], edges: MindmapEdge[]) {
 // they can see it, and ask the canvas to bring it into view (revealRequest).
 function applyHistorySnapshot(
   restored: HistorySnapshot,
-  state: Pick<EditorState, "nodes" | "edges" | "title" | "revision" | "revealRequest">,
+  state: Pick<EditorState, "nodes" | "edges" | "title" | "revision" | "revealRequest" | "inspectorNodeId">,
 ): Partial<EditorState> {
   const nodes = keepCurrentCollapse(restored.nodes, state.nodes);
   const changed = changedNodeIds({ nodes: state.nodes, edges: state.edges }, { nodes, edges: restored.edges });
@@ -554,7 +559,9 @@ function applyHistorySnapshot(
     selectedNodeIds: changed,
     selectedEdgeId: null,
     editingNodeId: null,
-    inspectorNodeId: null,
+    // The details panel stays open on an idea that's still there (2b-3: × a connection
+    // in the panel, then Undo, shouldn't close the panel you're working in).
+    inspectorNodeId: nodes.some((n) => n.id === state.inspectorNodeId) ? state.inspectorNodeId : null,
     focusedNodeId: null,
     connectFromId: null,
     revealRequest: changed.length > 0 ? { ids: changed, seq: (state.revealRequest?.seq ?? 0) + 1 } : state.revealRequest,
@@ -707,6 +714,34 @@ export const useEditorStore = create<EditorState>()(
       set({ connectFromId: null });
       get().selectEdge(edgeId);
       return { edgeId };
+    },
+
+    revealNode: (id) => {
+      const state = get();
+      if (!state.nodes.some((n) => n.id === id)) return false;
+      const ancestors = new Set<string>();
+      for (let p = getParentId(state.edges, id); p && !ancestors.has(p); p = getParentId(state.edges, p)) {
+        ancestors.add(p);
+      }
+      const opens = state.nodes.some((n) => ancestors.has(n.id) && n.data.collapsed);
+      const focused = getFocusedSubtree(state.edges, state.focusedNodeId);
+      set((s) => ({
+        ...(opens
+          ? {
+              nodes: s.nodes.map((n) =>
+                ancestors.has(n.id) && n.data.collapsed ? { ...n, data: { ...n.data, collapsed: false } } : n,
+              ),
+              dirty: true,
+              revision: s.revision + 1,
+            }
+          : {}),
+        ...(focused && !focused.has(id) ? { focusedNodeId: null } : {}),
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        selectedEdgeId: null,
+        revealRequest: { ids: [id], seq: (s.revealRequest?.seq ?? 0) + 1 },
+      }));
+      return true;
     },
 
     connectAt: (position) => {

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { X, Paperclip, Upload, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { X, Paperclip, Upload, Trash2, Minus, MoveHorizontal, MoveLeft, MoveRight } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { useShallow } from "zustand/react/shallow";
 
@@ -20,6 +20,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useUploadFiles } from "@/components/editor/use-upload-files";
 import { myanmarTextProps } from "@/lib/i18n/script";
+import { getLinkedNodes, type LinkedNode } from "@/lib/mindmap/tree-utils";
+import { removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
 
 interface NodeInspectorPanelProps {
   // Base API path for this mindmap — /api/mindmaps/{id} for the owner, or
@@ -68,7 +70,7 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
   const task = node.data.task;
 
   return (
-    <div className="bg-card absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l shadow-elev-3">
+    <div data-covers-canvas="right" className="bg-card absolute top-0 right-0 z-20 flex h-full w-80 flex-col border-l shadow-elev-3">
       <div className="flex items-center justify-between border-b px-4 py-3">
         <span
           lang={myanmarTextProps(node.data.label).lang}
@@ -222,7 +224,69 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
             </label>
           )}
         </section>
+
+        <ConnectionsSection nodeId={nodeId} readOnly={readOnly} />
       </div>
     </div>
+  );
+}
+
+function arrowOf(link: LinkedNode) {
+  if (link.pointsToOther && link.pointsToThis) return { Icon: MoveHorizontal, words: "Both ways:" };
+  if (link.pointsToOther) return { Icon: MoveRight, words: "Points to" };
+  if (link.pointsToThis) return { Icon: MoveLeft, words: "Points here from" };
+  return { Icon: Minus, words: "Linked to" };
+}
+
+// The ideas this one is joined to by link lines (2b-3). Click one to go to it (the
+// panel stays on this idea, so you can visit each in turn); × removes that link, with
+// Undo. Hidden when there are none.
+function ConnectionsSection({ nodeId, readOnly }: { nodeId: string; readOnly: boolean }) {
+  const edges = useEditorStore((s) => s.edges);
+  const nodes = useEditorStore((s) => s.nodes);
+  const revealNode = useEditorStore((s) => s.revealNode);
+  const links = useMemo(() => getLinkedNodes(edges, nodeId), [edges, nodeId]);
+  const labelOf = useMemo(() => new Map(nodes.map((n) => [n.id, n.data.label])), [nodes]);
+
+  if (links.length === 0) return null;
+
+  return (
+    <section className="space-y-2">
+      <span className="text-muted-foreground text-xs font-medium">Connected to ({links.length})</span>
+      <ul className="space-y-1">
+        {links.map((link) => {
+          const name = labelOf.get(link.nodeId) || "Untitled idea";
+          const { Icon, words } = arrowOf(link);
+          const script = myanmarTextProps(name);
+          return (
+            <li key={link.edgeId} className="flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs">
+              <Icon aria-hidden className="text-muted-foreground size-3 shrink-0" />
+              <button
+                type="button"
+                onClick={() => revealNode(link.nodeId)}
+                title={`Go to “${name}”`}
+                className="min-w-0 flex-1 truncate text-left hover:underline"
+              >
+                <span className="sr-only">{words} </span>
+                <span lang={script.lang} className={script.className}>
+                  {name}
+                </span>
+                {link.label && <span className="text-muted-foreground"> · {link.label}</span>}
+              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => removeLinkEdgeWithUndo(link.edgeId)}
+                  aria-label={`Remove the connection to “${name}”`}
+                  className="text-muted-foreground hover:text-destructive shrink-0"
+                >
+                  <X className="size-3" />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
