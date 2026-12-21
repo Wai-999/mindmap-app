@@ -58,12 +58,12 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-6 undo UX | done | 3184f22 |
 | 2a-7 size-aware Tidy | done | 1d0f7e6 |
 | 2a-8 structure by dragging | done | 1d4f5d6 |
-| 2a-9 link ↔ branch | done | (this commit) |
-| 2a-10 outline keyboard | pending | |
+| 2a-9 link ↔ branch | done | 373d544 |
+| 2a-10 outline keyboard | done | (this commit) |
 | 2a-11 clipboard | pending | |
 | 2a-12 drop/paste + HTML export | pending | |
 | 2a-13 Recently Deleted | pending | |
 | 2b-1 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2a-10 Outline keyboard (N14): outline-view Enter = sibling after, Tab = indent, Shift+Tab = outdent, Backspace on empty = delete-only with Undo, Alt+Up/Down reorder; empty state "Add your first idea"
+2a-11 Clipboard (C04): clipboard.ts serialize/instantiate ({app:'mindmap', v:1}, new ids, internal edges, offset, zod, 2000 cap); use-clipboard on copy/cut/paste (skip editable targets; copy also read-only); text/plain outline; pasteNodes, cutSelected, selectAll (visible), duplicateSelection; same-map attachment copy

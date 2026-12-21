@@ -21,6 +21,7 @@ import {
 import { POLYGON_SHAPES, SHAPE_ASPECT, SHAPE_DEFAULT_WIDTH } from "@/lib/mindmap/shapes";
 import { useHistoryStore, type HistorySnapshot } from "@/store/history-store";
 import { changedNodeIds, keepCurrentCollapse } from "@/lib/mindmap/history-diff";
+import { planOutdent, planReorder, previousSiblingId } from "@/lib/mindmap/outline-ops";
 import {
   canReparent,
   linkBranchOptions,
@@ -153,7 +154,8 @@ interface EditorState {
   // `at` is a flow-coordinate point to center the new idea on (e.g. a double-clicked
   // pane position); when omitted, falls back to the cursor's last tracked canvas
   // position, and only then to a computed spot below the existing content.
-  addRootNode: (at?: { x: number; y: number }) => string | null;
+  // `afterId`: list it right after that main idea (outline / export order).
+  addRootNode: (at?: { x: number; y: number }, options?: { afterId?: string }) => string | null;
   // A free-form relationship line between any two nodes (including across separate
   // primary ideas), drawn by dragging between handles — distinct from a hierarchy edge
   // and ignored by layout/export/subtree-delete. Returns the new edge's id, or null if
@@ -212,6 +214,13 @@ interface EditorState {
   convertLinkToHierarchy: (edgeId: string, parentId: string, options?: { move?: boolean }) => boolean;
   // Make the idea (with its branch) a primary idea, where it is. One undo step.
   detachFromParent: (id: string) => boolean;
+  // Outline keys (2a-10), each one undo step, false when there's nothing to do:
+  // Tab — becomes the last child of the idea above it at the same level (opened if
+  // collapsed); Shift+Tab — out one level, right after its old parent; Alt+Up/Down —
+  // swaps places with the idea above/below at the same level.
+  indentNode: (id: string) => boolean;
+  outdentNode: (id: string) => boolean;
+  moveSibling: (id: string, dir: "up" | "down") => boolean;
   // Children follow a dragged parent (mindmap-canvas): puts each of these ideas at
   // its start position + delta. No undo step of its own — the drag made one.
   moveNodesBy: (start: Record<string, { x: number; y: number }>, delta: { x: number; y: number }) => void;
@@ -755,7 +764,7 @@ export const useEditorStore = create<EditorState>()(
     addSiblingNode: (nodeId) => {
       const state = get();
       const parentId = getParentId(state.edges, nodeId);
-      if (!parentId) return get().addRootNode();
+      if (!parentId) return get().addRootNode(undefined, { afterId: nodeId });
       if (!state.nodes.some((n) => n.id === nodeId)) return get().addChildNode(parentId);
       // Directly beneath the node the user actually selected — same side, same column,
       // height-aware gap — spliced right after it in the sibling order, with the
@@ -781,7 +790,7 @@ export const useEditorStore = create<EditorState>()(
       return plan.id;
     },
 
-    addRootNode: (at) => {
+    addRootNode: (at, options) => {
       const state = get();
       if (state.readOnly) return null;
 
@@ -806,8 +815,12 @@ export const useEditorStore = create<EditorState>()(
         data: { label: "", color: resolveNewRootColor(state.nodes, state.edges) },
       };
 
+      const afterIndex = options?.afterId ? state.nodes.findIndex((n) => n.id === options.afterId) : -1;
       set((s) => ({
-        nodes: [...s.nodes, newNode],
+        nodes:
+          afterIndex >= 0
+            ? [...s.nodes.slice(0, afterIndex + 1), newNode, ...s.nodes.slice(afterIndex + 1)]
+            : [...s.nodes, newNode],
         selectedNodeId: id,
         selectedNodeIds: [id],
         editingNodeId: id,
@@ -1296,6 +1309,56 @@ export const useEditorStore = create<EditorState>()(
     },
 
     detachFromParent: (id) => get().reparentNode(id, null),
+
+    indentNode: (id) => {
+      const state = get();
+      if (state.readOnly) return false;
+      const newParentId = previousSiblingId(state.nodes, state.edges, id);
+      if (!newParentId || !get().reparentNode(id, newParentId)) return false;
+      // Show it where it went: a collapsed new parent opens (not an undo step, like
+      // any expand/collapse).
+      set((s) => ({
+        nodes: s.nodes.map((n) =>
+          n.id === newParentId && n.data.collapsed ? { ...n, data: { ...n.data, collapsed: false } } : n,
+        ),
+      }));
+      return true;
+    },
+
+    outdentNode: (id) => {
+      const state = get();
+      if (state.readOnly) return false;
+      const plan = planOutdent(state.nodes, state.edges, id);
+      if (!plan) return false;
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        selectedEdgeId: null,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return true;
+    },
+
+    moveSibling: (id, dir) => {
+      const state = get();
+      if (state.readOnly) return false;
+      const plan = planReorder(state.nodes, state.edges, id, dir);
+      if (!plan) return false;
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: plan.nodes,
+        edges: plan.edges,
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return true;
+    },
 
     moveNodesBy: (start, delta) => {
       if (get().readOnly) return;
