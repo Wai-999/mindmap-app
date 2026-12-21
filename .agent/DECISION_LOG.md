@@ -91,3 +91,9 @@ D6 links stay in notes · D7 short sticky text centred · D8 templates deferred.
 | 79 | 2a-2: section boundaries render children directly (no wrapper element) until an error | No layout change to canvas/inspector/outline/presentation; header, store and autosave sit outside, so saving continues |
 | 80 | 2a-2: preload exposes only `setFlushHandler` and `onServerStatus` (contextIsolation stays on, sandboxed preload) | Smallest bridge that does the job |
 | 81 | 2a-2: new `npm run test:e2e:desktop` (Playwright `_electron`, throwaway MINDMAP_USER_DATA_DIR) | First automated check of the real desktop shell; needs `npm run electron:prepare` first |
+| 82 | 2a-3: "referenced" = the attachment's `nodeId` is in the map's current content or any kept MindmapVersion | Node data holds no attachment ids; the row's nodeId is the only link (the client joins by nodeId) |
+| 83 | 2a-3: purge only attachments older than 24 h on maps not edited for 24 h | An upload's row exists before the save that adds its node; an open editor can still undo a node deletion |
+| 84 | 2a-3: purge runs via `after()` on dashboard render, at most hourly per owner; a map whose content or any version can't be decoded is skipped | Never slows the page; when unsure, keep files |
+| 85 | 2a-3: purge deletes the row first, then the file | A leftover file is harmless; a row pointing at a missing file shows a broken image |
+| 86 | 2a-3: duplicate copies only files whose node is on the map now; all or nothing (failed copy → new map + copied files removed, 500) | The copy has no versions, so older files would be purged anyway; no half-copied maps |
+| 87 | 2a-3: explicit "remove file" in the inspector still deletes immediately | That's a deliberate delete, not a node deletion that undo should reverse (unchanged behaviour) |

@@ -1,7 +1,8 @@
-import type { Attachment } from "@prisma/client";
+import type { Attachment, PrismaClient } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
-import { storage } from "@/lib/storage";
+import { storage, type StorageAdapter } from "@/lib/storage";
+import { decodeContent } from "@/lib/mindmap/content-codec";
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10MB
 
@@ -81,9 +82,114 @@ export async function uploadAttachment(input: UploadAttachmentInput): Promise<Up
   return { ok: true, attachment: await prisma.attachment.update({ where: { id: created.id }, data: { url } }) };
 }
 
-// Shared by the owner and share-link delete routes, and by applyMindmapUpdate's
-// orphan cleanup when a node disappears from a save's content.
+// Shared by the owner and share-link delete routes (an explicit "remove file").
+// Removing a node does NOT delete its files any more — see purgeUnreferencedAttachments.
 export async function deleteAttachment(attachment: Attachment): Promise<void> {
   await storage.delete(attachment.id);
   await prisma.attachment.delete({ where: { id: attachment.id } });
+}
+
+type AttachmentDb = Pick<PrismaClient, "attachment">;
+
+/**
+ * Copies one attachment (row + stored file) onto another map, e.g. when a map is
+ * duplicated. The copy gets its own id, file and download URL. If anything fails
+ * part-way, the partial copy is removed and the error is re-thrown.
+ */
+export async function copyAttachment(
+  source: Attachment,
+  target: { mindmapId: string; nodeId?: string },
+  { db = prisma, store = storage }: { db?: AttachmentDb; store?: StorageAdapter } = {},
+): Promise<Attachment> {
+  const created = await db.attachment.create({
+    data: {
+      mindmapId: target.mindmapId,
+      nodeId: target.nodeId ?? source.nodeId,
+      name: source.name,
+      size: source.size,
+      mimeType: source.mimeType,
+      url: "",
+    },
+  });
+  try {
+    await store.save(created.id, await store.read(source.id));
+    return await db.attachment.update({
+      where: { id: created.id },
+      data: { url: `/api/mindmaps/${target.mindmapId}/attachments/${created.id}` },
+    });
+  } catch (err) {
+    await store.delete(created.id).catch(() => undefined);
+    await db.attachment.delete({ where: { id: created.id } }).catch(() => undefined);
+    throw err;
+  }
+}
+
+// Files are kept for a day after their upload AND after the map's last edit:
+// an upload's row exists before the save that adds its node lands, and an open
+// editor can still undo a node deletion for as long as it stays open.
+export const ATTACHMENT_PURGE_GRACE_MS = 24 * 60 * 60 * 1000;
+const PURGE_INTERVAL_MS = 60 * 60 * 1000;
+const lastPurgeAt = new Map<string, number>();
+
+type PurgeDb = Pick<PrismaClient, "attachment" | "mindmap" | "mindmapVersion">;
+
+function nodeIdsOf(raw: string): Set<string> {
+  return new Set(decodeContent(raw).nodes.map((n) => n.id));
+}
+
+/**
+ * Lazily removes files nobody can get back: attachments whose node is in neither the
+ * map's current content nor any version it still keeps. Deleting a node therefore
+ * no longer deletes its image at the next save, so undo and version restore bring
+ * the image back too. Runs at most hourly per owner (after the dashboard renders).
+ * Conservative: a map whose content or any version can't be read is skipped.
+ * Returns how many attachments were removed.
+ */
+export async function purgeUnreferencedAttachments(
+  ownerId: string,
+  { db = prisma, store = storage, now = Date.now() }: { db?: PurgeDb; store?: StorageAdapter; now?: number } = {},
+): Promise<number> {
+  const last = lastPurgeAt.get(ownerId);
+  if (last !== undefined && now - last < PURGE_INTERVAL_MS) return 0;
+  lastPurgeAt.set(ownerId, now);
+
+  const cutoff = new Date(now - ATTACHMENT_PURGE_GRACE_MS);
+  const candidates = await db.attachment.findMany({
+    where: { createdAt: { lt: cutoff }, mindmap: { ownerId, updatedAt: { lt: cutoff } } },
+    select: { id: true, mindmapId: true, nodeId: true },
+  });
+  const byMap = new Map<string, typeof candidates>();
+  for (const c of candidates) byMap.set(c.mindmapId, [...(byMap.get(c.mindmapId) ?? []), c]);
+
+  let removed = 0;
+  for (const [mindmapId, attachments] of byMap) {
+    let unreferenced: typeof candidates;
+    try {
+      const map = await db.mindmap.findUnique({ where: { id: mindmapId }, select: { content: true } });
+      if (!map) continue;
+      const current = nodeIdsOf(map.content);
+      unreferenced = attachments.filter((a) => !current.has(a.nodeId));
+      if (unreferenced.length === 0) continue;
+      const versions = await db.mindmapVersion.findMany({ where: { mindmapId }, select: { content: true } });
+      for (const v of versions) {
+        const ids = nodeIdsOf(v.content);
+        unreferenced = unreferenced.filter((a) => !ids.has(a.nodeId));
+      }
+    } catch {
+      continue; // unreadable content or version: keep everything for this map
+    }
+    for (const a of unreferenced) {
+      // Row first: a leftover file is harmless, a row pointing at a missing file isn't.
+      const deleted = await db.attachment.deleteMany({ where: { id: a.id } }).catch(() => ({ count: 0 }));
+      if (deleted.count === 0) continue;
+      await store.delete(a.id).catch(() => undefined);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+/** Tests only: forget when each owner was last purged. */
+export function resetAttachmentPurgeThrottle() {
+  lastPurgeAt.clear();
 }

@@ -2,7 +2,6 @@ import type { Mindmap } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { encodeContent, decodeContent } from "@/lib/mindmap/content-codec";
-import { deleteAttachment } from "@/lib/mindmap/attachments";
 import { snapshotMindmapVersion } from "@/lib/mindmap/versions";
 import type { MindmapContent } from "@/types/mindmap";
 
@@ -50,35 +49,11 @@ export async function applyMindmapUpdate(
     },
   });
 
-  // Attachments aren't foreign-keyed to nodes (nodes live in the JSON blob, not as
-  // rows), so deleting a node client-side doesn't cascade — clean up here, the one
-  // place that has both the old and new node-id sets in hand at exactly the right
-  // moment. Best-effort: an orphaned file left behind on a rare failure here is a
-  // minor storage-cleanliness issue, not a correctness one, so it isn't allowed to
-  // fail the save itself.
+  // Files of nodes removed by this save are NOT deleted here any more: undo or a
+  // version restore can bring the node back, and its image must still be there.
+  // purgeUnreferencedAttachments (lib/mindmap/attachments.ts) removes them lazily
+  // once no current content or kept version refers to them.
   if (input.content !== undefined) {
-    // Best-effort: if the previously-stored content can't be decoded, there's no
-    // diff to compute — skip cleanup rather than let it block the save itself
-    // (the save above already succeeded and doesn't depend on reading old content).
-    const oldNodeIds = new Set(
-      (() => {
-        try {
-          return decodeContent(current.content).nodes.map((n) => n.id);
-        } catch {
-          return [];
-        }
-      })(),
-    );
-    const newNodeIds = new Set(input.content.nodes.map((n) => n.id));
-    const removedNodeIds = [...oldNodeIds].filter((id) => !newNodeIds.has(id));
-
-    if (removedNodeIds.length > 0) {
-      await prisma.attachment
-        .findMany({ where: { mindmapId: current.id, nodeId: { in: removedNodeIds } } })
-        .then((orphaned) => Promise.all(orphaned.map((a) => deleteAttachment(a))))
-        .catch(() => undefined);
-    }
-
     // Snapshot for version history — only on real content changes, same branch that
     // already skips the concurrency check for title-only saves, since those can't
     // meaningfully be "restored" the way a content version can.

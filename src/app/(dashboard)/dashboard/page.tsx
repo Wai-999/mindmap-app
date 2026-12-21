@@ -1,6 +1,9 @@
+import { after } from "next/server";
+
 import { auth } from "@/lib/auth";
 import { prisma, isPostgres } from "@/lib/prisma";
 import { buildDashboardWhere } from "@/lib/mindmap/dashboard-filter";
+import { purgeUnreferencedAttachments } from "@/lib/mindmap/attachments";
 import { MindmapGrid } from "@/components/dashboard/mindmap-grid";
 import type { MindmapSummary, FolderSummary, TagSummary } from "@/types/mindmap";
 
@@ -12,6 +15,10 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const session = await auth();
   const { folder, q, tag } = await searchParams;
   const ownerId = session!.user.id;
+
+  // Housekeeping after the response is sent (never slows the page): remove files no
+  // map or kept version refers to any more. Throttled to once an hour per owner.
+  after(() => purgeUnreferencedAttachments(ownerId).catch((err) => console.error("Attachment purge failed", err)));
 
   const where = buildDashboardWhere({
     ownerId,
