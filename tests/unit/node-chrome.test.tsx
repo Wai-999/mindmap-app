@@ -75,6 +75,15 @@ describe("node chrome", () => {
     expect(addButtons(readOnlyView.container, "n")).toEqual([]);
   });
 
+  it("every '+' and the (i) are editing chrome, left out of exported pictures", () => {
+    load([node("n", 0, 0)]);
+    useEditorStore.setState({ selectedNodeIds: ["n"], selectedNodeId: "n" });
+    const view = renderCanvas();
+    const chrome = [...view.container.querySelectorAll('[data-id="n"] [data-node-chrome="add"], [data-id="n"] [data-node-chrome="info"]')];
+    expect(chrome).toHaveLength(5);
+    for (const el of chrome) expect(el.hasAttribute("data-export-hide"), el.getAttribute("aria-label")!).toBe(true);
+  });
+
   it("an unselected node mounts no '+' until hovered, then a 60% preview; editing hides it", () => {
     load([node("n", 0, 0)]);
     const view = renderCanvas();

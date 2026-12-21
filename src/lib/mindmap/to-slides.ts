@@ -38,7 +38,8 @@ export function exportToSlides(
 
     slides.push({
       nodeId: node.id,
-      label: node.data.label || "Untitled idea",
+      // An empty picture or file idea is named what it is, as everywhere else (node-label.ts).
+      label: node.data.label || (node.data.imageOnly ? "Image" : node.data.fileOnly ? "File" : "Untitled idea"),
       depth,
       note: node.data.note,
       imageAttachmentUrl: image?.url,

@@ -1,30 +1,15 @@
-import { toJpeg } from "html-to-image";
+import { captureMap } from "@/lib/export/capture";
 
 const MAX_THUMBNAIL_BYTES = 150_000;
+// The dashboard card shows it at 4:3.
+export const THUMBNAIL_SIZE = { width: 480, height: 360 };
 
-// Best-effort, low-cost capture of whatever's currently visible on the canvas —
-// not a fit-to-content render (that would mean silently moving the user's viewport
-// mid-edit). In practice the current view is usually representative, since the user
-// is looking at what they just edited.
+// The whole map fitted into the card, in the light theme — taken off-screen, so the
+// user's view never moves (2b-14; before, this was whatever happened to be on screen).
 export async function captureThumbnail(): Promise<string | null> {
-  const el = document.querySelector<HTMLElement>(".react-flow");
-  if (!el) return null;
-
   try {
-    const dataUrl = await toJpeg(el, {
-      quality: 0.4,
-      pixelRatio: 0.5,
-      backgroundColor: "#ffffff",
-      filter: (node) => {
-        if (!(node instanceof HTMLElement)) return true;
-        return !(
-          node.classList.contains("react-flow__controls") ||
-          node.classList.contains("react-flow__minimap") ||
-          node.classList.contains("react-flow__panel")
-        );
-      },
-    });
-    return dataUrl.length <= MAX_THUMBNAIL_BYTES ? dataUrl : null;
+    const picture = await captureMap({ format: "jpeg", fit: THUMBNAIL_SIZE, quality: 0.7 });
+    return picture && picture.dataUrl.length <= MAX_THUMBNAIL_BYTES ? picture.dataUrl : null;
   } catch {
     return null;
   }

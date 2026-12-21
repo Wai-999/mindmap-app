@@ -127,6 +127,7 @@ export function SideAddButtons({
           role="button"
           tabIndex={0}
           data-node-chrome="add"
+          data-export-hide
           aria-label={ADD_LABEL[direction]}
           title={`${ADD_LABEL[direction]} — or drag to another idea to connect`}
           className={cn(
@@ -169,6 +170,7 @@ export function InfoButton({
     <button
       type="button"
       data-node-chrome="info"
+      data-export-hide
       aria-label="Open details"
       className={cn(
         "nodrag nopan absolute right-4 z-30 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-elev-1 transition-opacity hover:text-foreground focus-visible:opacity-100",
@@ -201,6 +203,9 @@ export function CollapseToggle({
       type="button"
       data-node-chrome="collapse"
       data-knot={side}
+      // Folded, the knot says how many ideas are tucked away — that belongs in a picture
+      // of the map; open, it is just a button.
+      data-export-hide={collapsed ? undefined : true}
       aria-label={collapsed ? "Expand branch" : "Collapse branch"}
       className={cn(CIRCLE, "transition-colors", KNOT_POSITION[side], collapsed && "border-primary text-primary")}
       onClick={(e) => {

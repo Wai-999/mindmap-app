@@ -75,11 +75,12 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-10 snap to grid + Arrange | done | bb56642 |
 | 2b-11 Copy/Paste Style | done | 122a4c6 |
 | 2b-12 tick tasks on the canvas | done | a418d44 |
-| 2b-13 slide polish | done | (this commit) |
-| 2b-14 … 2b-20 | pending | |
+| 2b-13 slide polish | done | 123ae2d |
+| 2b-14 exports | done | (this commit) |
+| 2b-15 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-14 Exports (C31 + N20): lib/export/capture.ts off-screen capture (getNodesBounds + getViewportForBounds; never touch the live viewport; data-export-hide on node chrome; scoped .mm-export-light class setting light CSS variables; scale clamp with toast); toast.promise around exports; deferred revokeObjectURL; PPTX explicit 16:9 two-column layout with sizing contain and data-URL images; thumbnails fit content with light theme. Tests: capture never calls fitView on the live instance; PPTX bounds.
+2b-15 Import (C30-trim): parseOutline() (headings, - * + • ◦, 1. 1), ၁။ ၁., [ ]/[x], indented note lines, plain lists; skipped-line count; NFC); importFromMarkdown keeps its signature; normalizeForest on import only; on open, if structure problems are found show a banner "Repair structure" (one undo); MD/DOCX export notes/tasks; import dialog auto-detect + preview + default "Open as a new map" (Replace one click away); createMindmapSchema.content optional; export menu grouped Image/Document/Backup. Tests incl. Burmese fixtures and round trips. (Keep the Relationships appendix parsing in step — 2b-3.)
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 

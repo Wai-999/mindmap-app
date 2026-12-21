@@ -55,7 +55,10 @@
   --shadow-elev-note: var(--elev-note);
 }
 
-:root {
+/* .mm-export-light: the off-screen copy of the map that exports and dashboard
+   thumbnails are drawn from (lib/export/capture.ts) — always the light theme. */
+:root,
+.mm-export-light {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -100,6 +103,13 @@
   --elev-note: 0 1px 1px oklch(0 0 0 / 0.08), 0 2px 3px oklch(0 0 0 / 0.08), 0 6px 10px -4px oklch(0 0 0 / 0.14);
   /* For shapes whose silhouette isn't their box (polygons): a filter, not a box-shadow. */
   --elev-filter: drop-shadow(0 1px 1px oklch(0 0 0 / 0.08)) drop-shadow(0 2px 3px oklch(0 0 0 / 0.07));
+}
+
+/* Text that sets no colour of its own inherits body's, which is already resolved to
+   the app's theme — so the export copy restates it. */
+.mm-export-light {
+  color: var(--foreground);
+  color-scheme: light;
 }
 
 .dark {

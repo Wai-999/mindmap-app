@@ -40,6 +40,13 @@ describe("a slide's colour", () => {
   });
 });
 
+describe("a slide's title", () => {
+  it("an empty picture or file idea is named what it is; any other empty idea stays Untitled idea", () => {
+    const nodes = [idea("p", "", { imageOnly: true }), idea("f", "", { fileOnly: true }), idea("u", ""), idea("n", "Named", { imageOnly: true })];
+    expect(exportToSlides({ nodes, edges: [] }).map((s) => s.label)).toEqual(["Image", "File", "Untitled idea", "Named"]);
+  });
+});
+
 describe("counting letters as a reader sees them", () => {
   it("keeps a Burmese letter with the signs stacked on it, as Unicode does", () => {
     expect(graphemes(PROJECT)).toEqual(PROJECT_GRAPHEMES);
