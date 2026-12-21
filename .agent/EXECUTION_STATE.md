@@ -53,8 +53,8 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-1 migrate on upgrade | done | 209da71 |
 | 2a-2 quit/crash/boundaries | done | 4665610 |
 | 2a-3 attachments | done | 9d5de82 |
-| 2a-4 backups + versions | done | (this commit) |
-| 2a-5 version history UI | pending | |
+| 2a-4 backups + versions | done | 200befd |
+| 2a-5 version history UI | done | (this commit) |
 | 2a-6 undo UX | pending | |
 | 2a-7 size-aware Tidy | pending | |
 | 2a-8 structure by dragging | pending | |
@@ -66,4 +66,4 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-1 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2a-5 Version history UI: Today/Yesterday/date groups with stored title; Preview (read-only outline + added/removed/renamed counts) before Restore; Restore also restores the title
+2a-6 Undo UX: history snapshot gains optional title (setTitle commits, one step per rename session; version Restore becomes one undo step incl. title); undo/redo select surviving changed nodes and pan to them if off-screen; keep current collapsed flags; updateNodeTask skips no-op commits
