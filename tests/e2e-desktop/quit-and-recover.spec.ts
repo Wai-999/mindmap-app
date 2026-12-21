@@ -73,6 +73,28 @@ test("an edit typed right before Cmd+Q is saved (quit asks the page to save firs
   // No Enter, no waiting for autosave: quit while the label is still being typed.
   await quit(app);
   expect(mapContent(mapId)).toContain("ကျောင်းစာ saved by quit");
+
+  // Quitting also took a running backup (VACUUM INTO), which already has the edit.
+  const backups = fs.readdirSync(path.join(userData, "backups")).filter((n) => /^auto-.*\.db$/.test(n));
+  expect(backups).toHaveLength(1);
+  const snap = new DatabaseSync(path.join(userData, "backups", backups[0]), { readOnly: true });
+  try {
+    expect((snap.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check).toBe("ok");
+    const row = snap.prepare("SELECT content FROM mindmaps WHERE id = ?").get(mapId) as { content: string };
+    expect(row.content).toContain("ကျောင်းစာ saved by quit");
+  } finally {
+    snap.close();
+  }
+});
+
+test("the backup route only answers the app itself", async () => {
+  const { app, origin } = await launch();
+  // Same machine, right Host and Origin, but no launch cookie (e.g. the user's browser).
+  const res = await fetch(`${origin}/api/local/backup`, { method: "POST", headers: { Origin: origin } });
+  expect(res.status).toBe(403);
+  const cross = await fetch(`${origin}/api/local/backup`, { method: "POST", headers: { Origin: "https://evil.example" } });
+  expect(cross.status).toBe(403);
+  await quit(app);
 });
 
 test("the local server is restarted on the same address after it dies, and saving resumes", async () => {

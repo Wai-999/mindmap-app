@@ -56,6 +56,9 @@ let serverProcess = null;
 // the window's own close handler doesn't ask for a second save.
 let isQuitting = false;
 let serverRestarts = [];
+// The running server's launch secret, for the app's own calls to it (backups).
+let currentLaunchSecret = null;
+let backupTimer = null;
 let rendererReloads = [];
 let mainWindow = null;
 // Origin of the page the window is allowed to show (set once the server is up).
@@ -300,6 +303,7 @@ async function startServer(userDataDir, { forceNewPort = false, restartOnPort = 
       // nothing to actually protect from.
       LOCAL_NO_AUTH: "true",
       ATTACHMENT_STORAGE_PATH: path.join(userDataDir, "attachments"),
+      LOCAL_BACKUP_DIR: path.join(userDataDir, "backups"),
       NODE_ENV: "production",
     },
   });
@@ -409,6 +413,7 @@ function setLoadingText(win, text) {
 }
 
 async function setLaunchCookie(server) {
+  currentLaunchSecret = server.launchSecret;
   await session.defaultSession.cookies.set({
     url: server.origin,
     name: "mm_launch",
@@ -416,6 +421,30 @@ async function setLaunchCookie(server) {
     httpOnly: true,
     sameSite: "strict",
   });
+}
+
+// A running backup through the server (src/app/api/local/backup/route.ts): SQLite's
+// own VACUUM INTO, safe while the library is open. Same guard as the window's
+// requests: loopback Host, same Origin, and this launch's secret cookie.
+async function requestBackup(timeoutMs = 15_000) {
+  if (!appOrigin || !currentLaunchSecret || !serverProcess) return;
+  try {
+    const res = await fetch(`${appOrigin}/api/local/backup`, {
+      method: "POST",
+      headers: { Origin: appOrigin, Cookie: `mm_launch=${currentLaunchSecret}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) console.error(`Backup failed: HTTP ${res.status}`);
+  } catch (err) {
+    console.error("Backup failed:", err);
+  }
+}
+
+const BACKUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+function scheduleBackups() {
+  if (backupTimer) return;
+  backupTimer = setInterval(() => void requestBackup(), BACKUP_INTERVAL_MS);
+  backupTimer.unref?.();
 }
 
 // If the local server stops on its own (a crash, or something killed it), bring it
@@ -575,6 +604,7 @@ async function createWindow() {
     appOrigin = server.origin;
     await setLaunchCookie(server);
     watchServer(server, userDataDir);
+    scheduleBackups();
     await win.loadURL(server.origin);
   } catch (err) {
     if (err instanceof MigrationError) {
@@ -642,10 +672,13 @@ if (!gotLock) {
   app.on("before-quit", (event) => {
     if (isQuitting) return;
     isQuitting = true;
-    const win = mainWindow;
-    if (!win || win.isDestroyed() || !serverProcess) return;
+    if (!serverProcess) return;
     event.preventDefault();
-    requestFlush(win.webContents).then(() => app.quit());
+    // Save (when a window is open), then take a running backup (bounded, so quitting
+    // can't hang), then quit for real.
+    const win = mainWindow;
+    const saved = win && !win.isDestroyed() ? requestFlush(win.webContents) : Promise.resolve();
+    saved.then(() => requestBackup(5000)).then(() => app.quit());
   });
 
   app.on("will-quit", () => {
