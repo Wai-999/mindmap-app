@@ -4,6 +4,9 @@ import path from "node:path";
 
 export default defineConfig({
   plugins: [react()],
+  // Tests never need real CSS. An inline (empty) PostCSS setup stops Vite loading the
+  // app's Tailwind PostCSS config when a component imports a stylesheet (KaTeX's).
+  css: { postcss: { plugins: [] } },
   test: {
     environment: "jsdom",
     setupFiles: ["./tests/setup/vitest.setup.ts"],

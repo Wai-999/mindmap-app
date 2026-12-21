@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
 import { useEditorStore } from "@/store/editor-store";
 import { exportToSlides, type AttachmentLike } from "@/lib/mindmap/to-slides";
 import { Button } from "@/components/ui/button";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { cn } from "@/lib/utils";
+import { NoteMarkdown } from "@/components/editor/note/note-markdown";
 
 interface PresentationOverlayProps {
   endpoint: string;
@@ -92,9 +92,7 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
           />
         )}
         {slide.note && (
-          <div className="text-muted-foreground max-w-2xl text-left text-lg break-words [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
-            <ReactMarkdown>{slide.note}</ReactMarkdown>
-          </div>
+          <NoteMarkdown text={slide.note} className="text-muted-foreground max-w-2xl text-left text-lg" />
         )}
       </div>
 

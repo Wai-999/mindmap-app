@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Paperclip, Upload, Trash2, Minus, MoveHorizontal, MoveLeft, MoveRight } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 import { useShallow } from "zustand/react/shallow";
 
 import { useEditorStore } from "@/store/editor-store";
@@ -22,6 +21,10 @@ import { useUploadFiles } from "@/components/editor/use-upload-files";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { getLinkedNodes, type LinkedNode } from "@/lib/mindmap/tree-utils";
 import { removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { toggleWrap } from "@/lib/mindmap/note-format";
+import { NoteMarkdown } from "@/components/editor/note/note-markdown";
+import { applyNoteEdit, NoteToolbar } from "@/components/editor/note/note-toolbar";
+import { isComposingKey, keyOf } from "@/components/editor/keyboard/shortcut-scope";
 
 interface NodeInspectorPanelProps {
   // Base API path for this mindmap — /api/mindmaps/{id} for the owner, or
@@ -49,6 +52,7 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
 
   const [noteDraft, setNoteDraft] = useState("");
   const [previewNote, setPreviewNote] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
   const { uploading, attachFiles } = useUploadFiles(endpoint);
 
   useEffect(() => {
@@ -65,6 +69,10 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
   async function handleDelete(attachmentId: string) {
     removeAttachmentRecord(attachmentId);
     await fetch(`${endpoint}/attachments/${attachmentId}`, { method: "DELETE" }).catch(() => undefined);
+  }
+
+  function editNote(edit: Parameters<typeof applyNoteEdit>[1]) {
+    if (noteRef.current) applyNoteEdit(noteRef.current, edit, setNoteDraft);
   }
 
   const task = node.data.task;
@@ -91,29 +99,41 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
 
       <div className="flex-1 space-y-6 overflow-y-auto p-4">
         <section className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground text-xs font-medium">Note</span>
-            {noteDraft && (
+            {/* Formatting while writing; on a view-only map the note just shows formatted. */}
+            {!readOnly && !previewNote && <NoteToolbar textareaRef={noteRef} onEdit={editNote} />}
+            {!readOnly && noteDraft && (
               <button
                 type="button"
-                className="text-muted-foreground text-xs underline"
+                className="text-muted-foreground ml-auto text-xs underline"
                 onClick={() => setPreviewNote((v) => !v)}
               >
                 {previewNote ? "Edit" : "Preview"}
               </button>
             )}
           </div>
-          {previewNote ? (
-            <div className="min-h-24 space-y-2 rounded-md border px-3 py-2 text-sm break-words [&_a]:underline [&_strong]:font-semibold [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5">
-              <ReactMarkdown>{noteDraft || "*No note*"}</ReactMarkdown>
-            </div>
+          {readOnly || previewNote ? (
+            <NoteMarkdown
+              text={(readOnly ? node.data.note : noteDraft) || "*No note*"}
+              className="min-h-24 rounded-md border px-3 py-2 text-sm"
+            />
           ) : (
             <Textarea
+              ref={noteRef}
               value={noteDraft}
-              disabled={readOnly}
               onChange={(e) => setNoteDraft(e.target.value)}
               onBlur={() => updateNodeNote(nodeId, noteDraft)}
-              placeholder="Add a note (Markdown supported)…"
+              onKeyDown={(e) => {
+                // ⌘B / ⌘I (Ctrl on Windows), on any keyboard layout.
+                if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || isComposingKey(e.nativeEvent)) return;
+                const key = keyOf(e.nativeEvent);
+                if (key !== "b" && key !== "i") return;
+                e.preventDefault();
+                const ta = e.currentTarget;
+                editNote(toggleWrap(ta.value, ta.selectionStart, ta.selectionEnd, key === "b" ? "**" : "*", key === "b" ? "bold" : "italic"));
+              }}
+              placeholder="Add a note — Markdown, tables, $$ maths $$…"
               className="min-h-24 text-sm"
             />
           )}

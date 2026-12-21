@@ -67,10 +67,11 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-2 connect mode | done | f69fa68 |
 | 2b-3 connections list + Relationships appendix | done | 24324eb |
 | 2b-4 right-click menus | done | 936ed0f |
-| 2b-5 find (⌘F) | done | (this commit) |
-| 2b-6 … 2b-20 | pending | |
+| 2b-5 find (⌘F) | done | 754ae6a |
+| 2b-6 notes maths + tables | done | (this commit) |
+| 2b-7 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-6 Notes math/GFM (C17): note/note-markdown.tsx (lazy, raw fallback) with remark-gfm, remark-math {singleDollarTextMath:false}, rehype-katex {throwOnError:false}, links target=_blank rel=noopener; used in inspector and presentation; minimal note toolbar while editing (B, I, list, table, Σ snippets). Install katex ^0.16.47 (rehype-katex 7 uses ^0.16 — one shared copy so the CSS matches). Drafts parked in the session scratchpad (2b6/). Tests: $$ renders, "$100 and $200" literal, <script> not rendered.
+2b-7 Bold/align (C20-slim): optional bold and text alignment for an idea, in the Aa menu via updateNodeStyle (optional zod fields only); ⌘B while editing a label (EditableLabel) toggles bold for the idea. Tests.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
