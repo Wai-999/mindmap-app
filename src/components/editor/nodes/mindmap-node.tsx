@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, NodeResizeControl, useConnection, type NodeProps, type OnResize, type OnResizeEnd, type OnResizeStart } from "@xyflow/react";
-import { StickyNote, CheckSquare, Square, ImageIcon, File as FileIcon } from "lucide-react";
+import { StickyNote, ImageIcon, File as FileIcon } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
@@ -28,6 +28,8 @@ import { EditableLabel } from "@/components/editor/nodes/editable-label";
 import { useResizeText } from "@/components/editor/nodes/use-resize-text";
 import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { getPrimaryFanSide } from "@/lib/mindmap/edge-docking";
+import { getBranchTaskTallies, type TaskTally } from "@/lib/mindmap/tasks";
+import { BranchTaskTally, TaskCheck } from "@/components/editor/nodes/task-check";
 import {
   ALL_DIRECTIONS,
   CollapseToggle,
@@ -293,6 +295,16 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   const hiddenDescendantCount = useEditorStore((s) =>
     collapsed ? getDescendantIds(s.edges, id).length : 0,
   );
+  // A folded branch's tasks, done/total/overdue, from one pass over the map (2b-12) —
+  // as a string so the node only re-renders when its own numbers change.
+  const tallyKey = useEditorStore((s) => {
+    if (!collapsed) return "";
+    const t = getBranchTaskTallies(s.nodes, s.edges).get(id);
+    return t && t.total > 0 ? `${t.done}/${t.total}/${t.overdue}` : "";
+  });
+  const branchTally: TaskTally | null = tallyKey
+    ? (([done, total, overdue]) => ({ done, total, overdue }))(tallyKey.split("/").map(Number))
+    : null;
   const isEditing = useEditorStore((s) => s.editingNodeId === id);
   // The side this node's child branches leave from (the "knot"), where its collapse
   // chevron sits — a primitive (Position string or null), from a memoised map.
@@ -436,6 +448,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           onToggle={() => toggleCollapsed(id)}
         />
       )}
+      {knot && branchTally && <BranchTaskTally side={knot} tally={branchTally} />}
       {showAdds && (
         <SideAddButtons
           directions={directions}
@@ -622,6 +635,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             {label || "Empty text"}
           </span>
         )}
+        {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} className="absolute top-full left-0 mt-1" />}
         {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
@@ -683,6 +697,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           // itself a flex box (flex inside contentEditable misplaces the caret).
           "group relative grid place-items-center rounded-lg p-4 font-semibold",
           hasExplicitSize && "size-full",
+          // Room for the task row along the bottom (2b-12), even on a small old note.
+          task && "pb-8",
         )}
         title={remoteSelectorTitle}
         data-label-px={fontSize ?? effectiveFontSize(sizeInput, { text })}
@@ -728,6 +744,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             {label || "Empty note"}
           </span>
         )}
+        {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} onPaper className="absolute bottom-2 left-3" />}
         {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
@@ -932,12 +949,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
       {(note || task) && (
         <div className="mt-1.5 flex items-center gap-2 pl-4 text-muted-foreground">
           {note && <StickyNote className="size-3" aria-label="Has a note" />}
-          {task &&
-            (task.done ? (
-              <CheckSquare className="size-3 text-primary" aria-label="Task done" />
-            ) : (
-              <Square className="size-3" aria-label="Task not done" />
-            ))}
+          {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} />}
         </div>
       )}
 
