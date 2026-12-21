@@ -38,7 +38,6 @@ export function VersionHistoryPanel({ mindmapId }: { mindmapId: string }) {
   const [preview, setPreview] = useState<{ version: VersionDetail; group: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const replaceContent = useEditorStore((s) => s.replaceContent);
-  const setTitle = useEditorStore((s) => s.setTitle);
   const currentTitle = useEditorStore((s) => s.title);
   const currentNodes = useEditorStore((s) => s.nodes);
   const currentEdges = useEditorStore((s) => s.edges);
@@ -80,10 +79,9 @@ export function VersionHistoryPanel({ mindmapId }: { mindmapId: string }) {
   }
 
   function restore(version: VersionDetail) {
-    // replaceContent commits history, so restoring is one local Undo away, and the
-    // regular autosave path persists it (title included) like any other edit.
-    replaceContent(version.content.nodes, version.content.edges);
-    if (version.title && version.title !== useEditorStore.getState().title) setTitle(version.title);
+    // One undo step (canvas and title together), saved by the regular autosave path
+    // like any other edit.
+    replaceContent(version.content.nodes, version.content.edges, version.title);
     setOpen(false);
   }
 
@@ -155,7 +153,7 @@ export function VersionHistoryPanel({ mindmapId }: { mindmapId: string }) {
               <DialogTitle>Version history</DialogTitle>
               <DialogDescription>
                 Saved as you work, and thinned out over time. Restoring replaces the canvas and the
-                title — Undo brings the canvas back.
+                title — Undo brings them back.
               </DialogDescription>
             </DialogHeader>
             {error && (

@@ -10,6 +10,7 @@ import {
   MiniMap,
   ConnectionMode,
   useReactFlow,
+  useStoreApi,
 } from "@xyflow/react";
 import type {
   NodeMouseHandler,
@@ -30,6 +31,7 @@ import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { blockerMessage, connectionBlocker, resolveConnectEnd } from "@/lib/mindmap/connections";
 import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolbar";
+import { revealCenter } from "@/lib/mindmap/reveal";
 
 export const CONNECTION_DRAG_THRESHOLD_PX = 6;
 
@@ -57,7 +59,30 @@ export function MindmapCanvas() {
   const addChildNode = useEditorStore((s) => s.addChildNode);
   const addRootNode = useEditorStore((s) => s.addRootNode);
   const reconnectLinkEdge = useEditorStore((s) => s.reconnectLinkEdge);
-  const { screenToFlowPosition } = useReactFlow();
+  const revealRequest = useEditorStore((s) => s.revealRequest);
+  const { screenToFlowPosition, getInternalNode, getViewport, setCenter } = useReactFlow();
+  const flowStore = useStoreApi();
+
+  // After Undo/Redo: if none of the changed ideas is on screen, glide to them (same
+  // zoom). Next frame, so React Flow has placed the restored nodes first.
+  useEffect(() => {
+    if (!revealRequest) return;
+    const frame = requestAnimationFrame(() => {
+      const boxes = revealRequest.ids.flatMap((id) => {
+        const n = getInternalNode(id);
+        if (!n) return [];
+        const { x, y } = n.internals.positionAbsolute;
+        return [{ x, y, width: n.measured.width ?? 0, height: n.measured.height ?? 0 }];
+      });
+      const viewport = getViewport();
+      const { width, height } = flowStore.getState();
+      const center = revealCenter(boxes, viewport, { width, height });
+      if (center) void setCenter(center.x, center.y, { zoom: viewport.zoom, duration: 300 });
+    });
+    return () => cancelAnimationFrame(frame);
+    // Only a new request (seq) should move the view, not later node edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealRequest?.seq]);
 
   // Track where the cursor is over the canvas (in flow coordinates) so addRootNode
   // can place a new primary idea at that spot. Cleared on unmount — a stale point

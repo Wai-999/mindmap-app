@@ -19,7 +19,9 @@ import {
   NOTE_DEFAULT_SIZE,
 } from "@/lib/mindmap/defaults";
 import { POLYGON_SHAPES, SHAPE_ASPECT, SHAPE_DEFAULT_WIDTH } from "@/lib/mindmap/shapes";
-import { useHistoryStore } from "@/store/history-store";
+import { useHistoryStore, type HistorySnapshot } from "@/store/history-store";
+import { changedNodeIds, keepCurrentCollapse } from "@/lib/mindmap/history-diff";
+import { stableStringify } from "@/lib/mindmap/canonical-content";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
 // "blocked": the server refused the content itself (400 invalid / 413 too large);
@@ -43,6 +45,9 @@ interface EditorState {
   // canvas mirrors this onto React Flow's node.selected so multi-drag moves them all
   // together; bulk actions (delete/color) operate over the whole set.
   selectedNodeIds: string[];
+  // Set by Undo/Redo: the canvas pans to these ideas if none of them is on screen.
+  // `seq` changes on every request so the same ids can be revealed twice.
+  revealRequest: { ids: string[]; seq: number } | null;
   // Selected link edge, if any — mutually exclusive with selectedNodeId (selecting
   // one clears the other). Only ever a link edge; hierarchy edges aren't selectable
   // through this, since they only change via the structural actions above.
@@ -94,7 +99,9 @@ interface EditorState {
   setFocusedNode: (id: string | null) => void;
   setEditingNode: (id: string | null) => void;
   setInspectorNode: (id: string | null) => void;
-  setTitle: (title: string) => void;
+  // One undo step per rename (the header calls this once, when editing ends).
+  // `undoable: false` is for restoring a title that isn't a user edit (crash recovery).
+  setTitle: (title: string, options?: { undoable?: boolean }) => void;
   updateNodeLabel: (id: string, label: string) => void;
   updateNodeColor: (id: string, color: string) => void;
   updateNodeShape: (id: string, shape: MindmapNodeData["shape"]) => void;
@@ -192,7 +199,8 @@ interface EditorState {
   // Wholesale swap for import — unlike loadMindmap, this is a real edit: it commits
   // history (so import is one Undo away) and marks the canvas dirty for autosave,
   // rather than treating the new content as "just synced from the server."
-  replaceContent: (nodes: MindmapNode[], edges: MindmapEdge[]) => void;
+  // `title` (a version restore) joins the same undo step.
+  replaceContent: (nodes: MindmapNode[], edges: MindmapEdge[], title?: string) => void;
   // Wholesale swap from a remote collaborator's edit (via the Liveblocks bridge).
   // Deliberately does NOT commit history, unlike replaceContent — a local Cmd+Z should
   // only ever undo this browser's own actions, never a peer's edit that just arrived.
@@ -425,7 +433,31 @@ function isIdeaCard(node: MindmapNode): boolean {
 }
 
 function commitHistory(nodes: MindmapNode[], edges: MindmapEdge[]) {
-  useHistoryStore.getState().commit({ nodes, edges });
+  useHistoryStore.getState().commit({ nodes, edges, title: useEditorStore.getState().title });
+}
+
+// Undo/Redo land here: keep the user's open/closed branches, select what changed so
+// they can see it, and ask the canvas to bring it into view (revealRequest).
+function applyHistorySnapshot(
+  restored: HistorySnapshot,
+  state: Pick<EditorState, "nodes" | "edges" | "title" | "revision" | "revealRequest">,
+): Partial<EditorState> {
+  const nodes = keepCurrentCollapse(restored.nodes, state.nodes);
+  const changed = changedNodeIds({ nodes: state.nodes, edges: state.edges }, { nodes, edges: restored.edges });
+  return {
+    nodes,
+    edges: restored.edges,
+    title: restored.title ?? state.title,
+    selectedNodeId: changed.length > 0 ? changed[changed.length - 1] : null,
+    selectedNodeIds: changed,
+    selectedEdgeId: null,
+    editingNodeId: null,
+    inspectorNodeId: null,
+    focusedNodeId: null,
+    revealRequest: changed.length > 0 ? { ids: changed, seq: (state.revealRequest?.seq ?? 0) + 1 } : state.revealRequest,
+    dirty: true,
+    revision: state.revision + 1,
+  };
 }
 
 export const useEditorStore = create<EditorState>()(
@@ -436,6 +468,7 @@ export const useEditorStore = create<EditorState>()(
     edges: [],
     selectedNodeId: null,
     selectedNodeIds: [],
+    revealRequest: null,
     selectedEdgeId: null,
     focusedNodeId: null,
     editingNodeId: null,
@@ -456,6 +489,7 @@ export const useEditorStore = create<EditorState>()(
         edges,
         selectedNodeId: null,
         selectedNodeIds: [],
+        revealRequest: null,
         selectedEdgeId: null,
         focusedNodeId: null,
         editingNodeId: null,
@@ -546,8 +580,10 @@ export const useEditorStore = create<EditorState>()(
     // read its note/attachments, the same way toggleCollapsed is allowed for them too.
     setInspectorNode: (id) => set({ inspectorNodeId: id }),
 
-    setTitle: (title) => {
-      if (get().readOnly) return;
+    setTitle: (title, options) => {
+      const state = get();
+      if (state.readOnly || title === state.title) return;
+      if (options?.undoable !== false) commitHistory(state.nodes, state.edges);
       set((s) => ({ title, dirty: true, revision: s.revision + 1 }));
     },
 
@@ -611,6 +647,8 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return;
       const target = state.nodes.find((n) => n.id === id);
       if (!target) return;
+      // Re-picking the same status/date is not an edit: no undo step, no save.
+      if (stableStringify(target.data.task ?? null) === stableStringify(task ?? null)) return;
 
       commitHistory(state.nodes, state.edges);
       set((s) => ({
@@ -1262,7 +1300,7 @@ export const useEditorStore = create<EditorState>()(
       }));
     },
 
-    replaceContent: (nodes, edges) => {
+    replaceContent: (nodes, edges, title) => {
       const state = get();
       if (state.readOnly) return;
       commitHistory(state.nodes, state.edges);
@@ -1270,6 +1308,7 @@ export const useEditorStore = create<EditorState>()(
       set((s) => ({
         nodes,
         edges,
+        title: title || s.title,
         selectedNodeId: null,
         selectedNodeIds: [],
         selectedEdgeId: null,
@@ -1312,39 +1351,17 @@ export const useEditorStore = create<EditorState>()(
     undo: () => {
       const state = get();
       if (state.readOnly) return;
-      const restored = useHistoryStore.getState().undo({ nodes: state.nodes, edges: state.edges });
+      const restored = useHistoryStore.getState().undo({ nodes: state.nodes, edges: state.edges, title: state.title });
       if (!restored) return;
-      set({
-        nodes: restored.nodes,
-        edges: restored.edges,
-        selectedNodeId: null,
-        selectedNodeIds: [],
-        selectedEdgeId: null,
-        editingNodeId: null,
-        inspectorNodeId: null,
-        focusedNodeId: null,
-        dirty: true,
-        revision: state.revision + 1,
-      });
+      set(applyHistorySnapshot(restored, state));
     },
 
     redo: () => {
       const state = get();
       if (state.readOnly) return;
-      const restored = useHistoryStore.getState().redo({ nodes: state.nodes, edges: state.edges });
+      const restored = useHistoryStore.getState().redo({ nodes: state.nodes, edges: state.edges, title: state.title });
       if (!restored) return;
-      set({
-        nodes: restored.nodes,
-        edges: restored.edges,
-        selectedNodeId: null,
-        selectedNodeIds: [],
-        selectedEdgeId: null,
-        editingNodeId: null,
-        inspectorNodeId: null,
-        focusedNodeId: null,
-        dirty: true,
-        revision: state.revision + 1,
-      });
+      set(applyHistorySnapshot(restored, state));
     },
 
     setAttachments: (attachments) => set({ attachments }),

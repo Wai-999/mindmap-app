@@ -103,9 +103,10 @@ describe("VersionHistoryPanel", () => {
     const state = useEditorStore.getState();
     expect(state.nodes.map((n) => n.data.label)).toEqual(["Main", "Old idea"]);
     expect(state.title).toBe("ငွေကြေး Plan");
-    // One Undo brings the canvas back (title joins the same step in 2a-6).
+    // One Undo brings back both the canvas and the title.
     state.undo();
     expect(useEditorStore.getState().nodes.map((n) => n.data.label)).toEqual(["Main", "Brand new"]);
+    expect(useEditorStore.getState().title).toBe("ငွေကြေး Plan v2");
   });
 
   it("Back returns to the list without restoring", async () => {

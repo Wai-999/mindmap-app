@@ -5,6 +5,9 @@ import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
 export interface HistorySnapshot {
   nodes: MindmapNode[];
   edges: MindmapEdge[];
+  // The map's title at that moment (renames are undoable too). Optional so a snapshot
+  // without one simply leaves the title as it is.
+  title?: string;
 }
 
 const MAX_HISTORY = 100;

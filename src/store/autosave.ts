@@ -63,7 +63,7 @@ function recoverPendingSave(endpoint: string) {
   }
 
   state.applyRemoteContent(pending.content.nodes, pending.content.edges);
-  if (pending.title !== state.title) state.setTitle(pending.title);
+  if (pending.title !== state.title) state.setTitle(pending.title, { undoable: false });
   clearPendingSave(endpoint);
 }
 
