@@ -160,6 +160,14 @@
   --xy-background-pattern-color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
 }
 
+/* Connect mode (2b-2): the canvas aims rather than grabs, and every idea is a target. */
+.react-flow.mm-connecting .react-flow__pane {
+  cursor: crosshair;
+}
+.react-flow.mm-connecting .react-flow__node {
+  cursor: pointer;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

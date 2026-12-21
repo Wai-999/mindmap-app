@@ -94,8 +94,12 @@ export function useKeyboardShortcuts(endpoint: string) {
 
       if (editing) return;
 
-      // Escape steps back out: first exit focus mode, else clear the selection.
+      // Escape steps back out: first connect mode, then focus mode, else the selection.
       if (e.key === "Escape") {
+        if (store.connectFromId) {
+          store.cancelConnecting();
+          return;
+        }
         if (store.focusedNodeId) {
           store.setFocusedNode(null);
           return;
@@ -117,11 +121,25 @@ export function useKeyboardShortcuts(endpoint: string) {
 
       const hiddenIds = getHiddenIds(store.nodes, store.edges);
 
-      // L connects the selected ideas (2 or more); with one selected it's left alone.
-      if (key === "l" && !isMod && !e.altKey && store.selectedNodeIds.length >= 2) {
-        e.preventDefault();
-        connectSelectedWithToast();
-        return;
+      // L connects the selected ideas (2 or more). With one selected it starts connect
+      // mode from it (2b-2) — the next idea clicked gets linked; L again cancels.
+      if (key === "l" && !isMod && !e.altKey && !e.shiftKey) {
+        if (store.selectedNodeIds.length >= 2) {
+          e.preventDefault();
+          connectSelectedWithToast();
+          return;
+        }
+        if (store.connectFromId) {
+          e.preventDefault();
+          store.cancelConnecting();
+          return;
+        }
+        const one = store.selectedNodeIds.length === 1 ? store.selectedNodeIds[0] : null;
+        if (one && !hiddenIds.has(one)) {
+          e.preventDefault();
+          store.startConnecting(one);
+          return;
+        }
       }
 
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedEdgeId) {

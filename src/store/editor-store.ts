@@ -21,7 +21,7 @@ import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { getNodeSize } from "@/lib/mindmap/node-size";
 import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
-import { connectionBlocker, planSelectedConnections } from "@/lib/mindmap/connections";
+import { connectionBlocker, planSelectedConnections, type ConnectionBlocker } from "@/lib/mindmap/connections";
 import {
   DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT,
   DEFAULT_NODE_WIDTH as NEW_CARD_WIDTH,
@@ -79,6 +79,9 @@ interface EditorState {
   // rest of the canvas dims), or null. A view state like inspectorNodeId — not part
   // of undo/dirty tracking.
   focusedNodeId: string | null;
+  // Connect mode (2b-2): "link this idea to the next thing I click". View state only
+  // (never saved, never an undo step); undo, loading and replacing content end it.
+  connectFromId: string | null;
   editingNodeId: string | null;
   // Which node's inspector panel (note/task/attachments) is open, if any — a view
   // toggle like editingNodeId, not content, so it's not part of undo/dirty tracking.
@@ -120,6 +123,14 @@ interface EditorState {
   setSelectedNodeIds: (ids: string[]) => void;
   selectEdge: (id: string | null) => void;
   setFocusedNode: (id: string | null) => void;
+  startConnecting: (fromId: string) => boolean;
+  cancelConnecting: () => void;
+  // The idea clicked while connecting: links it (one undo step), ends connect mode and
+  // selects the new link (ready for a label). Clicking the idea itself just ends it;
+  // a pair that's already connected stays in connect mode so another can be picked.
+  connectTo: (targetId: string) => { edgeId?: string; blocked?: ConnectionBlocker };
+  // Empty canvas clicked while connecting: a new idea there, linked to it.
+  connectAt: (position: { x: number; y: number }) => string | null;
   setEditingNode: (id: string | null) => void;
   setInspectorNode: (id: string | null) => void;
   // One undo step per rename (the header calls this once, when editing ends).
@@ -545,6 +556,7 @@ function applyHistorySnapshot(
     editingNodeId: null,
     inspectorNodeId: null,
     focusedNodeId: null,
+    connectFromId: null,
     revealRequest: changed.length > 0 ? { ids: changed, seq: (state.revealRequest?.seq ?? 0) + 1 } : state.revealRequest,
     dirty: true,
     revision: state.revision + 1,
@@ -563,6 +575,7 @@ export const useEditorStore = create<EditorState>()(
     dropTargetId: null,
     selectedEdgeId: null,
     focusedNodeId: null,
+    connectFromId: null,
     editingNodeId: null,
     inspectorNodeId: null,
     readOnly: false,
@@ -585,6 +598,7 @@ export const useEditorStore = create<EditorState>()(
         dropTargetId: null,
         selectedEdgeId: null,
         focusedNodeId: null,
+        connectFromId: null,
         editingNodeId: null,
         inspectorNodeId: null,
         readOnly,
@@ -665,6 +679,44 @@ export const useEditorStore = create<EditorState>()(
     // Not readOnly-guarded — a view-only visitor can still focus a branch to explore a
     // large shared map, the same way toggleCollapsed and the inspector are allowed.
     setFocusedNode: (id) => set({ focusedNodeId: id }),
+
+    startConnecting: (fromId) => {
+      const state = get();
+      if (state.readOnly || !state.nodes.some((n) => n.id === fromId)) return false;
+      set({ connectFromId: fromId });
+      return true;
+    },
+
+    cancelConnecting: () => {
+      if (get().connectFromId) set({ connectFromId: null });
+    },
+
+    connectTo: (targetId) => {
+      const state = get();
+      const from = state.connectFromId;
+      if (!from) return {};
+      if (state.readOnly || !state.nodes.some((n) => n.id === from)) {
+        set({ connectFromId: null });
+        return {};
+      }
+      const blocked = connectionBlocker(state.edges, from, targetId);
+      if (blocked === "same") set({ connectFromId: null });
+      if (blocked) return { blocked };
+      const edgeId = get().addLinkEdge(from, targetId);
+      if (!edgeId) return {};
+      set({ connectFromId: null });
+      get().selectEdge(edgeId);
+      return { edgeId };
+    },
+
+    connectAt: (position) => {
+      const state = get();
+      const from = state.connectFromId;
+      if (!from) return null;
+      set({ connectFromId: null });
+      if (state.readOnly) return null;
+      return get().addLinkedNode(from, position);
+    },
     setEditingNode: (id) => {
       if (get().readOnly) return;
       set({ editingNodeId: id });
@@ -1667,6 +1719,7 @@ export const useEditorStore = create<EditorState>()(
         editingNodeId: null,
         inspectorNodeId: null,
         focusedNodeId: null,
+        connectFromId: null,
         dirty: true,
         revision: s.revision + 1,
       }));

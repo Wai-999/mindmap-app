@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { NodeToolbar, Position, useConnection, useStore as useFlowStore } from "@xyflow/react";
-import { Focus, GitBranch, Info, MoreHorizontal, Plus, Spline, Trash2, Unlink } from "lucide-react";
+import { Focus, GitBranch, Info, Link2, MoreHorizontal, Plus, Spline, Trash2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
@@ -64,7 +64,10 @@ export function SelectionMiniToolbar() {
   const dragging = useFlowStore((s) => (nodeId ? !!s.nodeLookup.get(nodeId)?.dragging : false));
   // Not on the canvas (inside a collapsed branch, or filtered out) counts as hidden.
   const hidden = useFlowStore((s) => (nodeId ? !s.nodeLookup.get(nodeId) || !!s.nodeLookup.get(nodeId)?.hidden : true));
-  const connecting = useConnection((c) => c.inProgress);
+  // Dragging out a connection, or in connect mode (2b-2) picking what to link to.
+  const dragConnecting = useConnection((c) => c.inProgress);
+  const connectMode = useEditorStore((s) => !!s.connectFromId);
+  const connecting = dragConnecting || connectMode;
   const zoom = useFlowStore((s) => s.transform[2]);
   // Where the idea is on screen, to keep the pill on the canvas.
   const screenTop = useFlowStore((s) => {
@@ -265,6 +268,13 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
                 <DropdownMenuItem key={item} onSelect={() => addSiblingNode(nodeId)}>
                   <GitBranch /> Add sibling
                   <DropdownMenuShortcut className="pl-4">Enter</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              );
+            case "connect":
+              return (
+                <DropdownMenuItem key={item} onSelect={() => useEditorStore.getState().startConnecting(nodeId)}>
+                  <Link2 /> Connect to…
+                  <DropdownMenuShortcut className="pl-4">L</DropdownMenuShortcut>
                 </DropdownMenuItem>
               );
             case "focus":

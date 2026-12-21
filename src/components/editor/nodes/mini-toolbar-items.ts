@@ -18,10 +18,11 @@ export function nodeKind(data: Pick<MindmapNodeData, "imageOnly" | "fileOnly" | 
 /** Buttons on the pill itself. */
 export type ToolbarItem = "color" | "textColor" | "lineColor" | "textSize" | "shape" | "icon" | "details";
 /** Entries in its "…" menu. */
-export type MoreItem = "lineColor" | "addChild" | "addSibling" | "focus" | "detach" | "details" | "delete";
+export type MoreItem = "lineColor" | "addChild" | "addSibling" | "connect" | "focus" | "detach" | "details" | "delete";
 
 // "detach" only shows on an idea that has a parent (node-mini-toolbar).
-const STRUCTURE: MoreItem[] = ["addChild", "addSibling", "focus", "detach"];
+// "connect" starts connect mode from it (2b-2).
+const STRUCTURE: MoreItem[] = ["addChild", "addSibling", "connect", "focus", "detach"];
 
 export function toolbarItemsFor(kind: NodeKind): { items: ToolbarItem[]; more: MoreItem[] } {
   switch (kind) {

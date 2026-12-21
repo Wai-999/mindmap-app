@@ -26,6 +26,7 @@ import "@xyflow/react/dist/style.css";
 import { useEditorStore } from "@/store/editor-store";
 import { MindmapNode } from "@/components/editor/nodes/mindmap-node";
 import { EDIT_LINK_LABEL_EVENT, MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/mindmap-edge";
+import { connectToWithToast } from "@/lib/mindmap/connect-selected";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
@@ -73,6 +74,9 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const onEdgesChange = useEditorStore((s) => s.onEdgesChange);
   const selectNode = useEditorStore((s) => s.selectNode);
   const selectEdge = useEditorStore((s) => s.selectEdge);
+  // Connect mode (2b-2): the next idea clicked gets linked, empty canvas gets a new idea.
+  const connecting = useEditorStore((s) => !!s.connectFromId && s.nodes.some((n) => n.id === s.connectFromId));
+  const connectAt = useEditorStore((s) => s.connectAt);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
   const commitBeforeDrag = useEditorStore((s) => s.commitBeforeDrag);
@@ -194,6 +198,10 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
 
   const handlePaneClick = useCallback(
     (event: React.MouseEvent) => {
+      if (connecting) {
+        connectAt(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+        return;
+      }
       // Double-clicking empty canvas creates a new primary idea right there (the
       // first click of the pair just deselects, same as a single click). detail is
       // the native click count — React Flow has no onPaneDoubleClick prop.
@@ -206,7 +214,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       // reach for Escape or the banner's own "Exit" button first.
       setFocusedNode(null);
     },
-    [readOnly, addRootNode, screenToFlowPosition, selectNode, setFocusedNode],
+    [connecting, connectAt, readOnly, addRootNode, screenToFlowPosition, selectNode, setFocusedNode],
   );
 
   const { nodes: baseNodes, edges: baseEdges } = useMemo(() => {
@@ -339,11 +347,12 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   // one is a no-op rather than clearing whatever else was selected.
   const handleEdgeClick: EdgeMouseHandler<MindmapEdgeType> = useCallback(
     (event, edge) => {
-      if (isHierarchyEdge(edge)) return;
+      // While connecting, a click on a line is a near miss on an idea: ignore it.
+      if (isHierarchyEdge(edge) || connecting) return;
       event.stopPropagation();
       selectEdge(edge.id);
     },
-    [selectEdge],
+    [connecting, selectEdge],
   );
 
   // Right-click a link: select it and open its "Make branch" menu (2a-9).
@@ -356,6 +365,13 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       window.dispatchEvent(new CustomEvent(OPEN_LINK_MENU_EVENT, { detail: edge.id }));
     },
     [selectEdge, readOnly],
+  );
+
+  const handleNodeClick: NodeMouseHandler = useCallback(
+    (_event, node) => {
+      if (connecting) connectToWithToast(node.id);
+    },
+    [connecting],
   );
 
   // Double-click a link: type its label right on the line (2b-1).
@@ -423,6 +439,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       edgeTypes={edgeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
+      onNodeClick={handleNodeClick}
       onNodeDoubleClick={handleNodeDoubleClick}
       onEdgeClick={handleEdgeClick}
       onEdgeContextMenu={handleEdgeContextMenu}
@@ -449,7 +466,12 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       // a marquee box) and reports it through onNodesChange's `select` changes, which
       // the store folds into selectedNodeIds. Plain drag still pans (selectionKeyCode
       // gates the marquee), so panning is unaffected.
-      elementsSelectable
+      //
+      // Not in connect mode (2b-2): there a click picks what to link to. React Flow
+      // marks its own copy of a clicked node selected before telling the store; if the
+      // store then selects the new link instead, the node object it gets back is the
+      // same one, so React Flow would keep that stale "selected" mark.
+      elementsSelectable={!connecting}
       selectionKeyCode="Shift"
       multiSelectionKeyCode={["Meta", "Control"]}
       edgesFocusable={false}
@@ -459,6 +481,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       maxZoom={2}
       proOptions={{ hideAttribution: true }}
       fitView
+      className={connecting ? "mm-connecting" : undefined}
     >
       {dropActive && (
         <div

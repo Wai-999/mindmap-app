@@ -15,6 +15,7 @@ import { FloatingToolbar } from "@/components/editor/toolbar/floating-toolbar";
 import { NodeInspectorPanel } from "@/components/editor/inspector/node-inspector-panel";
 import { SharedViewBanner } from "@/components/shared-view/shared-view-banner";
 import { CollabStatusBanner } from "@/components/editor/collab/collab-status-banner";
+import { ConnectModeBanner } from "@/components/editor/connect-mode-banner";
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
 import { mindmapRoomId } from "@/lib/liveblocks/room-id";
 import type { MindmapContent } from "@/types/mindmap";
@@ -91,6 +92,7 @@ export function SharedMindmapViewer({
             <MindmapCanvas endpoint={endpoint} />
           </SectionBoundary>
           <CollabStatusBanner />
+          <ConnectModeBanner />
           {isEditable && <FloatingToolbar endpoint={endpoint} />}
           <SectionBoundary name="The details panel" fallbackClassName="absolute top-4 right-4 z-30 w-80 rounded-xl border shadow-elev-2">
             <NodeInspectorPanel endpoint={endpoint} />
