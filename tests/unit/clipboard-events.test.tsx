@@ -108,11 +108,13 @@ describe("copy, cut and paste events", () => {
     input.remove();
   });
 
-  it("someone else's text is left alone (handled by other paste handling)", () => {
+  it("someone else's text isn't read as copied ideas — it becomes a new idea (see paste-foreign tests)", () => {
     const data = new FakeData();
     data.setData("text/plain", "just words");
-    expect(fire("paste", data).defaultPrevented).toBe(false);
-    expect(s().nodes).toHaveLength(4);
+    data.setData(CLIPBOARD_MIME, "not json");
+    expect(fire("paste", data).defaultPrevented).toBe(true);
+    expect(s().nodes.map((n) => n.data.label)).toContain("just words");
+    expect(s().nodes).toHaveLength(5);
   });
 
   it("view-only: copy works, cut and paste don't", () => {

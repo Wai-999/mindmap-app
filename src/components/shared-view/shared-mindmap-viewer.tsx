@@ -88,7 +88,7 @@ export function SharedMindmapViewer({
       <ReactFlowProvider>
         <div className="relative flex-1">
           <SectionBoundary name="The canvas" fallbackClassName="absolute inset-0">
-            <MindmapCanvas />
+            <MindmapCanvas endpoint={endpoint} />
           </SectionBoundary>
           <CollabStatusBanner />
           {isEditable && <FloatingToolbar endpoint={endpoint} />}

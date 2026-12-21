@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import type { AttachmentRecord } from "@/types/mindmap";
+import { useUploadFiles } from "@/components/editor/use-upload-files";
 import { myanmarTextProps } from "@/lib/i18n/script";
 
 interface NodeInspectorPanelProps {
@@ -43,12 +43,11 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
   const attachments = useEditorStore(
     useShallow((s) => s.attachments.filter((a) => a.nodeId === nodeId)),
   );
-  const addAttachment = useEditorStore((s) => s.addAttachment);
   const removeAttachmentRecord = useEditorStore((s) => s.removeAttachmentRecord);
 
   const [noteDraft, setNoteDraft] = useState("");
   const [previewNote, setPreviewNote] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const { uploading, attachFiles } = useUploadFiles(endpoint);
 
   useEffect(() => {
     setNoteDraft(node?.data.note ?? "");
@@ -60,32 +59,6 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
   }, [nodeId]);
 
   if (!nodeId || !node) return null;
-
-  async function handleUpload(file: File) {
-    const formData = new FormData();
-    formData.append("nodeId", nodeId!);
-    formData.append("file", file);
-    const res = await fetch(`${endpoint}/attachments`, { method: "POST", body: formData });
-    if (res.ok) {
-      const data = (await res.json()) as { attachment: AttachmentRecord };
-      // Same endpoint-scoped rewrite as useFetchAttachments — the server always
-      // returns the owner-authenticated path, which a share-link visitor can't use.
-      addAttachment({ ...data.attachment, url: `${endpoint}/attachments/${data.attachment.id}` });
-    }
-  }
-
-  // Attachments are already a list per node (see the `ul` above), so selecting
-  // several files at once just means calling the single-file upload for each —
-  // concurrently, since they're independent requests against the same node.
-  async function handleUploadMultiple(files: File[]) {
-    if (files.length === 0) return;
-    setUploading(true);
-    try {
-      await Promise.all(files.map((file) => handleUpload(file)));
-    } finally {
-      setUploading(false);
-    }
-  }
 
   async function handleDelete(attachmentId: string) {
     removeAttachmentRecord(attachmentId);
@@ -243,7 +216,7 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? []);
                   e.target.value = "";
-                  if (files.length > 0) void handleUploadMultiple(files);
+                  if (files.length > 0) void attachFiles(nodeId, files);
                 }}
               />
             </label>

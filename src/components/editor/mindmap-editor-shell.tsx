@@ -92,7 +92,7 @@ export function MindmapEditorShell({
           {viewMode === "canvas" ? (
             <>
               <SectionBoundary name="The canvas" fallbackClassName="absolute inset-0">
-                <MindmapCanvas />
+                <MindmapCanvas endpoint={`/api/mindmaps/${mindmap.id}`} />
               </SectionBoundary>
               <EmptyCanvasHint mindmapId={mindmap.id} />
               <FocusModeBanner />

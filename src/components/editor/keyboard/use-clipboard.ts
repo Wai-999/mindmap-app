@@ -14,6 +14,9 @@ import {
   type ClipboardPayload,
 } from "@/lib/mindmap/clipboard";
 import { copyFilesInto } from "@/lib/mindmap/copy-files";
+import { belowEverything, outlinePayload, routeForeignPaste } from "@/lib/mindmap/paste-text";
+import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
+import { placeFilesOnCanvas } from "@/components/editor/use-upload-files";
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { getHiddenIds } from "@/lib/mindmap/tree-utils";
 
@@ -89,6 +92,37 @@ export function pasteClipboard(endpoint: string, payload: ClipboardPayload) {
   afterPaste(endpoint, payload.mapId, s.pasteNodes(payload, { parentId }));
 }
 
+/**
+ * Something from outside the app (pasted, or dropped at `at`): pictures and files
+ * become cards; a link or text becomes ideas — under the one selected idea when
+ * pasting, else free at the pointer / drop point. Returns false if there was nothing
+ * usable, so the caller leaves the event alone.
+ */
+export function pasteForeign(endpoint: string, data: DataTransfer, at?: { x: number; y: number }): boolean {
+  const route = routeForeignPaste({
+    files: Array.from(data.files ?? []),
+    text: data.getData("text/plain"),
+    html: data.getData("text/html"),
+  });
+  if (!route) return false;
+  if (route.kind === "files") {
+    void placeFilesOnCanvas(endpoint, route.files, at);
+    return true;
+  }
+  const s = useEditorStore.getState();
+  const hidden = getHiddenIds(s.nodes, s.edges);
+  const built = outlinePayload(route.items, s.nodes, s.edges, null);
+  const parentId = at ? null : pasteParent(s.nodes, s.selectedNodeIds, hidden, built);
+  // Coloured for where they go: as children of the selected idea, or as new main ideas.
+  const { nodes, edges } = parentId ? outlinePayload(route.items, s.nodes, s.edges, parentId) : built;
+  const place = parentId ? undefined : (at ?? getLastCanvasPoint() ?? belowEverything(s.nodes, nodes));
+  afterPaste(endpoint, null, s.pasteNodes({ app: "mindmap", v: 1, mapId: null, nodes, edges, files: [] }, { parentId, at: place }));
+  if (route.skipped > 0) {
+    toast(route.skipped === 1 ? "1 line couldn't become an idea" : `${route.skipped} lines couldn't become ideas`);
+  }
+  return true;
+}
+
 /** Cmd/Ctrl+D: copies of the selected ideas (any kind), files included. */
 export function duplicateSelectionWithFiles(endpoint: string) {
   const s = useEditorStore.getState();
@@ -120,10 +154,12 @@ export function useClipboard(endpoint: string) {
     function onPaste(e: ClipboardEvent) {
       if (belongsElsewhere(e) || useEditorStore.getState().readOnly) return;
       const payload = readClipboard(e.clipboardData);
-      // Not ideas from this app: pictures, links and text are handled separately.
-      if (!payload) return;
-      e.preventDefault();
-      pasteClipboard(endpoint, payload);
+      if (payload) {
+        e.preventDefault();
+        pasteClipboard(endpoint, payload);
+      } else if (e.clipboardData && pasteForeign(endpoint, e.clipboardData)) {
+        e.preventDefault();
+      }
     }
 
     document.addEventListener("copy", onCopy);

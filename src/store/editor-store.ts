@@ -18,6 +18,7 @@ import {
 import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
+import { getNodeSize } from "@/lib/mindmap/node-size";
 import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
 import { connectionBlocker, planSelectedConnections } from "@/lib/mindmap/connections";
@@ -1000,16 +1001,15 @@ export const useEditorStore = create<EditorState>()(
 
       commitHistory(state.nodes, state.edges);
 
-      // Same cursor-preferred placement as addRootNode — the file lands where the
-      // user is pointing when they trigger "Add file", else a computed fresh spot.
-      const cursor = at ?? getLastCanvasPoint();
-      const minX = state.nodes.length > 0 ? Math.min(...state.nodes.map((n) => n.position.x)) : 0;
-      const maxY = state.nodes.length > 0 ? Math.max(...state.nodes.map((n) => n.position.y)) : 0;
-      const position = cursor
-        ? { x: cursor.x - ROOT_AT_CURSOR_OFFSET.x, y: cursor.y - ROOT_AT_CURSOR_OFFSET.y }
-        : { x: minX, y: maxY + 160 };
-
       const id = generateNodeId();
+      // Centred where the user is pointing (or dropped it / the middle of the view),
+      // using the size a picture or file chip has before it loads — not an idea
+      // card's offset, which left a picture hanging off to the lower right. Else
+      // below everything.
+      const kind = isImage ? { imageOnly: true } : { fileOnly: true };
+      const size = getNodeSize({ id, type: "mindmapNode", position: { x: 0, y: 0 }, data: { label, ...kind } });
+      const position = standalonePosition(state.nodes, at, size.width, size.height);
+
       const newNode: MindmapNode = {
         id,
         type: "mindmapNode",

@@ -60,10 +60,10 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-8 structure by dragging | done | 1d4f5d6 |
 | 2a-9 link ↔ branch | done | 373d544 |
 | 2a-10 outline keyboard | done | 666a377 |
-| 2a-11 clipboard | done | (this commit) |
-| 2a-12 drop/paste + HTML export | pending | |
+| 2a-11 clipboard | done | f70dc07 |
+| 2a-12 drop/paste + HTML export | done | (this commit) |
 | 2a-13 Recently Deleted | pending | |
 | 2b-1 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2a-12 Drop/paste + sources + HTML viewer (C05 + N19): extract use-upload-files.ts from insert-menu (inspector reuses it); canvas drop with dashed ring; paste priority own JSON (done in 2a-11) > files/images > single http(s) URL as idea with note link (never fetched) > multi-line via parseOutline as a subtree at the pointer > single line as an idea; HTML anchors → "Sources: [domain](url)" in the note; Export > Web page (.html) with inline SVG + <details> outline, no scripts
+2a-13 Recently Deleted: soft delete for maps (deletedAt in BOTH Prisma schemas, a migration in BOTH migrations folders); dashboard "Recently deleted" list with Restore and Delete forever; purge after 30 days; existing maps untouched (deletedAt null)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useReactFlow } from "@xyflow/react";
-import { Download, FileJson, FileText, Image as ImageIcon, FileType } from "lucide-react";
+import { Download, FileJson, FileText, Globe, Image as ImageIcon, FileType } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -11,7 +11,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/store/editor-store";
-import { exportCanvasAsImage } from "@/lib/export/to-image";
+import { captureCanvas, exportCanvasAsImage } from "@/lib/export/to-image";
+import { buildWebPage } from "@/lib/export/to-html";
 import { exportCanvasAsPdf } from "@/lib/export/to-pdf";
 import { exportToJson } from "@/lib/export/to-json";
 import { exportToMarkdown } from "@/lib/export/to-markdown";
@@ -26,7 +27,7 @@ interface ExportMenuProps {
   endpoint: string;
 }
 
-// The 7 export formats as menu items, shared by the Export menu and the dock's
+// The 8 export formats as menu items, shared by the Export menu and the dock's
 // More ▸ Export submenu.
 export function ExportMenuItems({ endpoint }: ExportMenuProps) {
   const title = useEditorStore((s) => s.title);
@@ -55,6 +56,15 @@ export function ExportMenuItems({ endpoint }: ExportMenuProps) {
   async function handleExportDocx() {
     const blob = await exportToDocx(title, { nodes, edges });
     downloadBlob(`${filename}.docx`, blob);
+  }
+
+  // One .html file: a picture of the map (in the current theme's colours) and the
+  // outline with notes. Opens in any browser, no app needed.
+  async function handleExportWebPage() {
+    const background = getComputedStyle(document.body).backgroundColor || "#ffffff";
+    const picture = await captureCanvas(reactFlowInstance, "svg", background);
+    const html = buildWebPage({ title, content: { nodes, edges }, picture, exportedAt: new Date() });
+    downloadTextFile(`${filename}.html`, html, "text/html");
   }
 
   async function handleExportPptx() {
@@ -88,6 +98,9 @@ export function ExportMenuItems({ endpoint }: ExportMenuProps) {
       </DropdownMenuItem>
       <DropdownMenuItem onClick={handleExportPptx}>
         <FileType /> Export as PowerPoint (.pptx)
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={handleExportWebPage}>
+        <Globe /> Export as web page (.html)
       </DropdownMenuItem>
     </>
   );

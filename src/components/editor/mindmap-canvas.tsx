@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
 import {
   ReactFlow,
@@ -29,6 +29,8 @@ import { MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/min
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import { canDropOnCanvas } from "@/lib/mindmap/paste-text";
+import { pasteForeign } from "@/components/editor/keyboard/use-clipboard";
 import { blockerMessage, connectionBlocker, resolveConnectEnd } from "@/lib/mindmap/connections";
 import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolbar";
@@ -59,7 +61,9 @@ const CONNECTION_LINE_STYLE = { stroke: "var(--primary)", strokeWidth: 2, stroke
 const nodeTypes = { mindmapNode: MindmapNode };
 const edgeTypes = { mindmapEdge: MindmapEdge };
 
-export function MindmapCanvas() {
+// endpoint: the map's API base — files dropped on the canvas are uploaded there.
+// Without it (or on a view-only map) nothing can be dropped.
+export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const nodes = useEditorStore((s) => s.nodes);
   const edges = useEditorStore((s) => s.edges);
   const selectedNodeIds = useEditorStore((s) => s.selectedNodeIds);
@@ -368,8 +372,40 @@ export function MindmapCanvas() {
     [readOnly, setEditingNode],
   );
 
+  // Drop from outside (Finder, a browser, Notes): files become cards, a link or text
+  // becomes ideas, where it's dropped. A dashed ring shows while something is over
+  // the canvas. dragDepth counts enter/leave pairs, which also fire for children.
+  const [dropActive, setDropActive] = useState(false);
+  const dragDepth = useRef(0);
+  const dropAllowed = (e: DragEvent) => !readOnly && !!endpoint && canDropOnCanvas(e.dataTransfer.types);
+  const handleDragEnter = (e: DragEvent) => {
+    if (!dropAllowed(e)) return;
+    dragDepth.current += 1;
+    setDropActive(true);
+  };
+  const handleDragOver = (e: DragEvent) => {
+    if (!dropAllowed(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const handleDragLeave = () => {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropActive(false);
+  };
+  const handleDrop = (e: DragEvent) => {
+    dragDepth.current = 0;
+    setDropActive(false);
+    if (!dropAllowed(e)) return;
+    e.preventDefault();
+    pasteForeign(endpoint!, e.dataTransfer, screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+  };
+
   return (
     <ReactFlow
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       nodes={displayNodes}
       edges={baseEdges}
       nodeTypes={nodeTypes}
@@ -412,6 +448,14 @@ export function MindmapCanvas() {
       proOptions={{ hideAttribution: true }}
       fitView
     >
+      {dropActive && (
+        <div
+          data-drop-ring
+          className="border-primary/70 bg-primary/5 pointer-events-none absolute inset-2 z-10 flex items-start justify-center rounded-xl border-2 border-dashed pt-4"
+        >
+          <span className="bg-background text-foreground shadow-elev-2 rounded-full px-3 py-1 text-sm">Drop to add to the map</span>
+        </div>
+      )}
       {/* The selected idea's floating tools (portalled into the canvas layer). */}
       <SelectionMiniToolbar />
       <Background variant={BackgroundVariant.Dots} gap={20} size={1} />

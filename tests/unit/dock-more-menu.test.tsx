@@ -69,7 +69,7 @@ describe("dock diet (W1.16)", () => {
     expect(items).toEqual(["Export", "Import…", "Keyboard shortcuts…?"]);
   });
 
-  it("Export ▸ lists all 7 formats", () => {
+  it("Export ▸ lists all 8 formats", () => {
     renderDock();
     openMore();
     act(() => {
@@ -87,6 +87,7 @@ describe("dock diet (W1.16)", () => {
       "Export as Markdown",
       "Export as Word (.docx)",
       "Export as PowerPoint (.pptx)",
+      "Export as web page (.html)",
     ]);
   });
 
