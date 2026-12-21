@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { NodeToolbar, Position, useConnection, useStore as useFlowStore } from "@xyflow/react";
-import { Focus, GitBranch, Info, Link2, MoreHorizontal, Plus, Spline, Trash2, Unlink } from "lucide-react";
+import { Focus, GitBranch, Info, Link2, MoreHorizontal, Plus, Shrink, Spline, Trash2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
 import { deleteNodeWithUndo, deleteNodesOnlyWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { NODE_SWATCHES } from "@/lib/mindmap/defaults";
+import { canFitToText } from "@/lib/mindmap/node-style";
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
 import { NodeShapePicker } from "@/components/editor/nodes/node-shape-picker";
 import { NodeTextSizePicker } from "@/components/editor/nodes/node-text-size-picker";
@@ -215,6 +216,10 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
   const hasChildren = useEditorStore((s) => s.edges.some((e) => e.source === nodeId && isHierarchyEdge(e)));
   const hasParent = useEditorStore((s) => s.edges.some((e) => e.target === nodeId && isHierarchyEdge(e)));
   const detachFromParent = useEditorStore((s) => s.detachFromParent);
+  const canFit = useEditorStore((s) => {
+    const n = s.nodes.find((x) => x.id === nodeId);
+    return !!n && canFitToText(n);
+  });
 
   return (
     <DropdownMenu>
@@ -297,6 +302,14 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
                     }}
                   >
                     <Unlink /> Detach from parent
+                  </DropdownMenuItem>
+                )
+              );
+            case "fitToText":
+              return (
+                canFit && (
+                  <DropdownMenuItem key={item} onSelect={() => useEditorStore.getState().fitNodeToText(nodeId)}>
+                    <Shrink /> Fit to text
                   </DropdownMenuItem>
                 )
               );

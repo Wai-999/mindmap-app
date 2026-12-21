@@ -156,7 +156,8 @@ export function stickyTextCentered(text: string): boolean {
 /** The small/medium/large presets' text classes (text-xs / text-sm / text-lg) in px. */
 export const PRESET_FONT_PX: Record<NodeSize, number> = { small: 12, medium: 14, large: 18 };
 export const MIN_FONT_SIZE = 10;
-export const MAX_FONT_SIZE = 64;
+// 160 since 2b-8 (a corner drag can scale text up); older builds stop at 64.
+export const MAX_FONT_SIZE = 160;
 
 export function clampFontSize(px: number): number {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(px)));
@@ -241,4 +242,35 @@ export function boldPatch(data: Pick<MindmapNodeData, "bold" | "sticky">): Pick<
 /** The style change for an alignment button: the kind's own alignment is stored as nothing. */
 export function alignPatch(data: LabelLookData, align: LabelAlign): Pick<MindmapNodeData, "align"> {
   return { align: align === fixedDefaultAlign(data) ? undefined : align };
+}
+
+// ── Resizing (2b-8) ─────────────────────────────────────────────────────────────
+// Freeform's corner: an idea card or text box scales as a whole — the box keeps its
+// proportions and the text grows with its width, so lines break where they did.
+// A sticky's paper resizes on its own; its text stays at its size (shrinking only
+// if the paper gets too small for it). A shape whose text fits itself keeps doing
+// that. Ideas resized before this keep drawing as they did until resized again.
+
+/** The font for a box `width` wide that started at `startWidth` with `startFont`. */
+export function scaledFontSize(startFont: number, startWidth: number, width: number): number {
+  if (!(startWidth > 0) || !(width > 0)) return clampFontSize(startFont);
+  return clampFontSize((startFont * width) / startWidth);
+}
+
+/** What a corner drag does to the text: scale it, keep it (a sticky), let a shape fit it, or nothing. */
+export type ResizeTextMode = "scale" | "pin" | "fit";
+
+export function resizeTextMode(
+  data: Pick<MindmapNodeData, "sticky" | "textOnly" | "imageOnly" | "fileOnly" | "shape" | "fontSize">,
+): ResizeTextMode | null {
+  if (data.imageOnly || data.fileOnly) return null;
+  if (data.sticky) return "pin";
+  if (data.textOnly) return "scale";
+  if (data.shape && POLYGON_SHAPES.has(data.shape) && data.fontSize == null) return "fit";
+  return "scale";
+}
+
+/** "Fit to text": a resized idea card or text box goes back to wrapping its text. */
+export function canFitToText(node: { width?: number | null; height?: number | null; data: Pick<MindmapNodeData, "sticky" | "imageOnly" | "fileOnly"> }): boolean {
+  return node.width != null && node.height != null && !node.data.sticky && !node.data.imageOnly && !node.data.fileOnly;
 }

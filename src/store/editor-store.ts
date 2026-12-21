@@ -41,6 +41,7 @@ import {
 } from "@/lib/mindmap/structure";
 import { stableStringify } from "@/lib/mindmap/canonical-content";
 import { clampEdgeLabel } from "@/lib/mindmap/edge-style";
+import { canFitToText, clampFontSize } from "@/lib/mindmap/node-style";
 
 // "offline": the browser reports no network — edits are queued locally and sent on reconnect.
 // "blocked": the server refused the content itself (400 invalid / 413 too large);
@@ -116,6 +117,12 @@ interface EditorState {
   onNodesChange: (changes: NodeChange<MindmapNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<MindmapEdge>[]) => void;
   commitBeforeDrag: () => void;
+  // The text size a corner drag ends with (2b-8). Part of that drag's undo step
+  // (commitBeforeDrag ran when it started), so it records no history of its own.
+  setResizedFontSize: (id: string, fontSize: number) => void;
+  // "Fit to text": a resized idea or text box goes back to wrapping its text —
+  // width and height cleared, its text size kept. One undo step; false if nothing to do.
+  fitNodeToText: (id: string) => boolean;
 
   selectNode: (id: string | null) => void;
   // Replaces the whole selection set (React Flow's marquee/Cmd-click produce these
@@ -668,6 +675,38 @@ export const useEditorStore = create<EditorState>()(
     commitBeforeDrag: () => {
       const state = get();
       commitHistory(state.nodes, state.edges);
+    },
+
+    setResizedFontSize: (id, fontSize) => {
+      const state = get();
+      if (state.readOnly) return;
+      const target = state.nodes.find((n) => n.id === id);
+      const next = clampFontSize(fontSize);
+      if (!target || target.data.fontSize === next) return;
+      set((s) => ({
+        nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, fontSize: next } } : n)),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+    },
+
+    fitNodeToText: (id) => {
+      const state = get();
+      if (state.readOnly) return false;
+      const target = state.nodes.find((n) => n.id === id);
+      if (!target || !canFitToText(target)) return false;
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: s.nodes.map((n) => {
+          if (n.id !== id) return n;
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          const { width, height, ...rest } = n;
+          return rest;
+        }),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return true;
     },
 
     // Each of these always clears the other, including on deselect (id === null) —

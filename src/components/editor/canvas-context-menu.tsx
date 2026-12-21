@@ -18,10 +18,12 @@ import {
   Spline,
   SquareDashedMousePointer,
   StickyNote,
+  Shrink,
   Trash2,
   Type,
   Unlink,
 } from "lucide-react";
+import { canFitToText } from "@/lib/mindmap/node-style";
 
 import {
   ContextMenu,
@@ -220,6 +222,11 @@ function IdeaItems({ id, endpoint }: { id: string; endpoint: string | undefined 
           }}
         >
           <Unlink /> Detach from parent
+        </ContextMenuItem>
+      )}
+      {!readOnly && canFitToText(node) && (
+        <ContextMenuItem onSelect={() => store().fitNodeToText(id)}>
+          <Shrink /> Fit to text
         </ContextMenuItem>
       )}
       <ContextMenuSeparator />

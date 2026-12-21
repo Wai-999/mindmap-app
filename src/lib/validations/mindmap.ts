@@ -46,7 +46,8 @@ export const nodeDataSchema = z.object({
   // dynamicFontSize in node-style.ts) — set only once the user adjusts it via the
   // text-size control; absent means "let the node's own size drive it," same
   // fallback convention as size above.
-  fontSize: z.number().min(10).max(64).optional(),
+  // Max 160 since 2b-8 (corner drags scale text); older builds refuse above 64.
+  fontSize: z.number().min(10).max(160).optional(),
   // Bold label (2b-7). Absent = the kind's own look (a sticky's text is already
   // semibold, other kinds regular); false only matters on a sticky (regular text).
   bold: z.boolean().optional(),

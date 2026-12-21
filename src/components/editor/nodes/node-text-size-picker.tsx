@@ -56,7 +56,7 @@ function useDrawnFontPx(nodeId: string, fallback: number): number {
 
 // "Aa" shows the size you see: "18" once set, "Auto · 32" while the node sizes its
 // own text. − / + step from that size (the first + on a 40px auto label gives 42),
-// and a typed size is taken as-is within 10–64.
+// and a typed size is taken as-is within 10–160.
 // Below the size: Bold and alignment for the whole label (2b-7), each one undo step.
 export function NodeTextSizePicker({ nodeId }: { nodeId: string }) {
   const node = useEditorStore((s) => s.nodes.find((n) => n.id === nodeId));

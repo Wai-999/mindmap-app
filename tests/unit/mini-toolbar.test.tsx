@@ -62,9 +62,9 @@ const names = (el: HTMLElement) => within(el).getAllByRole("button").map((b) => 
 
 describe("what the mini-toolbar offers (toolbarItemsFor)", () => {
   const table: Record<NodeKind, [string[], string[]]> = {
-    card: [["color", "textSize", "shape", "icon"], ["addChild", "addSibling", "connect", "focus", "detach", "details", "delete"]],
+    card: [["color", "textSize", "shape", "icon"], ["addChild", "addSibling", "connect", "focus", "detach", "fitToText", "details", "delete"]],
     sticky: [["color", "textSize"], ["addChild", "addSibling", "connect", "focus", "detach", "details", "delete"]],
-    text: [["textColor", "textSize"], ["lineColor", "addChild", "addSibling", "connect", "focus", "detach", "details", "delete"]],
+    text: [["textColor", "textSize"], ["lineColor", "addChild", "addSibling", "connect", "focus", "detach", "fitToText", "details", "delete"]],
     image: [["lineColor", "details"], ["addChild", "addSibling", "connect", "focus", "detach", "delete"]],
     file: [["lineColor", "details"], ["addChild", "addSibling", "connect", "focus", "detach", "delete"]],
   };
@@ -217,7 +217,7 @@ describe("SelectionMiniToolbar", () => {
     expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(42);
   });
 
-  it("takes a typed size, clamped to 10–64", () => {
+  it("takes a typed size, clamped to 10–160", () => {
     load([node("a")], ["a"]);
     renderCanvas();
     act(() => fireEvent.click(screen.getByRole("button", { name: "Text size: Auto · 14" })));
@@ -228,11 +228,11 @@ describe("SelectionMiniToolbar", () => {
     });
     expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(23);
     act(() => {
-      fireEvent.change(input, { target: { value: "99" } });
+      fireEvent.change(input, { target: { value: "999" } });
       fireEvent.keyDown(input, { key: "Enter" });
     });
-    expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(64);
-    expect(screen.getByRole("button", { name: "Text size: 64" })).toBeTruthy();
+    expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(160);
+    expect(screen.getByRole("button", { name: "Text size: 160" })).toBeTruthy();
   });
 
   it("text colour recolours a text box's text; Default clears it", () => {

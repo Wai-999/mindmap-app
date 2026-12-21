@@ -87,6 +87,43 @@ describe("resolveMenuTarget", () => {
 });
 
 describe("idea menu", () => {
+  it("a resized idea offers Fit to text, which lets it wrap its text again (one undo)", () => {
+    useEditorStore.setState((s) => ({
+      nodes: s.nodes.map((n) => (n.id === "b" ? { ...n, width: 320, height: 90, data: { ...n.data, fontSize: 30 } } : n)),
+    }));
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-b"));
+    expect(items()).toContain("Fit to text");
+    pick(/Fit to text/);
+    const b = st().nodes.find((n) => n.id === "b")!;
+    expect([b.width, b.height, b.data.fontSize]).toEqual([undefined, undefined, 30]);
+    act(() => st().undo());
+    const back = st().nodes.find((n) => n.id === "b")!;
+    expect([back.width, back.height]).toEqual([320, 90]);
+  });
+
+  it("no Fit to text on a view-only map", () => {
+    load([{ ...node("a", "Exams"), width: 320, height: 90 }], [], true);
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-a"));
+    expect(items()).toContain("Focus on branch");
+    expect(items()).not.toContain("Fit to text");
+  });
+
+  it("no Fit to text on an idea that wraps its text already, or on a sticky", () => {
+    useEditorStore.setState((s) => ({
+      nodes: s.nodes.map((n) => (n.id === "c" ? { ...n, width: 180, height: 180, data: { ...n.data, sticky: true } } : n)),
+    }));
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-a"));
+    expect(items()).not.toContain("Fit to text");
+    act(() => void fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    cleanup();
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-c"));
+    expect(items()).not.toContain("Fit to text");
+  });
+
   it("selects the idea and offers its actions, with the keys that do the same", () => {
     render(<Canvas />);
     const e = rightClick(screen.getByTestId("node-b"));

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { Handle, Position, NodeResizeControl, useConnection, type NodeProps } from "@xyflow/react";
+import { Handle, Position, NodeResizeControl, useConnection, type NodeProps, type OnResize, type OnResizeEnd, type OnResizeStart } from "@xyflow/react";
 import { StickyNote, CheckSquare, Square, ImageIcon, File as FileIcon } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
@@ -18,12 +18,14 @@ import {
   labelFontSize,
   labelWeightClass,
   readableTextColor,
+  resizeTextMode,
   SIZE_IMAGE_WIDTH,
 } from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
 import { EditableLabel } from "@/components/editor/nodes/editable-label";
+import { useResizeText } from "@/components/editor/nodes/use-resize-text";
 import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { getPrimaryFanSide } from "@/lib/mindmap/edge-docking";
 import {
@@ -188,12 +190,16 @@ function CornerResizeHandles({
   minHeight,
   keepAspectRatio,
   onResizeStart,
+  onResize,
+  onResizeEnd,
 }: {
   color: string;
   minWidth: number;
   minHeight: number;
   keepAspectRatio?: boolean;
-  onResizeStart: () => void;
+  onResizeStart: OnResizeStart | (() => void);
+  onResize?: OnResize;
+  onResizeEnd?: OnResizeEnd;
 }) {
   return (
     <>
@@ -206,6 +212,8 @@ function CornerResizeHandles({
           minHeight={minHeight}
           keepAspectRatio={keepAspectRatio}
           onResizeStart={onResizeStart}
+          onResize={onResize}
+          onResizeEnd={onResizeEnd}
           style={{ width: 12, height: 12, zIndex: 20, opacity: 0, background: "transparent", border: "none" }}
         />
       ))}
@@ -359,6 +367,21 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     isPolygonCard && explicitFontSize == null,
     `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}|${bold ?? ""}`,
   );
+
+  // A corner drag (2b-8): ideas and text boxes scale their text with the box, a
+  // sticky keeps its text size, a shape that fits its own text keeps fitting it.
+  const resizeMode = resizeTextMode({ sticky, textOnly, imageOnly, fileOnly, shape, fontSize: explicitFontSize });
+  // (A shape that fits its text has no size to start from; one with its own size
+  // starts from that, so the fitted size never matters here.)
+  const drawnFont = effectiveFontSize(sizeInput, {
+    text: sticky && isEditing && liveText !== null ? liveText : undefined,
+  });
+  const resizeText = useResizeText(id, resizeMode, drawnFont);
+  const resizeHandlers = {
+    onResizeStart: resizeText.onResizeStart,
+    onResize: resizeText.onResize,
+    onResizeEnd: resizeText.onResizeEnd,
+  };
 
   function commitEdit(rawText: string) {
     const text = rawText.trim();
@@ -545,7 +568,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     // Once manually resized, the text tracks the box's actual height instead of
     // staying frozen at the small/medium/large preset (same treatment as the
     // main card render path below) — unless the user has set an explicit size.
-    const fontSize = labelFontSize(sizeInput);
+    const fontSize = resizeText.liveFont ?? labelFontSize(sizeInput);
     const textAlignClass = LABEL_ALIGN_CLASS[labelAlign({ align, textOnly: true, label })];
     return (
       <div
@@ -558,7 +581,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           selected && remoteSelectors[0] && "outline-offset-[6px]",
         )}
         title={remoteSelectorTitle}
-        data-label-px={effectiveFontSize(sizeInput)}
+        data-label-px={fontSize ?? effectiveFontSize(sizeInput)}
         style={{
           color: textColorOverride,
           boxShadow: remoteSelectors[0]
@@ -603,9 +626,10 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         {selected && !readOnly && (
           <CornerResizeHandles
             color={color ?? "var(--primary)"}
+            keepAspectRatio
             minWidth={40}
             minHeight={24}
-            onResizeStart={commitBeforeDrag}
+            {...resizeHandlers}
           />
         )}
       </div>
@@ -624,7 +648,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     const text = isEditing && liveText !== null ? liveText : label;
     // A sized note (every new one is 180×180) fits its text to the paper; an old
     // content-sized note keeps its S/M/L preset. An explicit text size wins.
-    const fontSize = labelFontSize(sizeInput, { text });
+    const fontSize = resizeText.liveFont ?? labelFontSize(sizeInput, { text });
     const stickyAlign = labelAlign({ align, sticky: true, label }, text);
     const ring = remoteSelectors[0]
       ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
@@ -661,7 +685,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           hasExplicitSize && "size-full",
         )}
         title={remoteSelectorTitle}
-        data-label-px={effectiveFontSize(sizeInput, { text })}
+        data-label-px={fontSize ?? effectiveFontSize(sizeInput, { text })}
         style={{
           backgroundColor: bg,
           color: textColor,
@@ -710,7 +734,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             color={textColor}
             minWidth={100}
             minHeight={80}
-            onResizeStart={commitBeforeDrag}
+            {...resizeHandlers}
           />
         )}
       </div>
@@ -749,7 +773,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // rectangle/pill card, which only switches to dynamic sizing once manually
   // resized (hasExplicitSize) and otherwise keeps its original preset look. Either
   // way, an explicit user-set size takes priority over both.
-  const computedFontSize = labelFontSize(sizeInput, { fitted: isPolygon ? fittedPolygonFontSize : undefined });
+  const computedFontSize =
+    resizeText.liveFont ?? labelFontSize(sizeInput, { fitted: isPolygon ? fittedPolygonFontSize : undefined });
 
   return (
     <div
@@ -920,15 +945,16 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
 
       {/* Same treatment as the image node's resizer above: rendered LAST so its
           corner handles sit above the connection strips (which would otherwise
-          intercept a corner drag as a new connection instead of a resize). No
-          keepAspectRatio — unlike an image, a text card's width and height are
-          independent. */}
+          intercept a corner drag as a new connection instead of a resize). Like
+          Freeform's corner, the card keeps its proportions and its text scales
+          with it (2b-8); "Fit to text" lets it wrap its text again. */}
       {selected && !readOnly && (
         <CornerResizeHandles
           color={color ?? "var(--primary)"}
+          keepAspectRatio
           minWidth={100}
           minHeight={44}
-          onResizeStart={commitBeforeDrag}
+          {...resizeHandlers}
         />
       )}
     </div>
