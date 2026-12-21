@@ -36,6 +36,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["⌥", "drag"], description: "Move an idea without its branch (Alt on Windows)" },
   { keys: ["Esc"], description: "Deselect, or step out of focus mode" },
   { keys: ["⌥", "F10"], description: "Go to the selected idea's toolbar (Alt+F10 on Windows)" },
+  { keys: ["Right-click"], description: "Actions for an idea, a selection, a link or empty canvas" },
   { keys: ["⌘", "Z"], description: "Undo" },
   { keys: ["⌘", "⇧", "Z"], description: "Redo (Ctrl+Y also works on Windows)" },
   { keys: ["⌘", "A"], description: "Select all the ideas that are showing" },

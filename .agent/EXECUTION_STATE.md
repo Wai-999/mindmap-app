@@ -65,10 +65,11 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2a-13 Recently Deleted | done | 4b0c6c0 |
 | 2b-1 links: label, arrows, line, colour | done | 0fda632 |
 | 2b-2 connect mode | done | f69fa68 |
-| 2b-3 connections list + Relationships appendix | done | (this commit) |
-| 2b-4 … 2b-20 | pending | |
+| 2b-3 connections list + Relationships appendix | done | 24324eb |
+| 2b-4 right-click menus | done | (this commit) |
+| 2b-5 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-4 Right-click (C27): src/components/ui/context-menu.tsx over radix-ui ContextMenu; node/pane/edge/selection menus with existing actions + Connect selected, Connect to…, Make branch, Fit to content; skip editable targets; Electron webContents 'context-menu' with Cut/Copy/Paste/Select All roles on editable fields. Tests: RTL menus.
+2b-5 Find (C09): lib/mindmap/text-match.ts (NFC, drop U+200B/200C/200D/2060/FEFF/00AD, lowercase, indexOf only, offsets to original); store/find-store.ts; find/find-bar.tsx top-left (Cmd/Ctrl+F via e.code, Enter/Shift+Enter guarded for IME, Esc); lib/mindmap/dim.ts shared with focus (focus keeps 0.12 + pointer-events none; find 0.25 keeps pointer events); revealNode expands ancestors. Tests.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.

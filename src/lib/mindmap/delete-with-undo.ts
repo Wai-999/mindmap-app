@@ -26,6 +26,17 @@ export function deleteNodesOnlyWithUndo(nodeIds: string[]) {
   });
 }
 
+// Every selected idea with its branch (the dock's bulk delete and the selection's
+// right-click menu).
+export function deleteSelectedWithUndo() {
+  const store = useEditorStore.getState();
+  const count = store.selectedNodeIds.length;
+  store.deleteSelectedNodes();
+  toast(count === 1 ? "Idea deleted" : `${count} ideas deleted`, {
+    action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
+  });
+}
+
 // Same toast-with-Undo affordance for removing a free-form link edge.
 export function removeLinkEdgeWithUndo(edgeId: string) {
   const store = useEditorStore.getState();

@@ -5,7 +5,7 @@
 // Fully local/offline by design: this spawns its own Next.js server and its own
 // SQLite database file on the user's own machine (see ensureFirstRunSetup below) —
 // no account or data is shared with any other install or the hosted web deployment.
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const net = require("node:net");
@@ -19,6 +19,7 @@ const {
   clampBounds,
   classifyNavigation,
   allowAgain,
+  textMenuTemplate,
 } = require("./desktop-utils");
 const { migrateDatabase, MigrationError } = require("./migrate");
 
@@ -485,6 +486,16 @@ async function restartServer(port, userDataDir) {
   }
 }
 
+// Right-click on a text box: Undo/Redo, Cut/Copy/Paste, Select All (Electron shows no
+// menu of its own). The canvas's menus are the page's: it cancels the event there,
+// so this only hears about text.
+function addTextMenu(win) {
+  win.webContents.on("context-menu", (_event, params) => {
+    const template = textMenuTemplate(params);
+    if (template) Menu.buildFromTemplate(template).popup({ window: win });
+  });
+}
+
 function lockNavigation(win) {
   // Links inside notes must open in the user's browser, not replace the editor
   // (and never navigate the app window to an arbitrary site or scheme).
@@ -543,6 +554,7 @@ async function createWindow() {
   if (savedWindow?.maximized) mainWindow.maximize();
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   lockNavigation(mainWindow);
+  addTextMenu(mainWindow);
   rememberWindowBounds(mainWindow, userDataDir);
 
   mainWindow.loadFile(path.join(__dirname, "loading.html"));

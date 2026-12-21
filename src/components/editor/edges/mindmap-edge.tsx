@@ -69,7 +69,9 @@ export function MindmapEdge({
   );
   const selectEdge = useEditorStore((s) => s.selectEdge);
   const updateLinkEdge = useEditorStore((s) => s.updateLinkEdge);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // The Make-branch menu: opened from the bar's Branch button, or by a right-click
+  // (then it lists the bar's other actions too).
+  const [menuOpen, setMenuOpen] = useState<false | "bar" | "rightClick">(false);
 
   // Editing the label happens right on the line, in a small text box.
   const [editing, setEditing] = useState(false);
@@ -94,7 +96,7 @@ export function MindmapEdge({
   useEffect(() => {
     if (!isLink) return;
     const open = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === id) setMenuOpen(true);
+      if ((e as CustomEvent<string>).detail === id) setMenuOpen("rightClick");
     };
     const edit = (e: Event) => {
       if ((e as CustomEvent<string>).detail === id) startEditing();
@@ -155,7 +157,7 @@ export function MindmapEdge({
   const [edgePath, labelX, labelY] = getBezierPath(pathParams);
   const look = resolveEdgeLook(data, { branchColor: color, selected: isSelected });
   const label = isLink ? data?.label : undefined;
-  const showBar = isLink && (isSelected || menuOpen) && !readOnly && !dimmed;
+  const showBar = isLink && (isSelected || menuOpen !== false) && !readOnly && !dimmed;
   const showPill = isLink && (editing || !!label);
   const own = edgeColor(data?.colorOverride);
 
@@ -165,8 +167,9 @@ export function MindmapEdge({
       source={source}
       target={target}
       data={data}
-      menuOpen={menuOpen}
-      onMenuOpenChange={setMenuOpen}
+      menuOpen={menuOpen !== false}
+      menuFromRightClick={menuOpen === "rightClick"}
+      onMenuOpenChange={(open) => setMenuOpen(open ? "bar" : false)}
       onEditLabel={startEditing}
     />
   ) : null;
@@ -277,7 +280,7 @@ export function MindmapEdge({
                       if (readOnly) return;
                       e.preventDefault();
                       selectEdge(id);
-                      setMenuOpen(true);
+                      setMenuOpen("rightClick");
                     }}
                   >
                     {label}

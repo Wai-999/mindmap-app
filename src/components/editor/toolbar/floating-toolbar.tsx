@@ -1,12 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 import { Plus, GitBranch, Trash2, Undo2, Redo2, Focus, Spline } from "lucide-react";
 
 import { useEditorStore } from "@/store/editor-store";
 import { useHistoryStore } from "@/store/history-store";
-import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { deleteNodeWithUndo, deleteSelectedWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
 import { NodeShapePicker } from "@/components/editor/nodes/node-shape-picker";
@@ -33,7 +32,6 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
   const addChildNode = useEditorStore((s) => s.addChildNode);
   const addSiblingNode = useEditorStore((s) => s.addSiblingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
-  const deleteSelectedNodes = useEditorStore((s) => s.deleteSelectedNodes);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const canUndo = useHistoryStore((s) => s.past.length > 0);
@@ -43,12 +41,6 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
 
   const multi = selectionCount > 1;
 
-  function handleBulkDelete() {
-    deleteSelectedNodes();
-    toast(`${selectionCount} ideas deleted`, {
-      action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-    });
-  }
 
   return (
     <div className="bg-card absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1.5 shadow-elev-3">
@@ -79,7 +71,7 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
             <Spline className="size-4" />
           </ToolbarButton>
           <NodeColorPicker nodeId={selectedNodeId} bulk />
-          <ToolbarButton label="Delete selected" onClick={handleBulkDelete} destructive>
+          <ToolbarButton label="Delete selected" onClick={deleteSelectedWithUndo} destructive>
             <Trash2 className="size-4" />
           </ToolbarButton>
         </>

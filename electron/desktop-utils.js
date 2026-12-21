@@ -94,6 +94,32 @@ function allowAgain(times, now, windowMs, max) {
   return { allowed: true, times: [...recent, now] };
 }
 
+/**
+ * The right-click menu for text (2b-4): the usual Edit actions on a text box, Copy on
+ * selected text, nothing anywhere else (the page shows its own menu there). `params`
+ * is Electron's context-menu params; returns a Menu template, or null for no menu.
+ * Roles do the work, so they act on whatever the page has focused, any language.
+ */
+function textMenuTemplate(params) {
+  const flags = (params && params.editFlags) || {};
+  if (params && params.isEditable) {
+    return [
+      { role: "undo", enabled: flags.canUndo !== false },
+      { role: "redo", enabled: flags.canRedo !== false },
+      { type: "separator" },
+      { role: "cut", enabled: flags.canCut !== false },
+      { role: "copy", enabled: flags.canCopy !== false },
+      { role: "paste", enabled: flags.canPaste !== false },
+      { type: "separator" },
+      { role: "selectAll", enabled: flags.canSelectAll !== false },
+    ];
+  }
+  if (params && typeof params.selectionText === "string" && params.selectionText.trim() !== "") {
+    return [{ role: "copy", enabled: flags.canCopy !== false }];
+  }
+  return null;
+}
+
 module.exports = {
   PORT_RANGE_START,
   PORT_RANGE_SIZE,
@@ -104,4 +130,5 @@ module.exports = {
   clampBounds,
   classifyNavigation,
   allowAgain,
+  textMenuTemplate,
 };

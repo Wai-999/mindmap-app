@@ -26,6 +26,7 @@ import "@xyflow/react/dist/style.css";
 import { useEditorStore } from "@/store/editor-store";
 import { MindmapNode } from "@/components/editor/nodes/mindmap-node";
 import { EDIT_LINK_LABEL_EVENT, MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/mindmap-edge";
+import { CanvasContextMenu } from "@/components/editor/canvas-context-menu";
 import { connectToWithToast } from "@/lib/mindmap/connect-selected";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
@@ -440,6 +441,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   };
 
   return (
+    // Right-click menus for ideas, selections and empty canvas (2b-4).
+    <CanvasContextMenu endpoint={endpoint}>
     <ReactFlow
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -516,5 +519,6 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
         className="shadow-elev-2"
       />
     </ReactFlow>
+    </CanvasContextMenu>
   );
 }

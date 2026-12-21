@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, GitBranch, Minus, MoveHorizontal, MoveRight, Type, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -20,6 +20,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -38,11 +40,32 @@ function useIdeaName() {
 }
 
 // The two ways a selected link can become a branch line (2a-9).
-function MakeBranchMenu({ edgeId, open, onOpenChange }: { edgeId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+// Opened by a right-click on the link (`full`), it also offers the bar's other
+// actions — label and remove — so the right-click menu is complete on its own (2b-4).
+function MakeBranchMenu({
+  edgeId,
+  open,
+  onOpenChange,
+  full = false,
+  hasLabel = false,
+  onEditLabel,
+}: {
+  edgeId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  full?: boolean;
+  hasLabel?: boolean;
+  onEditLabel?: () => void;
+}) {
   const edges = useEditorStore((s) => s.edges);
   const convert = useEditorStore((s) => s.convertLinkToHierarchy);
   const name = useIdeaName();
   const options = linkBranchOptions(edges, edgeId);
+  // "Add label" opens the label box on the next tick, once the menu has let go of
+  // focus (while open it keeps focus inside itself and would pull the cursor straight
+  // back out) — not after its fade-out, or the first letters typed would land on the
+  // canvas. The closing menu then mustn't hand focus back to the Branch button.
+  const editingLabel = useRef(false);
 
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
@@ -56,7 +79,15 @@ function MakeBranchMenu({ edgeId, open, onOpenChange }: { edgeId: string; open: 
           <GitBranch className="size-3" /> Branch
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-72">
+      <DropdownMenuContent
+        align="center"
+        className="w-72"
+        onCloseAutoFocus={(e) => {
+          if (!editingLabel.current) return;
+          editingLabel.current = false;
+          e.preventDefault();
+        }}
+      >
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Make a branch</DropdownMenuLabel>
         {options.map((o) => (
           <DropdownMenuItem
@@ -74,6 +105,24 @@ function MakeBranchMenu({ edgeId, open, onOpenChange }: { edgeId: string; open: 
             {o.move ? "Move " : ""}“{name(o.childId)}” under “{name(o.parentId)}”
           </DropdownMenuItem>
         ))}
+        {full && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                editingLabel.current = true;
+                setTimeout(() => onEditLabel?.(), 0);
+              }}
+            >
+              <Type /> {hasLabel ? "Edit label" : "Add label"}
+              <DropdownMenuShortcut>Enter</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => removeLinkEdgeWithUndo(edgeId)}>
+              <X /> Remove connection
+              <DropdownMenuShortcut>Del</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -153,6 +202,7 @@ export function LinkBar({
   target,
   data,
   menuOpen,
+  menuFromRightClick = false,
   onMenuOpenChange,
   onEditLabel,
 }: {
@@ -161,6 +211,7 @@ export function LinkBar({
   target: string;
   data: MindmapEdgeData | undefined;
   menuOpen: boolean;
+  menuFromRightClick?: boolean;
   onMenuOpenChange: (open: boolean) => void;
   onEditLabel: () => void;
 }) {
@@ -195,7 +246,14 @@ export function LinkBar({
       >
         <Type className="size-3.5" />
       </button>
-      <MakeBranchMenu edgeId={edgeId} open={menuOpen} onOpenChange={onMenuOpenChange} />
+      <MakeBranchMenu
+        edgeId={edgeId}
+        open={menuOpen}
+        onOpenChange={onMenuOpenChange}
+        full={menuFromRightClick}
+        hasLabel={!!data?.label}
+        onEditLabel={onEditLabel}
+      />
       <button
         type="button"
         className={BTN}

@@ -32,6 +32,11 @@ const OTHER_SURFACES = "[role=dialog],[role=alertdialog],[role=menu],[role=listb
 // clipboard type but keeps the text, a paste of that same text still pastes ideas.
 let lastCopied: { text: string; json: string } | null = null;
 
+// Copy/Cut picked in a right-click menu (2b-4): focus is in the menu then, which the
+// handlers below would take as "not about the canvas" — this says it is, for the one
+// command the menu runs, and records whether the browser actually fired the event.
+let menuCommand: { type: "copy" | "cut"; handled: boolean } | null = null;
+
 function isTextTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA";
@@ -55,7 +60,7 @@ function write(e: ClipboardEvent, payload: ClipboardPayload) {
 }
 
 /** What the clipboard holds, if it's ideas from this app. */
-export function readClipboard(data: DataTransfer | null): ClipboardPayload | null {
+export function readClipboard(data: Pick<DataTransfer, "getData"> | null): ClipboardPayload | null {
   if (!data) return null;
   const own = data.getData(CLIPBOARD_MIME);
   if (own) return parseClipboard(own);
@@ -86,10 +91,11 @@ function afterPaste(endpoint: string, sourceMapId: string | null, result: PasteR
   }
 }
 
-export function pasteClipboard(endpoint: string, payload: ClipboardPayload) {
+/** Pastes under the one selected idea when that fits, else free — at `at` when given. */
+export function pasteClipboard(endpoint: string, payload: ClipboardPayload, at?: { x: number; y: number }) {
   const s = useEditorStore.getState();
-  const parentId = pasteParent(s.nodes, s.selectedNodeIds, getHiddenIds(s.nodes, s.edges), payload);
-  afterPaste(endpoint, payload.mapId, s.pasteNodes(payload, { parentId }));
+  const parentId = at ? null : pasteParent(s.nodes, s.selectedNodeIds, getHiddenIds(s.nodes, s.edges), payload);
+  afterPaste(endpoint, payload.mapId, s.pasteNodes(payload, { parentId, at }));
 }
 
 /**
@@ -98,7 +104,11 @@ export function pasteClipboard(endpoint: string, payload: ClipboardPayload) {
  * pasting, else free at the pointer / drop point. Returns false if there was nothing
  * usable, so the caller leaves the event alone.
  */
-export function pasteForeign(endpoint: string, data: DataTransfer, at?: { x: number; y: number }): boolean {
+export function pasteForeign(
+  endpoint: string,
+  data: { files?: ArrayLike<File> | null; getData(type: string): string },
+  at?: { x: number; y: number },
+): boolean {
   const route = routeForeignPaste({
     files: Array.from(data.files ?? []),
     text: data.getData("text/plain"),
@@ -123,6 +133,73 @@ export function pasteForeign(endpoint: string, data: DataTransfer, at?: { x: num
   return true;
 }
 
+/**
+ * Copy or Cut from a right-click menu, for the selected ideas. Runs the browser's own
+ * command, so the same handlers and clipboard formats apply as with the keyboard; if
+ * the browser won't fire it, copies the text directly (pasting here still gets the
+ * ideas back: see lastCopied).
+ */
+export function clipboardFromMenu(type: "copy" | "cut") {
+  // The copy/cut handler sets `handled` while execCommand runs (it fires synchronously).
+  const command: { type: "copy" | "cut"; handled: boolean } = { type, handled: false };
+  menuCommand = command;
+  try {
+    document.execCommand?.(type);
+  } catch {
+    // Not supported here: the direct route below.
+  } finally {
+    menuCommand = null;
+  }
+  if (command.handled) return;
+
+  const s = useEditorStore.getState();
+  if (type === "cut" && s.readOnly) return;
+  const hidden = getHiddenIds(s.nodes, s.edges);
+  const payload =
+    type === "cut"
+      ? s.cutSelected()
+      : buildClipboard(s.nodes, s.edges, s.attachments, s.selectedNodeIds.filter((id) => !hidden.has(id)), s.mindmapId);
+  if (!payload) return;
+  const { json, text } = serializeClipboard(payload);
+  lastCopied = { text, json };
+  void navigator.clipboard?.writeText(text).catch(() => undefined);
+  if (type === "cut") cutToast(payload);
+}
+
+/**
+ * Paste from a right-click menu: reads the clipboard (the browser may ask first).
+ * The app's own copy comes back as ideas; other text as an outline. `at`: where on
+ * the canvas ("Paste here"); without it, under the selected idea like ⌘V.
+ */
+export async function pasteFromMenu(endpoint: string, at?: { x: number; y: number }) {
+  if (useEditorStore.getState().readOnly) return;
+  let text: string;
+  try {
+    text = (await navigator.clipboard?.readText()) ?? "";
+  } catch {
+    toast(`The clipboard can't be read from here — press ${modKeyLabel()}V to paste`);
+    return;
+  }
+  const source = { files: [], getData: (type: string) => (type === "text/plain" ? text : "") };
+  // Reading gives plain text only, so the app's own last copy is recognised by its text.
+  const own = readClipboard(source);
+  if (own) {
+    pasteClipboard(endpoint, own, at);
+    return;
+  }
+  if (!pasteForeign(endpoint, source, at)) toast("Nothing to paste");
+}
+
+/** "⌘" on a Mac, "Ctrl+" elsewhere — for shortcut hints. */
+export function modKeyLabel(): string {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
+}
+
+function cutToast(payload: ClipboardPayload) {
+  const n = payload.nodes.length;
+  toast(n === 1 ? "Idea cut" : `${n} ideas cut`, { action: undoAction });
+}
+
 /** Cmd/Ctrl+D: copies of the selected ideas (any kind), files included. */
 export function duplicateSelectionWithFiles(endpoint: string) {
   const s = useEditorStore.getState();
@@ -133,22 +210,26 @@ export function duplicateSelectionWithFiles(endpoint: string) {
 export function useClipboard(endpoint: string) {
   useEffect(() => {
     function onCopy(e: ClipboardEvent) {
-      if (belongsElsewhere(e) || !e.clipboardData) return;
+      const fromMenu = menuCommand?.type === "copy";
+      if ((!fromMenu && belongsElsewhere(e)) || !e.clipboardData) return;
       // Copying works on view-only maps too.
       const s = useEditorStore.getState();
       const hidden = getHiddenIds(s.nodes, s.edges);
       const ids = s.selectedNodeIds.filter((id) => !hidden.has(id));
       const payload = buildClipboard(s.nodes, s.edges, s.attachments, ids, s.mindmapId);
-      if (payload) write(e, payload);
+      if (!payload) return;
+      write(e, payload);
+      if (fromMenu) menuCommand!.handled = true;
     }
 
     function onCut(e: ClipboardEvent) {
-      if (belongsElsewhere(e) || !e.clipboardData || useEditorStore.getState().readOnly) return;
+      const fromMenu = menuCommand?.type === "cut";
+      if ((!fromMenu && belongsElsewhere(e)) || !e.clipboardData || useEditorStore.getState().readOnly) return;
       const payload = useEditorStore.getState().cutSelected();
       if (!payload) return;
       write(e, payload);
-      const n = payload.nodes.length;
-      toast(n === 1 ? "Idea cut" : `${n} ideas cut`, { action: undoAction });
+      if (fromMenu) menuCommand!.handled = true;
+      cutToast(payload);
     }
 
     function onPaste(e: ClipboardEvent) {
