@@ -1,4 +1,5 @@
 import type { Attachment, PrismaClient } from "@prisma/client";
+import { z } from "zod";
 
 import { prisma } from "@/lib/prisma";
 import { storage, type StorageAdapter } from "@/lib/storage";
@@ -122,6 +123,45 @@ export async function copyAttachment(
     await db.attachment.delete({ where: { id: created.id } }).catch(() => undefined);
     throw err;
   }
+}
+
+export const copyAttachmentsSchema = z.object({
+  // The map the files were copied from (defaults to the target map).
+  sourceMindmapId: z.string().max(100).optional(),
+  items: z
+    .array(z.object({ attachmentId: z.string().max(100), nodeId: z.string().min(1).max(100) }))
+    .min(1)
+    .max(200),
+});
+
+/**
+ * Pasted / duplicated ideas get their own copies of their pictures and files (2a-11).
+ * Only files that belong to one of `allowedSourceIds` are copied — the caller decides
+ * which maps the requester may read (same map, or the owner's own maps). Files that
+ * fail to copy are skipped; the rest still go through.
+ */
+export async function copyAttachmentsInto(
+  targetMindmapId: string,
+  allowedSourceIds: string[],
+  items: { attachmentId: string; nodeId: string }[],
+  deps: { db?: AttachmentDb; store?: StorageAdapter } = {},
+): Promise<Attachment[]> {
+  const db = deps.db ?? prisma;
+  const sources = await db.attachment.findMany({
+    where: { id: { in: items.map((i) => i.attachmentId) }, mindmapId: { in: allowedSourceIds } },
+  });
+  const byId = new Map(sources.map((a) => [a.id, a]));
+  const copies: Attachment[] = [];
+  for (const item of items) {
+    const source = byId.get(item.attachmentId);
+    if (!source) continue;
+    try {
+      copies.push(await copyAttachment(source, { mindmapId: targetMindmapId, nodeId: item.nodeId }, deps));
+    } catch {
+      // A missing stored file shouldn't stop the others.
+    }
+  }
+  return copies;
 }
 
 // Files are kept for a day after their upload AND after the map's last edit:

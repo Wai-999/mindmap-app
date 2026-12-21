@@ -82,37 +82,53 @@ export function planOutdent(nodes: MindmapNode[], edges: MindmapEdge[], id: stri
     return { nodes: rest, edges: withoutLine };
   }
 
+  return placeBranchAfter(nodes, withoutLine, id, grandId, parentId);
+}
+
+/**
+ * Hangs the branch at `id` (it has no parent line yet) under `parentId`, right after
+ * that parent's child `afterId`: next in the order, and on the canvas just past
+ * afterId's branch, lined up with it — later siblings on that side move along to make
+ * room. Used by Shift+Tab and by duplicate.
+ */
+export function placeBranchAfter(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  id: string,
+  parentId: string,
+  afterId: string,
+): Plan {
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  const anchor = byId.get(afterId)!;
   const parent = byId.get(parentId)!;
-  const grand = byId.get(grandId)!;
-  const axis = axisOf(nodes, edges, parentId);
+  const axis = axisOf(nodes, edges, afterId);
   const branch = getSubtreeIds(edges, id);
   const own = branchSpan(nodes, branch, axis);
-  const insertAt = branchSpan(nodes, getSubtreeIds(withoutLine, parentId), axis).max + STACK_GAP;
+  const insertAt = branchSpan(nodes, getSubtreeIds(edges, afterId), axis).max + STACK_GAP;
 
-  const side = sideOf(parent, grand);
-  const later = getChildIds(withoutLine, grandId)
+  const side = sideOf(anchor, parent);
+  const later = getChildIds(edges, parentId)
     .map((c) => byId.get(c))
     .filter(
       (n): n is MindmapNode =>
-        !!n && n.id !== parentId && (axis === "x" || sideOf(n, grand) === side) && n.position[axis] > parent.position[axis],
+        !!n && n.id !== afterId && n.id !== id && (axis === "x" || sideOf(n, parent) === side) && n.position[axis] > anchor.position[axis],
     )
     .map((n) => n.id);
-  let next = makeRoom(nodes, withoutLine, later, insertAt, own.max - own.min, axis);
+  let next = makeRoom(nodes, edges, later, insertAt, own.max - own.min, axis);
 
-  // Line the branch up with its old parent across the axis, and start it at insertAt.
+  // Line the branch up with afterId across the axis, and start it at insertAt.
   const head = byId.get(id)!;
   const cross: Axis = axis === "y" ? "x" : "y";
   const moving = new Set(branch);
   next = shift(next, moving, axis, insertAt - own.min);
-  next = shift(next, moving, cross, parent.position[cross] - head.position[cross]);
+  next = shift(next, moving, cross, anchor.position[cross] - head.position[cross]);
 
-  const newLine: MindmapEdge = { id: generateEdgeId(grandId, id), type: "mindmapEdge", source: grandId, target: id };
-  const nextEdges = withoutLine.filter(
+  const newLine: MindmapEdge = { id: generateEdgeId(parentId, id), type: "mindmapEdge", source: parentId, target: id };
+  const nextEdges = edges.filter(
     // A plain link between the pair would share the new line's id: the branch line replaces it.
-    (e) => isHierarchyEdge(e) || !((e.source === grandId && e.target === id) || (e.source === id && e.target === grandId)),
+    (e) => isHierarchyEdge(e) || !((e.source === parentId && e.target === id) || (e.source === id && e.target === parentId)),
   );
-  nextEdges.splice(nextEdges.findIndex((e) => isHierarchyEdge(e) && e.target === parentId) + 1, 0, newLine);
+  nextEdges.splice(nextEdges.findIndex((e) => isHierarchyEdge(e) && e.target === afterId) + 1, 0, newLine);
   return { nodes: next, edges: nextEdges };
 }
 

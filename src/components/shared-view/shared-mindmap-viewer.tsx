@@ -7,6 +7,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useEditorStore } from "@/store/editor-store";
 import { initAutosave } from "@/store/autosave";
 import { useKeyboardShortcuts } from "@/components/editor/keyboard/use-keyboard-shortcuts";
+import { useClipboard } from "@/components/editor/keyboard/use-clipboard";
 import { useSaveBlockedNotice } from "@/components/editor/use-save-blocked-notice";
 import { useFetchAttachments } from "@/components/editor/use-attachments";
 import { MindmapCanvas } from "@/components/editor/mindmap-canvas";
@@ -74,6 +75,7 @@ export function SharedMindmapViewer({
   useSaveBlockedNotice();
 
   useKeyboardShortcuts(endpoint);
+  useClipboard(endpoint);
   useFetchAttachments(endpoint, mindmap.id);
 
   // A logged-out visitor has no account name — a stable-per-tab guest label is

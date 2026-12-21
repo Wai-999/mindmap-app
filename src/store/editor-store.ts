@@ -5,7 +5,16 @@ import type { NodeChange, EdgeChange } from "@xyflow/react";
 
 import type { MindmapNode, MindmapEdge, MindmapNodeData, NodeShape, NodeSize, AttachmentRecord } from "@/types/mindmap";
 import { generateNodeId, generateEdgeId } from "@/lib/mindmap/id";
-import { getChildIds, getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
+import { getChildIds, getHiddenIds, getParentId, getSubtreeIds, isHierarchyEdge, isRootNode } from "@/lib/mindmap/tree-utils";
+import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import {
+  boundsOf,
+  buildClipboard,
+  instantiate,
+  MAX_MAP_EDGES,
+  MAX_MAP_NODES,
+  type ClipboardPayload,
+} from "@/lib/mindmap/clipboard";
 import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
@@ -21,7 +30,7 @@ import {
 import { POLYGON_SHAPES, SHAPE_ASPECT, SHAPE_DEFAULT_WIDTH } from "@/lib/mindmap/shapes";
 import { useHistoryStore, type HistorySnapshot } from "@/store/history-store";
 import { changedNodeIds, keepCurrentCollapse } from "@/lib/mindmap/history-diff";
-import { planOutdent, planReorder, previousSiblingId } from "@/lib/mindmap/outline-ops";
+import { placeBranchAfter, planOutdent, planReorder, previousSiblingId } from "@/lib/mindmap/outline-ops";
 import {
   canReparent,
   linkBranchOptions,
@@ -227,7 +236,20 @@ interface EditorState {
   // The idea a dragged idea would join if dropped now (it shows a ring + "Move here").
   dropTargetId: string | null;
   setDropTarget: (id: string | null) => void;
+  // Cmd+D on one idea under a parent (kept for older callers): duplicateSelection([id]).
   duplicateSubtree: (nodeId: string) => string | null;
+  // Copies of these ideas (default: the selection), each with everything hanging off
+  // it: one under a parent goes right after the original; main ideas and free items
+  // go just below. Works on any kind. One undo step; the copies end up selected.
+  duplicateSelection: (ids?: string[]) => PasteResult;
+  // Puts copied ideas into the map: as children of `parentId` when given, else free —
+  // centred on `at`, the pointer, or next to where they were. One undo step.
+  pasteNodes: (payload: ClipboardPayload, options?: { parentId?: string | null; at?: { x: number; y: number } | null }) => PasteResult;
+  // Removes the selection (with its branches) and returns what Copy would have put on
+  // the clipboard. One undo step.
+  cutSelected: () => ClipboardPayload | null;
+  // Every idea that's showing (inside focus mode: that branch). Also on view-only maps.
+  selectAll: () => number;
   // `mode` (when given) is stamped onto every affected root's data.layout in the same
   // step, so branch lines dock the way that layout reads (see edge-docking.ts).
   applyLayout: (positions: Record<string, { x: number; y: number }>, mode?: "LR" | "TB" | "radial") => void;
@@ -465,6 +487,30 @@ function planRootEndChild(
 function isIdeaCard(node: MindmapNode): boolean {
   const d = node.data;
   return !d.textOnly && !d.sticky && !d.imageOnly && !d.fileOnly;
+}
+
+// What a paste or duplicate did; `files` lists the pictures/files to copy for the new
+// ideas (the server makes the copies — see copyFilesInto).
+export type PasteResult =
+  | { ok: true; topIds: string[]; idMap: Map<string, string>; parentId: string | null; files: { attachmentId: string; nodeId: string }[] }
+  | { ok: false; reason: "read-only" | "nothing" | "too-many" };
+
+const DUPLICATE_GAP = 40;
+const PASTE_NUDGE = 24;
+
+function fitsInMap(nodes: MindmapNode[], edges: MindmapEdge[], add: { nodes: number; edges: number }): boolean {
+  return nodes.length + add.nodes <= MAX_MAP_NODES && edges.length + add.edges <= MAX_MAP_EDGES;
+}
+
+function filesFor(payload: ClipboardPayload, idMap: Map<string, string>) {
+  return payload.files
+    .filter((f) => idMap.has(f.nodeId))
+    .map((f) => ({ attachmentId: f.id, nodeId: idMap.get(f.nodeId)! }));
+}
+
+function shiftIds(nodes: MindmapNode[], ids: Set<string>, dx: number, dy: number): MindmapNode[] {
+  if (dx === 0 && dy === 0) return nodes;
+  return nodes.map((n) => (ids.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n));
 }
 
 function commitHistory(nodes: MindmapNode[], edges: MindmapEdge[]) {
@@ -1417,58 +1463,142 @@ export const useEditorStore = create<EditorState>()(
     },
 
     duplicateSubtree: (nodeId) => {
-      const state = get();
-      if (state.readOnly) return null;
-      const parentId = getParentId(state.edges, nodeId);
-      if (!parentId) return null; // duplicating the root as a "sibling" has no parent to attach to
+      if (!getParentId(get().edges, nodeId)) return null; // a main idea has no parent to sit under
+      const result = get().duplicateSelection([nodeId]);
+      return result.ok ? (result.topIds[0] ?? null) : null;
+    },
 
+    duplicateSelection: (ids) => {
+      const state = get();
+      if (state.readOnly) return { ok: false, reason: "read-only" };
+      const hidden = getHiddenIds(state.nodes, state.edges);
+      const chosen = (ids ?? state.selectedNodeIds).filter((id) => !hidden.has(id));
+      const payload = buildClipboard(state.nodes, state.edges, state.attachments, chosen, state.mindmapId);
+      if (!payload) return { ok: false, reason: "nothing" };
+      if (!fitsInMap(state.nodes, state.edges, { nodes: payload.nodes.length, edges: payload.edges.length + payload.nodes.length })) {
+        return { ok: false, reason: "too-many" };
+      }
       commitHistory(state.nodes, state.edges);
 
-      const subtreeIds = getSubtreeIds(state.edges, nodeId);
-      const idMap = new Map<string, string>(subtreeIds.map((oldId) => [oldId, generateNodeId()]));
-      const yOffset = 60;
-
-      const clonedNodes: MindmapNode[] = subtreeIds.map((oldId) => {
-        const original = state.nodes.find((n) => n.id === oldId)!;
-        return {
-          ...original,
-          id: idMap.get(oldId)!,
-          position: { x: original.position.x, y: original.position.y + yOffset },
-          data: { ...original.data },
-        };
+      const inst = instantiate(payload);
+      const originalOf = new Map([...inst.idMap].map(([oldId, newId]) => [newId, oldId]));
+      // The copies start the size their originals are on screen, so making room for
+      // them (and the gap below) uses real sizes, not defaults.
+      const measuredOf = new Map(state.nodes.map((n) => [n.id, n.measured]));
+      const copies = inst.nodes.map((n) => {
+        const m = measuredOf.get(originalOf.get(n.id)!);
+        return m ? { ...n, measured: { ...m } } : n;
       });
-
-      // Only hierarchy edges are cloned — a link edge fully inside the copied subtree
-      // would otherwise be created with no `data.kind` (defaulting to hierarchy),
-      // handing some cloned node a second incoming hierarchy edge and breaking the
-      // forest invariant that d3-hierarchy's stratify() (used by both layouts) relies on.
-      const clonedEdges: MindmapEdge[] = state.edges
-        .filter((e) => isHierarchyEdge(e) && idMap.has(e.source) && idMap.has(e.target))
-        .map((e) => ({
-          id: generateEdgeId(idMap.get(e.source)!, idMap.get(e.target)!),
-          type: "mindmapEdge",
-          source: idMap.get(e.source)!,
-          target: idMap.get(e.target)!,
-        }));
-
-      const rootCloneId = idMap.get(nodeId)!;
-      const connectingEdge: MindmapEdge = {
-        id: generateEdgeId(parentId, rootCloneId),
-        type: "mindmapEdge",
-        source: parentId,
-        target: rootCloneId,
-      };
-
+      let nodes = [...state.nodes, ...copies];
+      let edges = [...state.edges, ...inst.edges];
+      const freeTops: string[] = [];
+      for (const top of inst.topIds) {
+        const original = originalOf.get(top)!;
+        const parentId = getParentId(state.edges, original);
+        if (parentId) ({ nodes, edges } = placeBranchAfter(nodes, edges, top, parentId, original));
+        else freeTops.push(top);
+      }
+      if (freeTops.length > 0) {
+        // Main ideas and free items: the copies sit just below the originals, as a group.
+        const moving = new Set(freeTops.flatMap((t) => getSubtreeIds(edges, t)));
+        const box = boundsOf(nodes.filter((n) => moving.has(n.id)));
+        nodes = shiftIds(nodes, moving, 0, box.height + DUPLICATE_GAP);
+        // …and are listed right after them (outline / export order).
+        for (const top of freeTops) {
+          const copy = nodes.find((n) => n.id === top)!;
+          nodes = nodes.filter((n) => n.id !== top);
+          nodes.splice(nodes.findIndex((n) => n.id === originalOf.get(top)) + 1, 0, copy);
+        }
+      }
       set((s) => ({
-        nodes: [...s.nodes, ...clonedNodes],
-        edges: [...s.edges, ...clonedEdges, connectingEdge],
-        selectedNodeId: rootCloneId,
-        selectedNodeIds: [rootCloneId],
+        nodes,
+        edges,
+        selectedNodeIds: inst.topIds,
+        selectedNodeId: inst.topIds[inst.topIds.length - 1] ?? null,
+        selectedEdgeId: null,
+        revealRequest: { ids: inst.topIds, seq: (s.revealRequest?.seq ?? 0) + 1 },
         dirty: true,
         revision: s.revision + 1,
       }));
+      return { ok: true, topIds: inst.topIds, idMap: inst.idMap, parentId: null, files: filesFor(payload, inst.idMap) };
+    },
 
-      return rootCloneId;
+    pasteNodes: (payload, options) => {
+      const state = get();
+      if (state.readOnly) return { ok: false, reason: "read-only" };
+      if (payload.nodes.length === 0) return { ok: false, reason: "nothing" };
+      const parentId =
+        options?.parentId && state.nodes.some((n) => n.id === options.parentId) ? options.parentId : null;
+      const lines = payload.edges.length + (parentId ? payload.nodes.length : 0);
+      if (!fitsInMap(state.nodes, state.edges, { nodes: payload.nodes.length, edges: lines })) {
+        return { ok: false, reason: "too-many" };
+      }
+      commitHistory(state.nodes, state.edges);
+
+      const inst = instantiate(payload);
+      let nodes = [...state.nodes, ...inst.nodes];
+      let edges = [...state.edges, ...inst.edges];
+      if (parentId) {
+        // Each pasted branch becomes the parent's next child, where a new one would go.
+        const topToBottom = getTreeLayoutModes(nodes, edges).get(parentId) === "TB";
+        for (const top of inst.topIds) {
+          const side = pickChildSide(nodes, edges, parentId);
+          edges = [...edges, { id: generateEdgeId(parentId, top), type: "mindmapEdge", source: parentId, target: top }];
+          const slot = nextChildSlot(nodes, edges, parentId, top, side, topToBottom);
+          const head = nodes.find((n) => n.id === top)!;
+          nodes = shiftIds(nodes, new Set(getSubtreeIds(edges, top)), slot.x - head.position.x, slot.y - head.position.y);
+        }
+        // Show what was pasted: a collapsed parent opens.
+        nodes = nodes.map((n) => (n.id === parentId && n.data.collapsed ? { ...n, data: { ...n.data, collapsed: false } } : n));
+      } else {
+        const pasted = new Set(inst.idMap.values());
+        const box = boundsOf(inst.nodes);
+        const anchor = options?.at ?? getLastCanvasPoint();
+        let dx = anchor ? anchor.x - (box.x + box.width / 2) : DUPLICATE_GAP;
+        let dy = anchor ? anchor.y - (box.y + box.height / 2) : DUPLICATE_GAP;
+        // Never exactly on top of what's there: a repeated paste steps down and right.
+        const head = inst.nodes.find((n) => n.id === inst.topIds[0]) ?? inst.nodes[0];
+        const occupied = (x: number, y: number) =>
+          state.nodes.some((n) => Math.abs(n.position.x - x) < 4 && Math.abs(n.position.y - y) < 4);
+        for (let i = 0; i < 50 && occupied(head.position.x + dx, head.position.y + dy); i++) {
+          dx += PASTE_NUDGE;
+          dy += PASTE_NUDGE;
+        }
+        nodes = shiftIds(nodes, pasted, Math.round(dx), Math.round(dy));
+      }
+      set((s) => ({
+        nodes,
+        edges,
+        selectedNodeIds: inst.topIds,
+        selectedNodeId: inst.topIds[inst.topIds.length - 1] ?? null,
+        selectedEdgeId: null,
+        editingNodeId: null,
+        revealRequest: { ids: inst.topIds, seq: (s.revealRequest?.seq ?? 0) + 1 },
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return { ok: true, topIds: inst.topIds, idMap: inst.idMap, parentId, files: filesFor(payload, inst.idMap) };
+    },
+
+    cutSelected: () => {
+      const state = get();
+      if (state.readOnly) return null;
+      const hidden = getHiddenIds(state.nodes, state.edges);
+      const ids = state.selectedNodeIds.filter((id) => !hidden.has(id));
+      const payload = buildClipboard(state.nodes, state.edges, state.attachments, ids, state.mindmapId);
+      if (!payload) return null;
+      get().setSelectedNodeIds(ids);
+      get().deleteSelectedNodes();
+      return payload;
+    },
+
+    selectAll: () => {
+      const state = get();
+      const hidden = getHiddenIds(state.nodes, state.edges);
+      const focused = getFocusedSubtree(state.edges, state.focusedNodeId);
+      const ids = state.nodes.filter((n) => !hidden.has(n.id) && (!focused || focused.has(n.id))).map((n) => n.id);
+      get().setSelectedNodeIds(ids);
+      return ids.length;
     },
 
     applyLayout: (positions, mode) => {

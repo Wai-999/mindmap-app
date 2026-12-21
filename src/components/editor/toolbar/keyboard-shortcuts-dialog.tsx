@@ -37,7 +37,10 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["⌥", "F10"], description: "Go to the selected idea's toolbar (Alt+F10 on Windows)" },
   { keys: ["⌘", "Z"], description: "Undo" },
   { keys: ["⌘", "⇧", "Z"], description: "Redo (Ctrl+Y also works on Windows)" },
-  { keys: ["⌘", "D"], description: "Duplicate the selected branch" },
+  { keys: ["⌘", "A"], description: "Select all the ideas that are showing" },
+  { keys: ["⌘", "C"], description: "Copy the selected ideas with their branches (⌘X cuts)" },
+  { keys: ["⌘", "V"], description: "Paste — under the selected idea, or where the pointer is" },
+  { keys: ["⌘", "D"], description: "Duplicate the selected ideas" },
   { keys: ["⌘", "S"], description: "Save now" },
   { keys: ["?"], description: "Show these keyboard shortcuts" },
 ];

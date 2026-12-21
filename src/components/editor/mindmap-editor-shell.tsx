@@ -7,6 +7,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useEditorStore } from "@/store/editor-store";
 import { initAutosave } from "@/store/autosave";
 import { useKeyboardShortcuts } from "@/components/editor/keyboard/use-keyboard-shortcuts";
+import { useClipboard } from "@/components/editor/keyboard/use-clipboard";
 import { useSaveBlockedNotice } from "@/components/editor/use-save-blocked-notice";
 import { useFetchAttachments } from "@/components/editor/use-attachments";
 import { EditorHeader } from "@/components/editor/editor-header";
@@ -72,6 +73,7 @@ export function MindmapEditorShell({
   useSaveBlockedNotice();
 
   useKeyboardShortcuts(`/api/mindmaps/${mindmap.id}`);
+  useClipboard(`/api/mindmaps/${mindmap.id}`);
   useFetchAttachments(`/api/mindmaps/${mindmap.id}`, mindmap.id);
 
   // Local, not store state — nothing outside this shell needs to know which view is

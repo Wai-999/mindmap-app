@@ -11,6 +11,7 @@ import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
+import { duplicateSelectionWithFiles } from "./use-clipboard";
 
 /** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
 export const OPEN_SHORTCUTS_EVENT = "mindmap:open-shortcuts";
@@ -71,6 +72,14 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
+      // Cmd/Ctrl+A selects every idea that's showing — also on view-only maps, so
+      // they can be copied. (Copy/cut/paste themselves: see use-clipboard.ts.)
+      if (isMod && key === "a" && !editing && !e.altKey && !e.shiftKey && isCanvasScope(e.target)) {
+        e.preventDefault();
+        store.selectAll();
+        return;
+      }
+
       if (store.readOnly) return;
 
       // Undo/redo work everywhere except while actively typing a label, where native
@@ -117,6 +126,13 @@ export function useKeyboardShortcuts(endpoint: string) {
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedEdgeId) {
         e.preventDefault();
         removeLinkEdgeWithUndo(store.selectedEdgeId);
+        return;
+      }
+
+      // Cmd/Ctrl+D: copies of the selected ideas, any kind, one or many.
+      if (isMod && key === "d" && !e.altKey && store.selectedNodeIds.length > 0) {
+        e.preventDefault();
+        duplicateSelectionWithFiles(endpoint);
         return;
       }
 
@@ -219,12 +235,6 @@ export function useKeyboardShortcuts(endpoint: string) {
         e.preventDefault();
         if (isMod) deleteNodesOnlyWithUndo([selectedId]);
         else deleteNodeWithUndo(selectedId);
-        return;
-      }
-
-      if (isMod && key === "d") {
-        e.preventDefault();
-        store.duplicateSubtree(selectedId);
         return;
       }
     }
