@@ -33,7 +33,12 @@ export async function uploadToNode(endpoint: string, nodeId: string, file: File)
   try {
     const res = await fetch(`${endpoint}/attachments`, { method: "POST", body: formData });
     if (!res.ok) {
-      toast.error(res.status === 413 ? `"${file.name}" is too large (max 10MB).` : `Couldn't upload "${file.name}".`);
+      if (res.status === 429) {
+        // A share link's allowance for new files (3w-5b): one message for the whole drop.
+        toast.error("Too many files at once. Wait a few minutes, then add the rest again.", { id: "upload-rate-limited" });
+      } else {
+        toast.error(res.status === 413 ? `"${file.name}" is too large (max 10MB).` : `Couldn't upload "${file.name}".`);
+      }
       return null;
     }
     const data = (await res.json()) as { attachment: AttachmentRecord };

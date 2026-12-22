@@ -120,9 +120,9 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy”; open tabs follow their link; saving hand-over | done | 49d00e8 |
 | 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | done | 432514d |
 | 3w-5a W-3 Prisma known errors → 409/404 on every write route | done | d5b6a7f |
-| 3w-1b a room behind the saved map no longer undoes it (found by the full web e2e) | done | (this commit) |
-| 3w-5b W-3 rate limits on the shared routes | next | |
-| 3w-5c W-3 sign-up email verification (only with SMTP set up) | | |
+| 3w-1b a room behind the saved map no longer undoes it (found by the full web e2e) | done | b73d24d |
+| 3w-5b W-3 rate limits on the shared routes | done | (this commit) |
+| 3w-5c W-3 sign-up email verification (only with SMTP set up) | next | |
 | 3z Zawgyi detector on paste/import (myanmar-tools, lazy) | | |
 | 3-1 C13-slim Lock + Bring to Front / Send to Back | | |
 | 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | | |
@@ -130,6 +130,13 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3-4 C11b vertical branches | | |
 
 ## Next executable task (Wave 3)
-3w-5b (W-3, N18): a rate limit on /api/shared/[token] and its attachment routes — generous enough
-for an edit visitor's saves, a map full of pictures, and /access (open tabs call it on link changes,
-expiry and coming back to the tab). A limited request is answered 429 and changes nothing.
+3w-5c (W-3): sign-up email verification, only where SMTP is set up (isEmailConfigured). Without
+SMTP (the desktop app, a server without mail) sign-up works exactly as today. Plan:
+- users.emailVerified DateTime? in BOTH schemas, migrations in both folders (prisma migrate diff),
+  plus a backfill so every existing account counts as verified (emailVerified = createdAt);
+  rebuild template.db; verify as 2a-13 (diff empty, electron-migrate test, read-only rehearsal).
+- Tokens in VerificationToken under the identifier "verify-email:<email>", 24 h, one at a time,
+  not used up by opening (link scanners); password reset refuses that namespace.
+- Sign-in: password first, then — with SMTP set up and the address unverified — a specific
+  refusal the sign-in page explains, with "Send the link again" (rate-limited, generic answer).
+- Register page: "Check your inbox" after sign-up; /verify-email?token= confirms.

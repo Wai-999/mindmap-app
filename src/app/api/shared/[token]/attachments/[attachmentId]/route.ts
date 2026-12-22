@@ -5,6 +5,7 @@ import { storage } from "@/lib/storage";
 import { resolveShareAccess } from "@/lib/permissions";
 import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 import { deleteAttachment, contentDisposition, isInlineSafeMimeType } from "@/lib/mindmap/attachments";
+import { limitSharedRequest } from "@/lib/share/shared-rate-limit";
 
 interface RouteParams {
   params: Promise<{ token: string; attachmentId: string }>;
@@ -16,7 +17,9 @@ function accessErrorResponse(reason: "not_found" | "expired") {
     : jsonError("Link not found", 404);
 }
 
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "read");
+  if (limited) return limited;
   const { token, attachmentId } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) return accessErrorResponse(result.reason);
@@ -42,7 +45,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 // What this route says when the database reports a race (3w-5a — api-response.ts).
 const known = { notFound: "Attachment not found", parentGone: "Link not found" };
 
-export const DELETE = withKnownErrors(async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export const DELETE = withKnownErrors(async function DELETE(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "save");
+  if (limited) return limited;
   const { token, attachmentId } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) return accessErrorResponse(result.reason);

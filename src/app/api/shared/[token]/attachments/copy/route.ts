@@ -4,6 +4,7 @@ import { resolveShareAccess } from "@/lib/permissions";
 import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { copyAttachmentsInto, copyAttachmentsSchema } from "@/lib/mindmap/attachments";
+import { limitSharedRequest } from "@/lib/share/shared-rate-limit";
 
 interface RouteParams {
   params: Promise<{ token: string }>;
@@ -15,6 +16,8 @@ const known = { notFound: "Link not found" };
 // Pasted or duplicated pictures/files through an edit link: only files already on
 // this same map can be copied (the link grants nothing else).
 export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "upload");
+  if (limited) return limited;
   const { token } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) {
