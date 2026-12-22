@@ -6,6 +6,7 @@ import { StickyNote, ImageIcon, File as FileIcon } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
+import { replaceInSavedLabel } from "@/components/editor/zawgyi-ideas";
 import { attachmentsByNode, descendantCount, hierarchyIndex, nodeById } from "@/lib/mindmap/graph-index";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
@@ -414,6 +415,9 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     updateNodeLabel(id, text);
   }
 
+  // 3z: pasted Zawgyi converted (or its Undo) after the label was closed.
+  const replaceInLabel = (from: string, to: string) => replaceInSavedLabel(id, from, to);
+
   // ⌘B / Ctrl+B while typing a label: bold for the whole idea (labels are plain text).
   function toggleBold() {
     const state = useEditorStore.getState();
@@ -624,6 +628,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             )}
             onCommit={commitEdit}
             onToggleBold={toggleBold}
+            onReplaceSaved={replaceInLabel}
           />
         ) : (
           <span
@@ -741,6 +746,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
               commitEdit(t);
             }}
             onToggleBold={toggleBold}
+            onReplaceSaved={replaceInLabel}
           />
         ) : (
           <span
@@ -936,6 +942,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             )}
             onCommit={commitEdit}
             onToggleBold={toggleBold}
+            onReplaceSaved={replaceInLabel}
           />
         ) : (
           <span

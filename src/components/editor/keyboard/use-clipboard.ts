@@ -15,6 +15,7 @@ import {
 } from "@/lib/mindmap/clipboard";
 import { copyFilesInto } from "@/lib/mindmap/copy-files";
 import { belowEverything, outlinePayload, routeForeignPaste } from "@/lib/mindmap/paste-text";
+import { convertArrivedIdeas } from "@/components/editor/zawgyi-ideas";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { placeFilesOnCanvas } from "@/components/editor/use-upload-files";
 import { shortLabel } from "@/lib/mindmap/node-label";
@@ -126,7 +127,10 @@ export function pasteForeign(
   // Coloured for where they go: as children of the selected idea, or as new main ideas.
   const { nodes, edges } = parentId ? outlinePayload(route.items, s.nodes, s.edges, parentId) : built;
   const place = parentId ? undefined : (at ?? getLastCanvasPoint() ?? belowEverything(s.nodes, nodes));
-  afterPaste(endpoint, null, s.pasteNodes({ app: "mindmap", v: 1, mapId: null, nodes, edges, files: [] }, { parentId, at: place }));
+  const result = s.pasteNodes({ app: "mindmap", v: 1, mapId: null, nodes, edges, files: [] }, { parentId, at: place });
+  afterPaste(endpoint, null, result);
+  // 3z: text in Zawgyi becomes Unicode a moment later, with its own Undo.
+  if (result.ok) void convertArrivedIdeas([...result.idMap.values()]);
   if (route.skipped > 0) {
     toast(route.skipped === 1 ? "1 line couldn't become an idea" : `${route.skipped} lines couldn't become ideas`);
   }

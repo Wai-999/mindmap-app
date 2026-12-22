@@ -151,6 +151,11 @@ interface EditorState {
   // `undoable: false` is for restoring a title that isn't a user edit (crash recovery).
   setTitle: (title: string, options?: { undoable?: boolean }) => void;
   updateNodeLabel: (id: string, label: string) => void;
+  /**
+   * Several ideas' labels at once, as one step to undo (3z: text converted from Zawgyi).
+   * Ideas gone, or already reading so, are skipped; returns how many changed.
+   */
+  relabelNodes: (labels: Record<string, string>) => number;
   updateNodeColor: (id: string, color: string) => void;
   updateNodeShape: (id: string, shape: MindmapNodeData["shape"]) => void;
   updateNodeSize: (id: string, size: MindmapNodeData["size"]) => void;
@@ -856,6 +861,23 @@ export const useEditorStore = create<EditorState>()(
         dirty: true,
         revision: s.revision + 1,
       }));
+    },
+
+    relabelNodes: (labels) => {
+      const state = get();
+      if (state.readOnly) return 0;
+      const changing = state.nodes.filter((n) => n.id in labels && n.data.label !== labels[n.id]);
+      if (changing.length === 0) return 0;
+
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: s.nodes.map((n) =>
+          n.id in labels && n.data.label !== labels[n.id] ? { ...n, data: { ...n.data, label: labels[n.id] } } : n,
+        ),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return changing.length;
     },
 
     updateNodeColor: (id, color) => get().updateNodeStyle(id, { color }),

@@ -122,18 +122,18 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3w-5a W-3 Prisma known errors → 409/404 on every write route | done | d5b6a7f |
 | 3w-1b a room behind the saved map no longer undoes it (found by the full web e2e) | done | b73d24d |
 | 3w-5b W-3 rate limits on the shared routes | done | 47760db |
-| 3w-5c W-3 sign-up email verification (only with SMTP set up) | done | (this commit) |
-| 3z Zawgyi detector on paste/import (myanmar-tools, lazy) | next | |
-| 3-1 C13-slim Lock + Bring to Front / Send to Back | | |
+| 3w-5c W-3 sign-up email verification (only with SMTP set up) | done | 5887a77 |
+| 3z Zawgyi detector on paste/import (myanmar-tools 1.1.3, lazy) | done | (this commit) |
+| 3-1 C13-slim Lock + Bring to Front / Send to Back | next | |
 | 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | | |
 | 3-3 C12-v1 Frames | | |
 | 3-4 C11b vertical branches | | |
 
 ## Next executable task (Wave 3)
-3z (C35-B, approved at the end of Wave 2: "Add myanmar-tools"): text pasted or imported in
-Zawgyi is recognised and converted to Unicode, with a "Converted from Zawgyi · Undo" toast.
-myanmar-tools 1.2.0 (Apache-2.0), loaded only when pasted/imported text contains Burmese
-letters; its own commit. Unicode text is never touched; Undo restores exactly what came in.
+3-1 C13-slim (approved at the end of Wave 2: "Lock + layering"): Lock and Bring to Front /
+Send to Back from the right-click menu. `data.locked` (optional), top-level `zIndex`
+(optional) — never reorder nodes[]. A locked idea stays selectable but can't be dragged,
+resized or deleted. Content stays backward compatible (only optional fields; format 1).
 
 Release note for Wave 3 (DECISION_LOG #353): the hosted Postgres needs
 20261222000000_add_email_verified (with its backfill) BEFORE main is pushed.
