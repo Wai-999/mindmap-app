@@ -7,6 +7,9 @@ import { jsonError, jsonValidationError } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { rateLimit } from "@/lib/rate-limit";
 import { isLiveblocksConfigured, getLiveblocksClient } from "@/lib/liveblocks/config";
+import { fillRoomOnce } from "@/lib/liveblocks/fill-room";
+import { decodeContent } from "@/lib/mindmap/content-codec";
+import type { Mindmap } from "@prisma/client";
 
 const ROOM_PREFIX = "mindmap:";
 
@@ -50,10 +53,12 @@ export async function POST(request: NextRequest) {
 
   let userId: string;
   let isFullAccess: boolean;
+  let mindmap: Mindmap;
 
   if (session?.user) {
-    const mindmap = await getOwnedMindmap(session.user.id, mindmapId);
-    if (!mindmap) return jsonError("Not found", 404);
+    const owned = await getOwnedMindmap(session.user.id, mindmapId);
+    if (!owned) return jsonError("Not found", 404);
+    mindmap = owned;
     userId = session.user.id;
     isFullAccess = true;
   } else if (token) {
@@ -63,11 +68,19 @@ export async function POST(request: NextRequest) {
     // visitors have no stable identity beyond the link they opened.
     userId = `anon:${token}`;
     isFullAccess = result.permission === "EDIT";
+    mindmap = result.mindmap;
   } else {
     return jsonError("Unauthorized", 401);
   }
 
   const liveblocks = getLiveblocksClient();
+  // Before any tab can enter: a new room is filled from the saved map here, once, so
+  // tabs never fill it themselves (two at once could lose an edit — see fill-room.ts).
+  // Content the editor can't open (saved by a newer version) is left to the tabs, which
+  // won't open it either.
+  const content = decodeOrNull(mindmap.content);
+  if (content) await fillRoomOnce(liveblocks, room, content);
+
   const liveblocksSession = liveblocks.prepareSession(userId);
   liveblocksSession.allow(
     room,
@@ -79,4 +92,12 @@ export async function POST(request: NextRequest) {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+function decodeOrNull(stored: string) {
+  try {
+    return decodeContent(stored);
+  } catch {
+    return null;
+  }
 }

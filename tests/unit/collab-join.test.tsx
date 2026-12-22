@@ -295,4 +295,22 @@ describe("merging this tab's edits into the room's copy", () => {
     expect(sameContent(base, { ...base, nodes: [idea("a", "A"), idea("b", "B"), idea("c", "ဂ")] })).toBe(false);
     expect(sameContent(base, { ...base, edges: [line("a", "b")] })).toBe(false);
   });
+
+  // A room filled on the server hands its copy back in Liveblocks' own field order.
+  it("the same idea with its fields in another order, at any depth, is the same — and no edit", () => {
+    const reorder = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(reorder)
+        : value && typeof value === "object"
+          ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reorder(v)]))
+          : value;
+    const rich = (label: string) => idea("a", label, { position: { x: 3, y: 4 }, data: { label, note: "ခ", tags: ["x"] } as MindmapNode["data"] });
+    const mine = { nodes: [rich("A"), idea("b", "B"), idea("c", "C")], edges: base.edges };
+    const theirs = reorder(mine) as MapContent;
+    expect(JSON.stringify(theirs)).not.toBe(JSON.stringify(mine));
+    expect(sameContent(mine, theirs)).toBe(true);
+    // Not mistaken for an edit here: their change to "a" wins over my (unchanged) copy.
+    const theirsChanged = reorder({ ...mine, nodes: [rich("A theirs"), idea("b", "B"), idea("c", "C")] }) as MapContent;
+    expect(labels(mergeOnJoin(mine, reorder(mine) as MapContent, theirsChanged))).toEqual(["A theirs", "B", "C"]);
+  });
 });

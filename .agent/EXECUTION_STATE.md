@@ -115,8 +115,8 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 ## Slices
 | Slice | Status | Commit |
 |---|---|---|
-| 3w-1 collaboration: the server fills each new room once (#321) | next | |
-| 3w-2 W-1a live view-only updates, title in the room, attachment refetch | | |
+| 3w-1 collaboration: the server fills each new room once (#321) | done | (this commit) |
+| 3w-2 W-1a live view-only updates, title in the room, attachment refetch | next | |
 | 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy” | | |
 | 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | | |
 | 3w-5 W-3 Prisma known errors → 409/404; rate limits on shared routes; sign-up email verification (optional SMTP) | | |
