@@ -1,18 +1,23 @@
 "use client";
 
-import { useReactFlow } from "@xyflow/react";
-import { Download, FileJson, FileText, Image as ImageIcon, FileType } from "lucide-react";
+import { toast } from "sonner";
+import { Download, FileJson, FileText, Globe, Image as ImageIcon, FileType } from "lucide-react";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/store/editor-store";
-import { exportCanvasAsImage } from "@/lib/export/to-image";
-import { exportCanvasAsPdf } from "@/lib/export/to-pdf";
+import { captureMap, type Capture } from "@/lib/export/capture";
+import { exportMapAsImage } from "@/lib/export/to-image";
+import { buildWebPage } from "@/lib/export/to-html";
+import { exportMapAsPdf } from "@/lib/export/to-pdf";
 import { exportToJson } from "@/lib/export/to-json";
 import { exportToMarkdown } from "@/lib/export/to-markdown";
 import { exportToDocx } from "@/lib/export/to-docx";
@@ -26,22 +31,51 @@ interface ExportMenuProps {
   endpoint: string;
 }
 
-// The 7 export formats as menu items, shared by the Export menu and the dock's
-// More ▸ Export submenu.
+class NothingToDraw extends Error {}
+
+/** What the "done" toast says, given what an export returned. */
+export function exportedMessage(kind: string, result: Capture | void): string {
+  if (result && result.scale < 1) {
+    // Rounded down: a map at 99.6% must not be "saved at 100% size — too big".
+    const percent = Math.max(1, Math.floor(result.scale * 100));
+    return `${kind} saved at ${percent}% size — the map is too big to save at full size`;
+  }
+  return `${kind} saved`;
+}
+
+// Saving a picture or a document takes a moment on a big map: say so while it runs,
+// and say plainly if it didn't work (2b-14).
+function exporting(kind: string, run: () => Promise<Capture | null | void>) {
+  const task = run().then((result) => {
+    if (result === null) throw new NothingToDraw();
+    return result;
+  });
+  toast.promise(task, {
+    loading: `Saving ${kind}…`,
+    success: (result: Capture | void) => exportedMessage(kind, result),
+    error: (error: unknown) =>
+      error instanceof NothingToDraw
+        ? "Nothing to draw yet — add an idea, or switch from the outline to the map"
+        : `Couldn't save the ${kind}. Please try again.`,
+  });
+}
+
+// The 8 export formats as menu items, shared by the Export menu and the dock's
+// More ▸ Export submenu. Pictures are drawn off-screen in the light theme, so the
+// view on screen never moves (lib/export/capture.ts).
 export function ExportMenuItems({ endpoint }: ExportMenuProps) {
   const title = useEditorStore((s) => s.title);
   const nodes = useEditorStore((s) => s.nodes);
   const edges = useEditorStore((s) => s.edges);
-  const reactFlowInstance = useReactFlow();
 
   const filename = slugifyFilename(title);
 
-  async function handleExportImage(format: "png" | "svg") {
-    await exportCanvasAsImage(reactFlowInstance, format, filename);
+  function handleExportImage(format: "png" | "svg") {
+    exporting(format.toUpperCase(), () => exportMapAsImage(format, filename));
   }
 
-  async function handleExportPdf() {
-    await exportCanvasAsPdf(reactFlowInstance, filename);
+  function handleExportPdf() {
+    exporting("PDF", () => exportMapAsPdf(filename));
   }
 
   function handleExportJson() {
@@ -52,43 +86,75 @@ export function ExportMenuItems({ endpoint }: ExportMenuProps) {
     downloadTextFile(`${filename}.md`, exportToMarkdown({ nodes, edges }), "text/markdown");
   }
 
-  async function handleExportDocx() {
-    const blob = await exportToDocx(title, { nodes, edges });
-    downloadBlob(`${filename}.docx`, blob);
+  function handleExportDocx() {
+    exporting("Word document", async () => {
+      const blob = await exportToDocx(title, { nodes, edges });
+      downloadBlob(`${filename}.docx`, blob);
+    });
   }
 
-  async function handleExportPptx() {
-    const attachments = await fetch(`${endpoint}/attachments`)
-      .then((res) => (res.ok ? res.json() : { attachments: [] }))
-      .then((data: { attachments?: AttachmentLike[] }) => data.attachments ?? [])
-      .catch(() => [] as AttachmentLike[]);
-    const blob = await exportToPptx(title, { nodes, edges }, attachments);
-    downloadBlob(`${filename}.pptx`, blob);
+  // One .html file: a picture of the map (light theme, like every export) and the
+  // outline with notes. Opens in any browser, no app needed. Without a picture (the
+  // outline is showing) the page is still made, outline only.
+  function handleExportWebPage() {
+    exporting("web page", async () => {
+      const picture = await captureMap({ format: "svg" });
+      const html = buildWebPage({ title, content: { nodes, edges }, picture: picture?.dataUrl ?? null, exportedAt: new Date() });
+      downloadTextFile(`${filename}.html`, html, "text/html");
+    });
   }
 
+  function handleExportPptx() {
+    exporting("PowerPoint", async () => {
+      const attachments = await fetch(`${endpoint}/attachments`)
+        .then((res) => (res.ok ? res.json() : { attachments: [] }))
+        .then((data: { attachments?: AttachmentLike[] }) => data.attachments ?? [])
+        .catch(() => [] as AttachmentLike[]);
+      const blob = await exportToPptx(title, { nodes, edges }, attachments);
+      downloadBlob(`${filename}.pptx`, blob);
+    });
+  }
+
+  // Grouped by what the file is for (2b-15): a picture of the map, a document of its
+  // ideas, or a full backup that imports back exactly.
+  const label = "text-muted-foreground px-2 py-1 text-xs font-normal";
   return (
     <>
-      <DropdownMenuItem onClick={() => handleExportImage("png")}>
-        <ImageIcon /> Export as PNG
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => handleExportImage("svg")}>
-        <ImageIcon /> Export as SVG
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportPdf}>
-        <FileType /> Export as PDF
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportJson}>
-        <FileJson /> Export as JSON
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportMarkdown}>
-        <FileText /> Export as Markdown
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportDocx}>
-        <FileText /> Export as Word (.docx)
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportPptx}>
-        <FileType /> Export as PowerPoint (.pptx)
-      </DropdownMenuItem>
+      <DropdownMenuGroup aria-label="Image">
+        <DropdownMenuLabel className={label}>Image</DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => handleExportImage("png")}>
+          <ImageIcon /> Export as PNG
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => handleExportImage("svg")}>
+          <ImageIcon /> Export as SVG
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportPdf}>
+          <FileType /> Export as PDF
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup aria-label="Document">
+        <DropdownMenuLabel className={label}>Document</DropdownMenuLabel>
+        <DropdownMenuItem onClick={handleExportDocx}>
+          <FileText /> Export as Word (.docx)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportPptx}>
+          <FileType /> Export as PowerPoint (.pptx)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportMarkdown}>
+          <FileText /> Export as Markdown
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportWebPage}>
+          <Globe /> Export as web page (.html)
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup aria-label="Backup">
+        <DropdownMenuLabel className={label}>Backup</DropdownMenuLabel>
+        <DropdownMenuItem onClick={handleExportJson}>
+          <FileJson /> Export as JSON
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
     </>
   );
 }

@@ -35,6 +35,9 @@ async function openMapWithTwoIdeas(page: Page): Promise<string> {
     },
   });
   expect(res.ok()).toBe(true);
+  // Opens fitted, as the first time on this device: the view remembered when the blank
+  // map was first shown (2b-9) would leave Beta off-screen now that the content changed.
+  await page.evaluate((key) => localStorage.removeItem(key), `mindmap:view:${id}`);
   await page.reload();
   await expect(page.getByText("Alpha")).toBeVisible();
   await expect(page.getByText("Beta")).toBeVisible();

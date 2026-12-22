@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
 import { NodeToolbar, Position, useConnection, useStore as useFlowStore } from "@xyflow/react";
-import { Focus, GitBranch, Info, MoreHorizontal, Plus, Spline, Trash2 } from "lucide-react";
+import { Focus, GitBranch, Info, Link2, MoreHorizontal, Plus, Shrink, Spline, Trash2, Unlink } from "lucide-react";
+import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
-import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { deleteNodeWithUndo, deleteNodesOnlyWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { NODE_SWATCHES } from "@/lib/mindmap/defaults";
+import { canFitToText } from "@/lib/mindmap/node-style";
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
 import { NodeShapePicker } from "@/components/editor/nodes/node-shape-picker";
 import { NodeTextSizePicker } from "@/components/editor/nodes/node-text-size-picker";
@@ -62,7 +65,10 @@ export function SelectionMiniToolbar() {
   const dragging = useFlowStore((s) => (nodeId ? !!s.nodeLookup.get(nodeId)?.dragging : false));
   // Not on the canvas (inside a collapsed branch, or filtered out) counts as hidden.
   const hidden = useFlowStore((s) => (nodeId ? !s.nodeLookup.get(nodeId) || !!s.nodeLookup.get(nodeId)?.hidden : true));
-  const connecting = useConnection((c) => c.inProgress);
+  // Dragging out a connection, or in connect mode (2b-2) picking what to link to.
+  const dragConnecting = useConnection((c) => c.inProgress);
+  const connectMode = useEditorStore((s) => !!s.connectFromId);
+  const connecting = dragConnecting || connectMode;
   const zoom = useFlowStore((s) => s.transform[2]);
   // Where the idea is on screen, to keep the pill on the canvas.
   const screenTop = useFlowStore((s) => {
@@ -198,12 +204,22 @@ function ToolbarItemView({ item, nodeId }: { item: ToolbarItem; nodeId: string }
   }
 }
 
+// Shown only after a click, so reading the platform here can't mismatch the server render.
+const isApplePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
 function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[]; lineColor?: string }) {
   const addChildNode = useEditorStore((s) => s.addChildNode);
   const addSiblingNode = useEditorStore((s) => s.addSiblingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
   const setInspectorNode = useEditorStore((s) => s.setInspectorNode);
   const updateNodeStyle = useEditorStore((s) => s.updateNodeStyle);
+  const hasChildren = useEditorStore((s) => s.edges.some((e) => e.source === nodeId && isHierarchyEdge(e)));
+  const hasParent = useEditorStore((s) => s.edges.some((e) => e.target === nodeId && isHierarchyEdge(e)));
+  const detachFromParent = useEditorStore((s) => s.detachFromParent);
+  const canFit = useEditorStore((s) => {
+    const n = s.nodes.find((x) => x.id === nodeId);
+    return !!n && canFitToText(n);
+  });
 
   return (
     <DropdownMenu>
@@ -259,11 +275,43 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
                   <DropdownMenuShortcut className="pl-4">Enter</DropdownMenuShortcut>
                 </DropdownMenuItem>
               );
+            case "connect":
+              return (
+                <DropdownMenuItem key={item} onSelect={() => useEditorStore.getState().startConnecting(nodeId)}>
+                  <Link2 /> Connect to…
+                  <DropdownMenuShortcut className="pl-4">L</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              );
             case "focus":
               return (
                 <DropdownMenuItem key={item} onSelect={() => setFocusedNode(nodeId)}>
                   <Focus /> Focus on branch
                 </DropdownMenuItem>
+              );
+            case "detach":
+              // A primary idea has nothing to detach from.
+              return (
+                hasParent && (
+                  <DropdownMenuItem
+                    key={item}
+                    onSelect={() => {
+                      if (detachFromParent(nodeId))
+                        toast("Detached — it's a main idea now", {
+                          action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
+                        });
+                    }}
+                  >
+                    <Unlink /> Detach from parent
+                  </DropdownMenuItem>
+                )
+              );
+            case "fitToText":
+              return (
+                canFit && (
+                  <DropdownMenuItem key={item} onSelect={() => useEditorStore.getState().fitNodeToText(nodeId)}>
+                    <Shrink /> Fit to text
+                  </DropdownMenuItem>
+                )
               );
             case "details":
               return (
@@ -278,6 +326,13 @@ function MoreMenu({ nodeId, more, lineColor }: { nodeId: string; more: MoreItem[
                   <Trash2 /> Delete
                   <DropdownMenuShortcut className="pl-4">Del</DropdownMenuShortcut>
                 </DropdownMenuItem>,
+                // Only differs from Delete when something hangs off the idea.
+                hasChildren && (
+                  <DropdownMenuItem key="deleteOnly" variant="destructive" onSelect={() => deleteNodesOnlyWithUndo([nodeId])}>
+                    <Trash2 /> Delete, keep its ideas
+                    <DropdownMenuShortcut className="pl-4">{isApplePlatform() ? "⌘Del" : "Ctrl+Del"}</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                ),
               ];
           }
         })}

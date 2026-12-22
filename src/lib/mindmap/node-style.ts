@@ -1,4 +1,5 @@
 import { hasMyanmar } from "@/lib/i18n/script";
+import { POLYGON_SHAPES } from "@/lib/mindmap/shapes";
 import type { MindmapNodeData, NodeSize } from "@/types/mindmap";
 
 // Text size that actually tracks a node's own rendered height, rather than staying
@@ -155,7 +156,8 @@ export function stickyTextCentered(text: string): boolean {
 /** The small/medium/large presets' text classes (text-xs / text-sm / text-lg) in px. */
 export const PRESET_FONT_PX: Record<NodeSize, number> = { small: 12, medium: 14, large: 18 };
 export const MIN_FONT_SIZE = 10;
-export const MAX_FONT_SIZE = 64;
+// 160 since 2b-8 (a corner drag can scale text up); older builds stop at 64.
+export const MAX_FONT_SIZE = 160;
 
 export function clampFontSize(px: number): number {
   return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(px)));
@@ -185,4 +187,90 @@ export function labelFontSize(node: LabelSizeInput, opts: { text?: string; fitte
 /** The px size a label is drawn at — labelFontSize, or its preset's size. */
 export function effectiveFontSize(node: LabelSizeInput, opts: { text?: string; fitted?: number } = {}): number {
   return labelFontSize(node, opts) ?? PRESET_FONT_PX[node.data.size ?? "medium"];
+}
+
+// An image node's width before anyone resizes it (it's content-sized at this preset).
+// Shared by the node renderer and the layout maths (node-size.ts).
+export const SIZE_IMAGE_WIDTH: Record<NodeSize, number> = { small: 150, medium: 240, large: 360 };
+
+// ── Bold and alignment (2b-7) ───────────────────────────────────────────────────
+// The whole label, never part of it (labels are plain text). Absent fields keep
+// each kind's own look, so maps made before this draw exactly as they did.
+
+export type LabelAlign = "left" | "center" | "right";
+export const LABEL_ALIGN_CLASS: Record<LabelAlign, string> = {
+  left: "text-left",
+  center: "text-center",
+  right: "text-right",
+};
+
+type LabelLookData = Pick<MindmapNodeData, "bold" | "align" | "sticky" | "textOnly" | "shape" | "label">;
+
+/** Whether the label is drawn bold: a sticky's text is bold unless turned off. */
+export function labelBold(data: Pick<MindmapNodeData, "bold" | "sticky">): boolean {
+  return data.bold ?? !!data.sticky;
+}
+
+/** The weight class for an explicit choice; none (the kind's own) when unset. */
+export function labelWeightClass(data: Pick<MindmapNodeData, "bold">): string | undefined {
+  return data.bold === true ? "font-semibold" : data.bold === false ? "font-normal" : undefined;
+}
+
+function isLabelAlign(value: unknown): value is LabelAlign {
+  return value === "left" || value === "center" || value === "right";
+}
+
+/** Each kind's own alignment; null on a sticky, where it follows the text's length. */
+function fixedDefaultAlign(data: LabelLookData): LabelAlign | null {
+  if (data.sticky) return null;
+  if (!data.textOnly && data.shape && POLYGON_SHAPES.has(data.shape)) return "center";
+  return "left";
+}
+
+/** How the label is aligned now (`text`: a sticky's live text while typing). */
+export function labelAlign(data: LabelLookData, text: string = data.label): LabelAlign {
+  if (isLabelAlign(data.align)) return data.align;
+  return fixedDefaultAlign(data) ?? (stickyTextCentered(text) ? "center" : "left");
+}
+
+/** The style change for "Bold" / ⌘B: flips it, storing nothing when it's the kind's own. */
+export function boldPatch(data: Pick<MindmapNodeData, "bold" | "sticky">): Pick<MindmapNodeData, "bold"> {
+  const next = !labelBold(data);
+  return { bold: next === !!data.sticky ? undefined : next };
+}
+
+/** The style change for an alignment button: the kind's own alignment is stored as nothing. */
+export function alignPatch(data: LabelLookData, align: LabelAlign): Pick<MindmapNodeData, "align"> {
+  return { align: align === fixedDefaultAlign(data) ? undefined : align };
+}
+
+// ── Resizing (2b-8) ─────────────────────────────────────────────────────────────
+// Freeform's corner: an idea card or text box scales as a whole — the box keeps its
+// proportions and the text grows with its width, so lines break where they did.
+// A sticky's paper resizes on its own; its text stays at its size (shrinking only
+// if the paper gets too small for it). A shape whose text fits itself keeps doing
+// that. Ideas resized before this keep drawing as they did until resized again.
+
+/** The font for a box `width` wide that started at `startWidth` with `startFont`. */
+export function scaledFontSize(startFont: number, startWidth: number, width: number): number {
+  if (!(startWidth > 0) || !(width > 0)) return clampFontSize(startFont);
+  return clampFontSize((startFont * width) / startWidth);
+}
+
+/** What a corner drag does to the text: scale it, keep it (a sticky), let a shape fit it, or nothing. */
+export type ResizeTextMode = "scale" | "pin" | "fit";
+
+export function resizeTextMode(
+  data: Pick<MindmapNodeData, "sticky" | "textOnly" | "imageOnly" | "fileOnly" | "shape" | "fontSize">,
+): ResizeTextMode | null {
+  if (data.imageOnly || data.fileOnly) return null;
+  if (data.sticky) return "pin";
+  if (data.textOnly) return "scale";
+  if (data.shape && POLYGON_SHAPES.has(data.shape) && data.fontSize == null) return "fit";
+  return "scale";
+}
+
+/** "Fit to text": a resized idea card or text box goes back to wrapping its text. */
+export function canFitToText(node: { width?: number | null; height?: number | null; data: Pick<MindmapNodeData, "sticky" | "imageOnly" | "fileOnly"> }): boolean {
+  return node.width != null && node.height != null && !node.data.sticky && !node.data.imageOnly && !node.data.fileOnly;
 }

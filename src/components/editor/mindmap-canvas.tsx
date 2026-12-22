@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
 import {
   ReactFlow,
@@ -10,8 +10,10 @@ import {
   MiniMap,
   ConnectionMode,
   useReactFlow,
+  useStoreApi,
 } from "@xyflow/react";
 import type {
+  OnNodeDrag,
   NodeMouseHandler,
   EdgeMouseHandler,
   Connection,
@@ -23,13 +25,43 @@ import "@xyflow/react/dist/style.css";
 
 import { useEditorStore } from "@/store/editor-store";
 import { MindmapNode } from "@/components/editor/nodes/mindmap-node";
-import { MindmapEdge } from "@/components/editor/edges/mindmap-edge";
+import { EDIT_LINK_LABEL_EVENT, MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/mindmap-edge";
+import { CanvasContextMenu } from "@/components/editor/canvas-context-menu";
+import { connectToWithToast } from "@/lib/mindmap/connect-selected";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
-import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
+import { collapsedIds, getHiddenIdsUnder, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import { withSelectionAndDim } from "@/lib/mindmap/dim";
+import { withAriaLabels } from "@/lib/mindmap/aria";
+import { activeFindQuery, findMatchSet, useFindStore } from "@/store/find-store";
+import { canDropOnCanvas } from "@/lib/mindmap/paste-text";
+import { pasteForeign } from "@/components/editor/keyboard/use-clipboard";
 import { blockerMessage, connectionBlocker, resolveConnectEnd } from "@/lib/mindmap/connections";
 import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolbar";
+import { revealCenter } from "@/lib/mindmap/reveal";
+import { dragFollowers, findDropTarget } from "@/lib/mindmap/structure";
+import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
+import { shortLabel } from "@/lib/mindmap/node-label";
+import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from "@/lib/mindmap/viewport-memory";
+import { useSpacePan, useViewportMemory, useZoomToListener } from "@/components/editor/use-canvas-view";
+import { SNAP_GRID, useSnapToGrid } from "@/components/editor/use-snap-to-grid";
+import { cn } from "@/lib/utils";
+import { motionMs } from "@/lib/motion";
+
+// What a drag in progress carries along (2a-8): the dragged idea's unselected
+// descendants and where everything started, so each frame sets them to start + delta.
+type DragSession = {
+  anchorId: string;
+  anchorStart: { x: number; y: number };
+  followerStart: Record<string, { x: number; y: number }>;
+  // Ideas that can't be a drop target: off screen (collapsed, outside focus).
+  hidden: Set<string>;
+  // A drop onto another idea only for a single dragged idea.
+  single: boolean;
+  frame: number | null;
+  lastDelta: { x: number; y: number };
+};
 
 export const CONNECTION_DRAG_THRESHOLD_PX = 6;
 
@@ -39,16 +71,34 @@ const CONNECTION_LINE_STYLE = { stroke: "var(--primary)", strokeWidth: 2, stroke
 const nodeTypes = { mindmapNode: MindmapNode };
 const edgeTypes = { mindmapEdge: MindmapEdge };
 
-export function MindmapCanvas() {
+// endpoint: the map's API base — files dropped on the canvas are uploaded there.
+// Without it (or on a view-only map) nothing can be dropped.
+// One function for the life of the app (2b-19): a new one each render made the
+// overview map redraw every idea's dot on every change.
+function miniMapNodeColor(n: MindmapNodeType): string {
+  return n.data.color ?? "#94a3b8";
+}
+
+export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const nodes = useEditorStore((s) => s.nodes);
   const edges = useEditorStore((s) => s.edges);
   const selectedNodeIds = useEditorStore((s) => s.selectedNodeIds);
   const focusedNodeId = useEditorStore((s) => s.focusedNodeId);
+  const findQuery = useFindStore(activeFindQuery);
   const readOnly = useEditorStore((s) => s.readOnly);
   const onNodesChange = useEditorStore((s) => s.onNodesChange);
   const onEdgesChange = useEditorStore((s) => s.onEdgesChange);
   const selectNode = useEditorStore((s) => s.selectNode);
   const selectEdge = useEditorStore((s) => s.selectEdge);
+  // Connect mode (2b-2): the next idea clicked gets linked, empty canvas gets a new idea.
+  const connecting = useEditorStore((s) => !!s.connectFromId && s.nodes.some((n) => n.id === s.connectFromId));
+  // Getting around (2b-9): the map opens where it was left; ⇧1/⇧2 zoom; Space pans.
+  const rememberView = useViewportMemory();
+  useZoomToListener();
+  const spacePan = useSpacePan();
+  // Snap to grid (2b-10), a per-device choice in the Tidy menu.
+  const snapToGrid = useSnapToGrid();
+  const connectAt = useEditorStore((s) => s.connectAt);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
   const commitBeforeDrag = useEditorStore((s) => s.commitBeforeDrag);
@@ -57,7 +107,119 @@ export function MindmapCanvas() {
   const addChildNode = useEditorStore((s) => s.addChildNode);
   const addRootNode = useEditorStore((s) => s.addRootNode);
   const reconnectLinkEdge = useEditorStore((s) => s.reconnectLinkEdge);
-  const { screenToFlowPosition } = useReactFlow();
+  const moveNodesBy = useEditorStore((s) => s.moveNodesBy);
+  const setDropTarget = useEditorStore((s) => s.setDropTarget);
+  const reparentNode = useEditorStore((s) => s.reparentNode);
+  const revealRequest = useEditorStore((s) => s.revealRequest);
+  const { screenToFlowPosition, getInternalNode, getViewport, setCenter } = useReactFlow();
+  const flowStore = useStoreApi();
+
+  // After Undo/Redo or "Go to": if none of the ideas is on screen, glide to them (same
+  // zoom). A restored idea, or one whose branch just opened, is new to React Flow and
+  // measured a frame or two later — wait for that (briefly) so its real size counts.
+  useEffect(() => {
+    if (!revealRequest) return;
+    let frame = 0;
+    let waited = 0;
+    const reveal = () => {
+      const internals = revealRequest.ids.map((id) => getInternalNode(id));
+      if (waited++ < 20 && internals.some((n) => !n?.measured.width)) {
+        frame = requestAnimationFrame(reveal);
+        return;
+      }
+      const boxes = internals.flatMap((n) => {
+        if (!n) return [];
+        const { x, y } = n.internals.positionAbsolute;
+        return [{ x, y, width: n.measured.width ?? 0, height: n.measured.height ?? 0 }];
+      });
+      const viewport = getViewport();
+      const { width, height, domNode } = flowStore.getState();
+      // A panel over the canvas's right edge (details) or a bar along its top (Find)
+      // hides what is under it.
+      const canvas = domNode?.getBoundingClientRect();
+      const panel = document.querySelector('[data-covers-canvas="right"]')?.getBoundingClientRect();
+      const bar = document.querySelector('[data-covers-canvas="top"]')?.getBoundingClientRect();
+      const coverRight = panel && canvas ? Math.max(0, canvas.right - panel.left) : 0;
+      const coverTop = bar && canvas ? Math.max(0, bar.bottom - canvas.top) : 0;
+      const center = revealCenter(boxes, viewport, { width, height }, { right: coverRight, top: coverTop });
+      if (center) void setCenter(center.x, center.y, { zoom: viewport.zoom, duration: motionMs(300) });
+    };
+    frame = requestAnimationFrame(reveal);
+    return () => cancelAnimationFrame(frame);
+    // Only a new request (seq) should move the view, not later node edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealRequest?.seq]);
+
+  // ── Dragging moves the whole branch; dropping onto an idea makes it the parent ──
+  const dragRef = useRef<DragSession | null>(null);
+
+  const handleNodeDragStart: OnNodeDrag<MindmapNodeType> = useCallback(
+    (event, node, dragged) => {
+      commitBeforeDrag(); // the drag's one undo step (followers + any re-parent ride on it)
+      if (readOnly) return;
+      const { nodes: all, edges: allEdges } = useEditorStore.getState();
+      // Alt/Option-drag moves just the idea, leaving its branch where it is.
+      const followerIds = event.altKey ? [] : dragFollowers(allEdges, dragged.map((n) => n.id));
+      const byId = new Map(all.map((n) => [n.id, n]));
+      const followerStart: DragSession["followerStart"] = {};
+      for (const id of followerIds) {
+        const n = byId.get(id);
+        if (n) followerStart[id] = { ...n.position };
+      }
+      const shown = flowStore.getState().nodeLookup;
+      dragRef.current = {
+        anchorId: node.id,
+        anchorStart: { ...node.position },
+        followerStart,
+        hidden: new Set(all.filter((n) => !shown.has(n.id)).map((n) => n.id)),
+        single: dragged.length === 1,
+        frame: null,
+        lastDelta: { x: 0, y: 0 },
+      };
+    },
+    [commitBeforeDrag, readOnly, flowStore],
+  );
+
+  const handleNodeDrag: OnNodeDrag<MindmapNodeType> = useCallback(
+    (_event, node) => {
+      const session = dragRef.current;
+      if (!session || node.id !== session.anchorId) return;
+      session.lastDelta = { x: node.position.x - session.anchorStart.x, y: node.position.y - session.anchorStart.y };
+      if (session.frame !== null) return; // one store update per frame
+      session.frame = requestAnimationFrame(() => {
+        session.frame = null;
+        if (Object.keys(session.followerStart).length > 0) moveNodesBy(session.followerStart, session.lastDelta);
+        if (!session.single) return;
+        const { nodes: all, edges: allEdges } = useEditorStore.getState();
+        const width = node.measured?.width ?? 0;
+        const height = node.measured?.height ?? 0;
+        const centre = { x: node.position.x + width / 2, y: node.position.y + height / 2 };
+        setDropTarget(findDropTarget(all, allEdges, node.id, centre, session.hidden));
+      });
+    },
+    [moveNodesBy, setDropTarget],
+  );
+
+  const handleNodeDragStop: OnNodeDrag<MindmapNodeType> = useCallback(
+    (_event, node) => {
+      const session = dragRef.current;
+      dragRef.current = null;
+      if (!session) return;
+      if (session.frame !== null) cancelAnimationFrame(session.frame);
+      const delta = { x: node.position.x - session.anchorStart.x, y: node.position.y - session.anchorStart.y };
+      if (Object.keys(session.followerStart).length > 0) moveNodesBy(session.followerStart, delta);
+      const targetId = useEditorStore.getState().dropTargetId;
+      setDropTarget(null);
+      if (!targetId || !session.single) return;
+      if (reparentNode(node.id, targetId, { withinDrag: true })) {
+        const target = useEditorStore.getState().nodes.find((n) => n.id === targetId);
+        toast(target ? `Moved under “${shortLabel(target, 40)}”` : "Moved under that idea", {
+          action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
+        });
+      }
+    },
+    [moveNodesBy, setDropTarget, reparentNode],
+  );
 
   // Track where the cursor is over the canvas (in flow coordinates) so addRootNode
   // can place a new primary idea at that spot. Cleared on unmount — a stale point
@@ -73,6 +235,10 @@ export function MindmapCanvas() {
 
   const handlePaneClick = useCallback(
     (event: React.MouseEvent) => {
+      if (connecting) {
+        connectAt(screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+        return;
+      }
       // Double-clicking empty canvas creates a new primary idea right there (the
       // first click of the pair just deselects, same as a single click). detail is
       // the native click count — React Flow has no onPaneDoubleClick prop.
@@ -85,12 +251,24 @@ export function MindmapCanvas() {
       // reach for Escape or the banner's own "Exit" button first.
       setFocusedNode(null);
     },
-    [readOnly, addRootNode, screenToFlowPosition, selectNode, setFocusedNode],
+    [connecting, connectAt, readOnly, addRootNode, screenToFlowPosition, selectNode, setFocusedNode],
   );
 
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(() => {
-    const hidden = getHiddenIds(nodes, edges);
-    const { nodes: vn, edges: ve } = filterVisible(nodes, edges, hidden);
+  // What folding hides, split from the rest (2b-19) so a drag — which only changes
+  // positions — keeps it: the folded ideas' ids are compared as one string, and the
+  // walk below them only re-runs when that or the lines change.
+  const collapsedKey = useMemo(() => JSON.stringify(collapsedIds(nodes)), [nodes]);
+  const hidden = useMemo(
+    () => getHiddenIdsUnder(JSON.parse(collapsedKey) as string[], edges),
+    [collapsedKey, edges],
+  );
+  const baseNodes = useMemo(
+    () => (hidden.size === 0 ? nodes : nodes.filter((n) => !hidden.has(n.id))),
+    [nodes, hidden],
+  );
+  // The lines handed to React Flow keep their identity through a drag too.
+  const baseEdges = useMemo(() => {
+    const ve = hidden.size === 0 ? edges : edges.filter((e) => !hidden.has(e.source) && !hidden.has(e.target));
     // Hierarchy edges saved before free-form links existed have no handle id at all
     // (there was only ever one source/one target handle per node back then) — default
     // them to the "right"/"left" handles that now have those explicit ids, so old
@@ -116,14 +294,16 @@ export function MindmapCanvas() {
         reconnectable: true,
       };
     });
-    return { nodes: vn, edges: normalizedEdges };
-  }, [nodes, edges]);
+    return normalizedEdges;
+  }, [edges, hidden]);
 
   // Cheap second pass (kept out of the normalization memo above so it doesn't re-run
   // on every selection change): mirror the store's selection onto React Flow's
-  // node.selected (so multi-drag moves the whole set together), and apply focus-mode
-  // dimming. focusedSet is the isolated node's hierarchy subtree; everything outside
-  // it dims and goes non-interactive, edges dim if either end is outside.
+  // node.selected (so multi-drag moves the whole set together), and fade what focus
+  // mode or Find leave out (lib/mindmap/dim.ts). focusedSet is the isolated node's
+  // hierarchy subtree; foundSet the ideas matching Find.
+  // Spoken labels (2b-20), cached per idea object: only ideas that changed get new ones.
+  const labelledNodes = useMemo(() => withAriaLabels(baseNodes), [baseNodes]);
   const displayNodes = useMemo(() => {
     const selectedSet = new Set(selectedNodeIds);
     // Full store edges (not the collapse-filtered baseEdges) so the focused subtree is
@@ -131,20 +311,8 @@ export function MindmapCanvas() {
     // themselves (see mindmap-edge.tsx reading the same cached set) — only nodes need
     // their style set here.
     const focusedSet = getFocusedSubtree(edges, focusedNodeId);
-
-    return baseNodes.map((n) => {
-      const isSelected = selectedSet.has(n.id);
-      const dim = focusedSet ? !focusedSet.has(n.id) : false;
-      if (!isSelected && !dim && !n.selected && !n.style?.opacity) return n;
-      return {
-        ...n,
-        selected: isSelected,
-        style: dim
-          ? { ...n.style, opacity: 0.12, pointerEvents: "none" as const }
-          : { ...n.style, opacity: undefined, pointerEvents: undefined },
-      };
-    });
-  }, [baseNodes, edges, selectedNodeIds, focusedNodeId]);
+    return withSelectionAndDim(labelledNodes, selectedSet, focusedSet, findMatchSet(nodes, findQuery));
+  }, [labelledNodes, nodes, edges, selectedNodeIds, focusedNodeId, findQuery]);
 
   const handleConnect = useCallback(
     (connection: Connection) => {
@@ -218,11 +386,42 @@ export function MindmapCanvas() {
   // one is a no-op rather than clearing whatever else was selected.
   const handleEdgeClick: EdgeMouseHandler<MindmapEdgeType> = useCallback(
     (event, edge) => {
-      if (isHierarchyEdge(edge)) return;
+      // While connecting, a click on a line is a near miss on an idea: ignore it.
+      if (isHierarchyEdge(edge) || connecting) return;
       event.stopPropagation();
       selectEdge(edge.id);
     },
-    [selectEdge],
+    [connecting, selectEdge],
+  );
+
+  // Right-click a link: select it and open its "Make branch" menu (2a-9).
+  const handleEdgeContextMenu: EdgeMouseHandler<MindmapEdgeType> = useCallback(
+    (event, edge) => {
+      if (isHierarchyEdge(edge) || readOnly) return;
+      event.preventDefault();
+      event.stopPropagation();
+      selectEdge(edge.id);
+      window.dispatchEvent(new CustomEvent(OPEN_LINK_MENU_EVENT, { detail: edge.id }));
+    },
+    [selectEdge, readOnly],
+  );
+
+  const handleNodeClick: NodeMouseHandler = useCallback(
+    (_event, node) => {
+      if (connecting) connectToWithToast(node.id);
+    },
+    [connecting],
+  );
+
+  // Double-click a link: type its label right on the line (2b-1).
+  const handleEdgeDoubleClick: EdgeMouseHandler<MindmapEdgeType> = useCallback(
+    (event, edge) => {
+      if (isHierarchyEdge(edge) || readOnly) return;
+      event.stopPropagation();
+      selectEdge(edge.id);
+      window.dispatchEvent(new CustomEvent(EDIT_LINK_LABEL_EVENT, { detail: edge.id }));
+    },
+    [selectEdge, readOnly],
   );
 
   const handleNodeDoubleClick: NodeMouseHandler = useCallback(
@@ -239,17 +438,56 @@ export function MindmapCanvas() {
     [readOnly, setEditingNode],
   );
 
+  // Drop from outside (Finder, a browser, Notes): files become cards, a link or text
+  // becomes ideas, where it's dropped. A dashed ring shows while something is over
+  // the canvas. dragDepth counts enter/leave pairs, which also fire for children.
+  const [dropActive, setDropActive] = useState(false);
+  const dragDepth = useRef(0);
+  const dropAllowed = (e: DragEvent) => !readOnly && !!endpoint && canDropOnCanvas(e.dataTransfer.types);
+  const handleDragEnter = (e: DragEvent) => {
+    if (!dropAllowed(e)) return;
+    dragDepth.current += 1;
+    setDropActive(true);
+  };
+  const handleDragOver = (e: DragEvent) => {
+    if (!dropAllowed(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const handleDragLeave = () => {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropActive(false);
+  };
+  const handleDrop = (e: DragEvent) => {
+    dragDepth.current = 0;
+    setDropActive(false);
+    if (!dropAllowed(e)) return;
+    e.preventDefault();
+    pasteForeign(endpoint!, e.dataTransfer, screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+  };
+
   return (
+    // Right-click menus for ideas, selections and empty canvas (2b-4).
+    <CanvasContextMenu endpoint={endpoint}>
     <ReactFlow
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       nodes={displayNodes}
       edges={baseEdges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       onNodesChange={onNodesChange}
       onEdgesChange={onEdgesChange}
+      onNodeClick={handleNodeClick}
       onNodeDoubleClick={handleNodeDoubleClick}
       onEdgeClick={handleEdgeClick}
-      onNodeDragStart={commitBeforeDrag}
+      onEdgeContextMenu={handleEdgeContextMenu}
+      onEdgeDoubleClick={handleEdgeDoubleClick}
+      onNodeDragStart={handleNodeDragStart}
+      onNodeDrag={handleNodeDrag}
+      onNodeDragStop={handleNodeDragStop}
       onPaneClick={handlePaneClick}
       onPaneMouseMove={handlePaneMouseMove}
       onConnect={handleConnect}
@@ -263,35 +501,62 @@ export function MindmapCanvas() {
       isValidConnection={isValidConnection}
       connectionMode={ConnectionMode.Loose}
       deleteKeyCode={null}
-      nodesDraggable={!readOnly}
+      // While Space is held, a drag over an idea pans instead of moving it (a
+      // draggable idea is "nopan" to React Flow).
+      nodesDraggable={!readOnly && !spacePan}
       nodesConnectable={!readOnly}
       // React Flow drives selection now (click, Cmd/Ctrl-click to add, Shift-drag for
       // a marquee box) and reports it through onNodesChange's `select` changes, which
       // the store folds into selectedNodeIds. Plain drag still pans (selectionKeyCode
       // gates the marquee), so panning is unaffected.
-      elementsSelectable
+      //
+      // Not in connect mode (2b-2): there a click picks what to link to. React Flow
+      // marks its own copy of a clicked node selected before telling the store; if the
+      // store then selects the new link instead, the node object it gets back is the
+      // same one, so React Flow would keep that stale "selected" mark.
+      elementsSelectable={!connecting}
       selectionKeyCode="Shift"
       multiSelectionKeyCode={["Meta", "Control"]}
       edgesFocusable={false}
       edgesReconnectable={false}
       zoomOnDoubleClick={false}
-      minZoom={0.1}
-      maxZoom={2}
+      // Space is handled by useSpacePan, which has to know when it's held (see
+      // nodesDraggable above).
+      panActivationKeyCode={null}
+      panOnScroll={spacePan}
+      snapToGrid={snapToGrid}
+      snapGrid={SNAP_GRID}
+      minZoom={CANVAS_MIN_ZOOM}
+      maxZoom={CANVAS_MAX_ZOOM}
       proOptions={{ hideAttribution: true }}
-      fitView
+      // No fitView prop: useViewportMemory restores this device's last view of the
+      // map, or fits it the same way the prop did.
+      onMoveEnd={rememberView}
+      className={cn(connecting && "mm-connecting", spacePan && "mm-space-pan")}
     >
+      {dropActive && (
+        <div
+          data-drop-ring
+          className="border-primary/70 bg-primary/5 pointer-events-none absolute inset-2 z-10 flex items-start justify-center rounded-xl border-2 border-dashed pt-4"
+        >
+          <span className="bg-background text-foreground shadow-elev-2 rounded-full px-3 py-1 text-sm">Drop to add to the map</span>
+        </div>
+      )}
       {/* The selected idea's floating tools (portalled into the canvas layer). */}
       <SelectionMiniToolbar />
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
+      {/* The dots sit on multiples of the grid, so snapped ideas land on them (React
+          Flow centres each dot in its tile unless offset by half the dot's size). */}
+      <Background variant={BackgroundVariant.Dots} gap={SNAP_GRID} size={1} offset={0.5} />
       <Controls showInteractive={false} />
       <MiniMap
         pannable
         zoomable
-        nodeColor={(n) => (n.data as { color?: string }).color ?? "#94a3b8"}
+        nodeColor={miniMapNodeColor}
         // Its fill/mask colours come from the theme tokens (.react-flow in
         // globals.css), so it follows dark mode on its own.
         className="shadow-elev-2"
       />
     </ReactFlow>
+    </CanvasContextMenu>
   );
 }

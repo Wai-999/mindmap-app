@@ -29,6 +29,8 @@ export const nodeShapeSchema = z.enum([
 // small supporting details) without changing any of the tree/link semantics.
 export const nodeSizeSchema = z.enum(["small", "medium", "large"]);
 
+export const labelAlignSchema = z.enum(["left", "center", "right"]);
+
 export const nodeDataSchema = z.object({
   label: z.string().max(2000),
   color: z.string().max(20).optional(),
@@ -44,7 +46,14 @@ export const nodeDataSchema = z.object({
   // dynamicFontSize in node-style.ts) — set only once the user adjusts it via the
   // text-size control; absent means "let the node's own size drive it," same
   // fallback convention as size above.
-  fontSize: z.number().min(10).max(64).optional(),
+  // Max 160 since 2b-8 (corner drags scale text); older builds refuse above 64.
+  fontSize: z.number().min(10).max(160).optional(),
+  // Bold label (2b-7). Absent = the kind's own look (a sticky's text is already
+  // semibold, other kinds regular); false only matters on a sticky (regular text).
+  bold: z.boolean().optional(),
+  // Label alignment (2b-7). Absent = the kind's own: left, centred in a polygon
+  // shape, and on a sticky centred while its text is short (stickyTextCentered).
+  align: labelAlignSchema.optional(),
   // Renders the node as just its uploaded image (no label row, color dot, or card
   // chrome) — set when a node is created via "Add file" with an image upload
   // (see fileOnly below for a non-image upload through that same entry point).
@@ -91,14 +100,27 @@ export const mindmapNodeSchema = z.object({
   data: nodeDataSchema,
 });
 
+// How a link looks (2b-1). Absent = the original link: no arrowheads, a dashed line,
+// grey. Older builds keep these when they re-save a map (edge data passes through).
+export const edgeMarkerSchema = z.enum(["none", "arrow"]);
+export const edgeLineSchema = z.enum(["dashed", "solid"]);
+export const EDGE_LABEL_MAX = 200;
+
 export const edgeDataSchema = z.object({
   depth: z.number().optional(),
+  // A link's own colour (one of the branch colours). Absent = the default grey.
   colorOverride: z.string().max(20).optional(),
   // Absent/"hierarchy" = a structural parent→child edge (drives layout, export, and
   // subtree delete/collapse). "link" = a free-form relationship line the user drew by
   // dragging between two nodes' handles — purely cosmetic, ignored by every tree-utils
   // helper so it never affects layout, forest-root detection, or cascade delete.
   kind: z.enum(["hierarchy", "link"]).optional(),
+  // Words on the link, shown in a small pill at its middle.
+  label: z.string().max(EDGE_LABEL_MAX).optional(),
+  // Arrowheads at the source / target end.
+  startMarker: edgeMarkerSchema.optional(),
+  endMarker: edgeMarkerSchema.optional(),
+  line: edgeLineSchema.optional(),
 });
 
 export const mindmapEdgeSchema = z.object({
@@ -134,6 +156,10 @@ export type MindmapContentInput = z.infer<typeof mindmapContentSchema>;
 // silently drops what the newer version added:
 // - `shape` may be any short string; an unknown one is kept as-is and drawn as the
 //   default rounded card (toKnownShape in lib/mindmap/shapes.ts).
+// - a link's `startMarker`/`endMarker`/`line` may be any short string too; an unknown
+//   one is kept and drawn as the default (resolveEdgeLook in lib/mindmap/edge-style.ts).
+// - a label's `align` may be any short string; an unknown one is kept and drawn as
+//   the kind's own alignment (labelAlign in lib/mindmap/node-style.ts).
 // - node `data` and edge `data` keep keys this version doesn't know (passthrough).
 // Everything else — caps, required fields, the top-level node/edge objects (which
 // still drop React Flow's runtime fields like `selected`) — is as strict as
@@ -141,10 +167,23 @@ export type MindmapContentInput = z.infer<typeof mindmapContentSchema>;
 // (hence the cast): code in this version only ever reads the fields it knows.
 const storedShapeSchema = z.union([nodeShapeSchema, z.string().max(30)]);
 const storedNodeSchema = mindmapNodeSchema.extend({
-  data: nodeDataSchema.extend({ shape: storedShapeSchema.optional() }).passthrough(),
+  data: nodeDataSchema
+    .extend({
+      shape: storedShapeSchema.optional(),
+      // An alignment from a newer version is kept and drawn as the default.
+      align: z.union([labelAlignSchema, z.string().max(20)]).optional(),
+    })
+    .passthrough(),
 });
 const storedEdgeSchema = mindmapEdgeSchema.extend({
-  data: edgeDataSchema.passthrough().optional(),
+  data: edgeDataSchema
+    .extend({
+      startMarker: z.union([edgeMarkerSchema, z.string().max(30)]).optional(),
+      endMarker: z.union([edgeMarkerSchema, z.string().max(30)]).optional(),
+      line: z.union([edgeLineSchema, z.string().max(30)]).optional(),
+    })
+    .passthrough()
+    .optional(),
 });
 export const storedContentSchema = z.object({
   nodes: z.array(storedNodeSchema).max(2000),
@@ -157,6 +196,9 @@ export const createMindmapSchema = z.object({
   // Optional starter template id (see lib/mindmap/templates.ts). An unknown id is
   // simply ignored by the create route, which falls back to the default seed.
   templateId: z.string().max(50).optional(),
+  // A new map's content from the Import dialog's "Open as a new map" (2b-15),
+  // accepted exactly as a save would accept it. Takes precedence over a template.
+  content: storedContentSchema.optional(),
 });
 
 export const updateMindmapSchema = z.object({

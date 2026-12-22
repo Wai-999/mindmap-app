@@ -63,7 +63,7 @@ function recoverPendingSave(endpoint: string) {
   }
 
   state.applyRemoteContent(pending.content.nodes, pending.content.edges);
-  if (pending.title !== state.title) state.setTitle(pending.title);
+  if (pending.title !== state.title) state.setTitle(pending.title, { undoable: false });
   clearPendingSave(endpoint);
 }
 
@@ -383,6 +383,16 @@ export function initAutosave(endpoint: string): () => void {
     void flush(endpoint);
   }
 
+  // Desktop app only (see electron/preload.js): it asks for this before quitting.
+  window.mindmapDesktop?.setFlushHandler(flushNow);
+  // …and shows unsaved changes as the dot in macOS's close button (dirty stays set
+  // until the server has the save, so a save on its way counts).
+  const stopEditedDot = useEditorStore.subscribe(
+    (s) => s.dirty,
+    (edited) => window.mindmapDesktop?.setDocumentEdited?.(edited),
+    { fireImmediately: true },
+  );
+
   window.addEventListener("pagehide", handlePageLeave);
   window.addEventListener("beforeunload", handlePageLeave);
   document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -398,9 +408,45 @@ export function initAutosave(endpoint: string): () => void {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     window.removeEventListener("offline", handleOffline);
     window.removeEventListener("online", handleOnline);
-    if (activeSession === session) activeSession = null;
+    stopEditedDot();
+    if (activeSession === session) {
+      activeSession = null;
+      window.mindmapDesktop?.setFlushHandler(null);
+      window.mindmapDesktop?.setDocumentEdited?.(false);
+    }
     unsubscribe();
   };
+}
+
+function waitWhileSaving(): Promise<void> {
+  if (useEditorStore.getState().saveStatus !== "saving") return Promise.resolve();
+  return new Promise((resolve) => {
+    const unsubscribe = useEditorStore.subscribe(
+      (s) => s.saveStatus,
+      (status) => {
+        if (status === "saving") return;
+        unsubscribe();
+        resolve();
+      },
+    );
+  });
+}
+
+/**
+ * Save everything now and resolve once it's on the server (or it couldn't be). Used
+ * by the desktop app right before it quits or closes the window, when the debounce
+ * and the unload beacon can't be relied on (the local server stops with the app).
+ * Commits a label that's still being typed first, then waits for a save already in
+ * flight, then saves what's left (no thumbnail: speed matters here).
+ */
+export async function flushNow(): Promise<void> {
+  const session = activeSession;
+  if (!session) return;
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  if (active instanceof HTMLElement && active.isContentEditable) active.blur();
+  await waitWhileSaving();
+  if (useEditorStore.getState().dirty) await flush(session.endpoint, false);
+  await waitWhileSaving();
 }
 
 export function forceSave(endpoint: string): Promise<void> {

@@ -15,20 +15,32 @@ function block(selector: string): string {
 }
 
 const LEVELS = ["--elev-1", "--elev-2", "--elev-3", "--elev-note", "--elev-filter"];
+// The light theme's block is shared with the copy exports are drawn from (2b-14), so a
+// picture of the map can never drift from the light theme.
+const LIGHT = ":root,\n.mm-export-light";
 
 describe("theme tokens", () => {
   it("defines every elevation level for light and dark", () => {
-    for (const sel of [":root", ".dark"]) {
+    for (const sel of [LIGHT, ".dark"]) {
       const b = block(sel);
       for (const level of LEVELS) expect(b, `${level} in ${sel}`).toContain(`${level}:`);
     }
   });
 
   it("the polygon level is a filter, the others are box-shadows", () => {
-    for (const sel of [":root", ".dark"]) {
+    for (const sel of [LIGHT, ".dark"]) {
       const filter = block(sel).match(/--elev-filter:([^;]+);/)?.[1] ?? "";
       expect(filter.trim().startsWith("drop-shadow(")).toBe(true);
     }
+  });
+
+  it("exports are drawn in the light theme: the export copy shares :root's block and restates the text colour", () => {
+    expect(block(LIGHT)).toContain("--background: oklch(1 0 0);");
+    // Its own block is the second place it opens one (the first is the shared one).
+    const scopes = css.split("\n.mm-export-light {").slice(1).map((rest) => rest.slice(0, rest.indexOf("\n}")));
+    expect(scopes).toHaveLength(2);
+    expect(scopes[1]).toContain("color: var(--foreground);");
+    expect(scopes[1]).toContain("color-scheme: light;");
   });
 
   it("exposes shadow-elev-* utilities", () => {

@@ -4,7 +4,10 @@ export interface DashboardFilterParams {
   ownerId: string;
   folderId?: string;
   query?: string;
-  tagId?: string;
+  /** Maps with every one of these tags (`?tag=a,b`). */
+  tagIds?: string[];
+  /** The Recently Deleted list instead of the maps in use. */
+  deleted?: boolean;
   isPostgres: boolean;
 }
 
@@ -13,12 +16,15 @@ export interface DashboardFilterParams {
 // `isPostgres` flag rather than reaching for lib/prisma.ts's isPostgres() directly,
 // keeping this a pure function with no I/O.
 export function buildDashboardWhere(params: DashboardFilterParams): Prisma.MindmapWhereInput {
-  const { ownerId, folderId, query, tagId, isPostgres } = params;
+  const { ownerId, folderId, query, tagIds = [], deleted = false, isPostgres } = params;
   const trimmedQuery = query?.trim();
 
   return {
     ownerId,
-    ...(folderId ? { folderId } : {}),
+    // Maps in use, or (Recently Deleted) only deleted ones — searchable, but folders
+    // and tags don't apply there.
+    deletedAt: deleted ? { not: null } : null,
+    ...(folderId && !deleted ? { folderId } : {}),
     ...(trimmedQuery
       ? {
           title: {
@@ -27,6 +33,7 @@ export function buildDashboardWhere(params: DashboardFilterParams): Prisma.Mindm
           },
         }
       : {}),
-    ...(tagId ? { tags: { some: { id: tagId } } } : {}),
+    ...(tagIds.length === 1 && !deleted ? { tags: { some: { id: tagIds[0] } } } : {}),
+    ...(tagIds.length > 1 && !deleted ? { AND: tagIds.map((id) => ({ tags: { some: { id } } })) } : {}),
   };
 }

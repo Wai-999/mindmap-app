@@ -1,24 +1,33 @@
 import { tree as d3Tree, stratify } from "d3-hierarchy";
 
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
-import { getParentId, getRootNodes, getSubtreeIds } from "@/lib/mindmap/tree-utils";
-import type { NodePositions } from "@/lib/mindmap/layout-tree";
+import { getParentId, getSubtreeIds } from "@/lib/mindmap/tree-utils";
+import {
+  classifyRoots,
+  placeSatellites,
+  placeTrees,
+  sizeLookup,
+  type NodePositions,
+} from "@/lib/mindmap/layout-forest";
 
-const RADIUS_STEP = 220; // distance between successive rings (one per depth level)
-const CLUSTER_GAP = 160; // gap between adjacent primary ideas' clusters, on top of their radius
+const RADIUS_STEP = 220; // minimum distance between rings (ordinary cards keep their familiar rings)
+const RING_GAP = 32; // clear space between one ring's cards and the next ring's
+const ARC_GAP = 24; // clear space between neighbours on the same ring
 
 interface FlatNode {
   id: string;
   parentId: string | null;
 }
 
-// Lays out one root's subtree centered at its own local origin (radius 0 at the
-// root), returning both the positions and the cluster's max radius, which the
-// forest-combination pass below needs to size a uniform grid.
+// One root's subtree around its root's centre (0, 0). Angles come from the same
+// Reingold–Tilford tree as layout-tree.ts read in polar coordinates; each ring's
+// radius is then just big enough for its cards: clear of the ring inside it, and with
+// room between neighbours along the ring. Cards are centred on their point.
 function layoutOneCluster(
   subNodes: MindmapNode[],
   subEdges: MindmapEdge[],
-): { positions: NodePositions; maxRadius: number } {
+  sizeOf: (id: string) => { width: number; height: number },
+): NodePositions {
   const flat: FlatNode[] = subNodes.map((n) => ({ id: n.id, parentId: getParentId(subEdges, n.id) }));
   const stratified = stratify<FlatNode>()
     .id((d) => d.id)
@@ -29,54 +38,72 @@ function layoutOneCluster(
     .separation((a, b) => (a.parent === b.parent ? 1 : 2) / a.depth);
   const laidOut = layout(stratified);
 
+  // Half the card's diagonal: a circle that contains it whichever way it faces.
+  const reach = (id: string) => Math.hypot(sizeOf(id).width, sizeOf(id).height) / 2;
+  const rings: { id: string; angle: number }[][] = [];
+  laidOut.each((node) => (rings[node.depth] ??= []).push({ id: node.data.id, angle: node.x }));
+
+  const radii = [0];
+  for (let d = 1; d < rings.length; d++) {
+    const inner = Math.max(...rings[d - 1].map((n) => reach(n.id)));
+    const outer = Math.max(...rings[d].map((n) => reach(n.id)));
+    let r = Math.max(radii[d - 1] + RADIUS_STEP, radii[d - 1] + inner + outer + RING_GAP);
+    const ring = [...rings[d]].sort((a, b) => a.angle - b.angle);
+    if (ring.length >= 2) {
+      ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length];
+        const gap = (b.angle - a.angle + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
+        const chordPerRadius = 2 * Math.sin(Math.min(gap, Math.PI) / 2);
+        r = Math.max(r, (reach(a.id) + reach(b.id) + ARC_GAP) / chordPerRadius);
+      });
+    }
+    radii[d] = r;
+  }
+
   const positions: NodePositions = {};
-  let maxRadius = 0;
   laidOut.each((node) => {
     const angle = node.x - Math.PI / 2; // rotate so the first child starts at the top
-    const radius = node.depth * RADIUS_STEP;
-    maxRadius = Math.max(maxRadius, radius);
+    const radius = radii[node.depth];
+    const { width, height } = sizeOf(node.data.id);
     positions[node.data.id] = {
-      x: radius * Math.cos(angle),
-      y: radius * Math.sin(angle),
+      x: radius * Math.cos(angle) - width / 2,
+      y: radius * Math.sin(angle) - height / 2,
     };
   });
-
-  return { positions, maxRadius };
+  return positions;
 }
 
-// Same Reingold–Tilford layout as layout-tree.ts, reinterpreted in polar coordinates.
-// A mindmap can hold several independent primary ideas, so each root's subtree becomes
-// its own radial cluster, and the clusters are arranged in a roughly-square grid (not
-// a row — a long row of circles fights fitView's aspect-ratio fitting as root count
-// grows). Cell size is uniform across the grid (sized to the largest cluster present)
-// rather than tightly packed per-cluster — a deliberate simplicity trade-off that
-// keeps this O(1) to reason about, at the cost of not being maximally compact when
-// cluster sizes vary a lot.
+// Each primary idea's tree becomes its own radial cluster, centred where its root is
+// now; clusters move apart (downwards) only where they'd overlap, childless free items
+// stay put and childless items linked to a cluster keep their place beside it — the
+// same rules as the tree layouts (layout-forest.ts).
 export function computeRadialLayout(nodes: MindmapNode[], edges: MindmapEdge[]): NodePositions {
-  const roots = getRootNodes(nodes, edges);
-  if (roots.length === 0) return {};
+  const { trees, satellites } = classifyRoots(nodes, edges);
+  if (trees.length === 0 && satellites.length === 0) return {};
+  const sizeOf = sizeLookup(nodes);
 
-  const clusters = roots.map((root) => {
+  const clusters = trees.map((root) => {
     const ids = new Set(getSubtreeIds(edges, root.id));
-    const subNodes = nodes.filter((n) => ids.has(n.id));
-    const subEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
-    return layoutOneCluster(subNodes, subEdges);
+    const relative = layoutOneCluster(
+      nodes.filter((n) => ids.has(n.id)),
+      edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+      sizeOf,
+    );
+    const at = relative[root.id];
+    const dx = root.position.x - at.x;
+    const dy = root.position.y - at.y;
+    const positions: NodePositions = {};
+    for (const [id, p] of Object.entries(relative)) positions[id] = { x: p.x + dx, y: p.y + dy };
+    return { rootId: root.id, positions };
   });
 
-  const maxRadiusAcrossAllClusters = Math.max(0, ...clusters.map((c) => c.maxRadius));
-  const cellSize = 2 * maxRadiusAcrossAllClusters + CLUSTER_GAP;
-  const cols = Math.ceil(Math.sqrt(roots.length));
-
-  const positions: NodePositions = {};
-  clusters.forEach((cluster, i) => {
-    const colIndex = i % cols;
-    const rowIndex = Math.floor(i / cols);
-    const centerX = colIndex * cellSize;
-    const centerY = rowIndex * cellSize;
-    for (const [id, pos] of Object.entries(cluster.positions)) {
-      positions[id] = { x: pos.x + centerX, y: pos.y + centerY };
-    }
-  });
-
-  return positions;
+  const positions = placeTrees(clusters, "y", sizeOf);
+  // Each laid-out node's cluster root, so a side note can lean away from its centre.
+  const rootOf = new Map<string, string>();
+  for (const c of clusters) for (const id of Object.keys(c.positions)) rootOf.set(id, c.rootId);
+  const centreOf = (anchorId: string) => {
+    const rootId = rootOf.get(anchorId);
+    return rootId ? positions[rootId] : undefined;
+  };
+  return { ...positions, ...placeSatellites(satellites, positions, nodes, "y", sizeOf, ARC_GAP, centreOf) };
 }

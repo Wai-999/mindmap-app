@@ -11,7 +11,17 @@ export function downloadBlob(filename: string, blob: Blob) {
   link.href = url;
   link.download = filename;
   link.click();
-  URL.revokeObjectURL(url);
+  // Not straight away: some browsers (Firefox, Safari) start reading the file after
+  // click() returns, and a revoked URL cancels the download. FileSaver.js waits 40 s.
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
+}
+
+export const REVOKE_DELAY_MS = 40_000;
+
+/** A data: URL saved as a file — through a Blob, since Chrome won't follow a data: link over 2 MB. */
+export async function downloadDataUrl(filename: string, dataUrl: string) {
+  const blob = await (await fetch(dataUrl)).blob();
+  downloadBlob(filename, blob);
 }
 
 // Characters no filesystem (Windows being the strictest) accepts in a file name.

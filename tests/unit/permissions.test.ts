@@ -31,6 +31,16 @@ describe("getOwnedMindmap", () => {
     mindmapFindUnique.mockResolvedValue({ id: "m1", ownerId: "someone-else" });
     expect(await getOwnedMindmap("u1", "m1")).toBeNull();
   });
+
+  it("hides a map in Recently deleted, except from its restore / delete-for-good", async () => {
+    const trashed = { id: "m1", ownerId: "u1", deletedAt: new Date() };
+    mindmapFindUnique.mockResolvedValue(trashed);
+    expect(await getOwnedMindmap("u1", "m1")).toBeNull();
+    expect(await getOwnedMindmap("u1", "m1", { includeDeleted: true })).toEqual(trashed);
+    // Still never someone else's.
+    mindmapFindUnique.mockResolvedValue({ ...trashed, ownerId: "someone-else" });
+    expect(await getOwnedMindmap("u1", "m1", { includeDeleted: true })).toBeNull();
+  });
 });
 
 describe("resolveShareAccess", () => {
@@ -39,6 +49,17 @@ describe("resolveShareAccess", () => {
   it("returns not_found when the token doesn't exist", async () => {
     shareLinkFindUnique.mockResolvedValue(null);
     expect(await resolveShareAccess("bad-token")).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("a link to a map in Recently deleted stops working (not found)", async () => {
+    shareLinkFindUnique.mockResolvedValue({
+      token: "t1",
+      permission: "EDIT",
+      revokedAt: null,
+      expiresAt: null,
+      mindmap: { id: "m1", deletedAt: new Date() },
+    });
+    expect(await resolveShareAccess("t1")).toEqual({ ok: false, reason: "not_found" });
   });
 
   it("returns expired when the link was revoked", async () => {

@@ -1,27 +1,35 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { Handle, Position, NodeResizeControl, useConnection, type NodeProps } from "@xyflow/react";
-import { StickyNote, CheckSquare, Square, ImageIcon, File as FileIcon } from "lucide-react";
+import { Handle, Position, NodeResizeControl, useConnection, type NodeProps, type OnResize, type OnResizeEnd, type OnResizeStart } from "@xyflow/react";
+import { StickyNote, ImageIcon, File as FileIcon } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
-import { getChildIds, getDescendantIds } from "@/lib/mindmap/tree-utils";
+import { attachmentsByNode, descendantCount, hierarchyIndex, nodeById } from "@/lib/mindmap/graph-index";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import {
+  boldPatch,
   dynamicFontSize,
   effectiveFontSize,
+  LABEL_ALIGN_CLASS,
+  labelAlign,
   labelFontSize,
+  labelWeightClass,
   readableTextColor,
-  stickyTextCentered,
+  resizeTextMode,
+  SIZE_IMAGE_WIDTH,
 } from "@/lib/mindmap/node-style";
 import { cn } from "@/lib/utils";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
 import { EditableLabel } from "@/components/editor/nodes/editable-label";
+import { useResizeText } from "@/components/editor/nodes/use-resize-text";
 import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { getPrimaryFanSide } from "@/lib/mindmap/edge-docking";
+import { getBranchTaskTallies, type TaskTally } from "@/lib/mindmap/tasks";
+import { BranchTaskTally, TaskCheck } from "@/components/editor/nodes/task-check";
 import {
   ALL_DIRECTIONS,
   CollapseToggle,
@@ -113,6 +121,17 @@ const HANDLE_STRIPS: { id: string; position: Position; style: React.CSSPropertie
  * and this one exists only during the drag), so the ring follows the pointer
  * itself. Mounted fresh for each drag, so the hover state never goes stale.
  */
+// Shown on the idea a dragged idea would join if let go now (2a-8).
+function MoveHereRing() {
+  return (
+    <div aria-hidden data-move-here className="pointer-events-none absolute -inset-1.5 z-20 rounded-2xl ring-2 ring-primary">
+      <span className="bg-primary text-primary-foreground shadow-elev-2 absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium">
+        Move here
+      </span>
+    </div>
+  );
+}
+
 function ConnectionDropTarget() {
   const [hovered, setHovered] = useState(false);
   return (
@@ -173,12 +192,16 @@ function CornerResizeHandles({
   minHeight,
   keepAspectRatio,
   onResizeStart,
+  onResize,
+  onResizeEnd,
 }: {
   color: string;
   minWidth: number;
   minHeight: number;
   keepAspectRatio?: boolean;
-  onResizeStart: () => void;
+  onResizeStart: OnResizeStart | (() => void);
+  onResize?: OnResize;
+  onResizeEnd?: OnResizeEnd;
 }) {
   return (
     <>
@@ -191,6 +214,8 @@ function CornerResizeHandles({
           minHeight={minHeight}
           keepAspectRatio={keepAspectRatio}
           onResizeStart={onResizeStart}
+          onResize={onResize}
+          onResizeEnd={onResizeEnd}
           style={{ width: 12, height: 12, zIndex: 20, opacity: 0, background: "transparent", border: "none" }}
         />
       ))}
@@ -210,7 +235,12 @@ const SIZE_WIDTH: Record<NodeSize, string> = {
 const SIZE_PAD: Record<NodeSize, string> = { small: "px-3 py-1.5", medium: "px-4 py-2.5", large: "px-5 py-3.5" };
 // Rendered display width (px) of a standalone image node at each size — height is
 // derived from the image's own aspect ratio (object-contain, capped max-height).
-const SIZE_IMAGE_WIDTH: Record<NodeSize, number> = { small: 150, medium: 240, large: 360 };
+
+// This idea's own record, from the map's shared index (2b-19): every idea reads ~20 of
+// its details on each change to the map, so each read must not search the whole map.
+function ownNode(s: { nodes: MindmapNodeType[] }, id: string): MindmapNodeType | undefined {
+  return nodeById(s.nodes).get(id);
+}
 
 function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // Selection is driven entirely by our own store (selectedNodeId), not React Flow's
@@ -221,30 +251,34 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // "selected" if it's anywhere in it. `.includes` returns a primitive boolean, so no
   // useShallow guard is needed.
   const selected = useEditorStore((s) => s.selectedNodeIds.includes(id));
-  const label = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.label ?? "");
+  const label = useEditorStore((s) => ownNode(s, id)?.data.label ?? "");
   const myanmar = myanmarTextProps(label);
-  const color = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.color);
-  const collapsed = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.collapsed ?? false);
+  const color = useEditorStore((s) => ownNode(s, id)?.data.color);
+  const collapsed = useEditorStore((s) => ownNode(s, id)?.data.collapsed ?? false);
   // An unknown shape (from a newer version) draws as rounded but stays in the data.
-  const shape = toKnownShape(useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.shape));
-  const size = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.size ?? "medium");
+  const shape = toKnownShape(useEditorStore((s) => ownNode(s, id)?.data.shape));
+  const size = useEditorStore((s) => ownNode(s, id)?.data.size ?? "medium");
   // Set only once the user adjusts it via NodeTextSizePicker — takes priority over
   // both the size preset and dynamicFontSize's box-driven calc below, in every
   // render branch that shows the label as real (scalable) text.
-  const explicitFontSize = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fontSize);
+  const explicitFontSize = useEditorStore((s) => ownNode(s, id)?.data.fontSize);
   // A text box's own text colour (absent = the theme's); see textColor in the schema.
-  const textColorOverride = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.textColor);
-  const icon = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.icon);
-  const imageOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.imageOnly ?? false);
-  const fileOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fileOnly ?? false);
-  const textOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.textOnly ?? false);
-  const sticky = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.sticky ?? false);
+  const textColorOverride = useEditorStore((s) => ownNode(s, id)?.data.textColor);
+  const icon = useEditorStore((s) => ownNode(s, id)?.data.icon);
+  const imageOnly = useEditorStore((s) => ownNode(s, id)?.data.imageOnly ?? false);
+  const fileOnly = useEditorStore((s) => ownNode(s, id)?.data.fileOnly ?? false);
+  const textOnly = useEditorStore((s) => ownNode(s, id)?.data.textOnly ?? false);
+  const sticky = useEditorStore((s) => ownNode(s, id)?.data.sticky ?? false);
+  // Bold and alignment (2b-7): absent keeps each kind's own look.
+  const bold = useEditorStore((s) => ownNode(s, id)?.data.bold);
+  const align = useEditorStore((s) => ownNode(s, id)?.data.align);
+  const weightClass = labelWeightClass({ bold });
   // Explicit dimensions once an image node has been manually resized (the corner
   // handles below write these top-level props via onNodesChange). Undefined until
   // first resize — the node is content-sized (image at its preset width) up to
   // that point.
-  const explicitWidth = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.width);
-  const explicitHeight = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.height);
+  const explicitWidth = useEditorStore((s) => ownNode(s, id)?.width);
+  const explicitHeight = useEditorStore((s) => ownNode(s, id)?.height);
   // What labelFontSize needs: the one rule for "what size is this label drawn at",
   // shared with the text-size control (W1.14).
   const sizeInput = {
@@ -252,21 +286,31 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     width: explicitWidth,
     height: explicitHeight,
   };
-  const note = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.note);
-  const task = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.task);
+  const note = useEditorStore((s) => ownNode(s, id)?.data.note);
+  const task = useEditorStore((s) => ownNode(s, id)?.data.task);
   // First image attachment only — a small cover thumbnail, not a gallery, matching
   // the note/task indicators' "presence, not full content" treatment. The full list
   // (with the rest, if any) stays in the inspector panel.
   const imageUrl = useEditorStore(
-    (s) => s.attachments.find((a) => a.nodeId === id && a.mimeType.startsWith("image/"))?.url,
+    (s) => attachmentsByNode(s.attachments).firstImage.get(id)?.url,
   );
   // A fileOnly node's own (non-image) upload — just its size, to show alongside
   // the filename already carried in the node's label.
-  const fileSize = useEditorStore((s) => s.attachments.find((a) => a.nodeId === id)?.size);
-  const childCount = useEditorStore((s) => getChildIds(s.edges, id).length);
+  const fileSize = useEditorStore((s) => attachmentsByNode(s.attachments).first.get(id)?.size);
+  const childCount = useEditorStore((s) => hierarchyIndex(s.edges).childrenOf.get(id)?.length ?? 0);
   const hiddenDescendantCount = useEditorStore((s) =>
-    collapsed ? getDescendantIds(s.edges, id).length : 0,
+    collapsed ? descendantCount(hierarchyIndex(s.edges), id) : 0,
   );
+  // A folded branch's tasks, done/total/overdue, from one pass over the map (2b-12) —
+  // as a string so the node only re-renders when its own numbers change.
+  const tallyKey = useEditorStore((s) => {
+    if (!collapsed) return "";
+    const t = getBranchTaskTallies(s.nodes, s.edges).get(id);
+    return t && t.total > 0 ? `${t.done}/${t.total}/${t.overdue}` : "";
+  });
+  const branchTally: TaskTally | null = tallyKey
+    ? (([done, total, overdue]) => ({ done, total, overdue }))(tallyKey.split("/").map(Number))
+    : null;
   const isEditing = useEditorStore((s) => s.editingNodeId === id);
   // The side this node's child branches leave from (the "knot"), where its collapse
   // chevron sits — a primitive (Position string or null), from a memoised map.
@@ -286,6 +330,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     !c.inProgress ? null : c.fromNode?.id === id ? "source" : "target",
   );
   const isConnectionTarget = connectionRole === "target";
+  // A dragged idea's centre is over this one: dropping makes it a child here.
+  const isDropTarget = useEditorStore((s) => s.dropTargetId === id);
 
   const readOnly = useEditorStore((s) => s.readOnly);
   const setEditingNode = useEditorStore((s) => s.setEditingNode);
@@ -337,8 +383,23 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     polygonRowRef,
     dynamicFontSize(polygonBoxHeight),
     isPolygonCard && explicitFontSize == null,
-    `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}`,
+    `${label}|${shape}|${polygonBoxWidth}x${polygonBoxHeight}|${icon ?? ""}|${bold ?? ""}`,
   );
+
+  // A corner drag (2b-8): ideas and text boxes scale their text with the box, a
+  // sticky keeps its text size, a shape that fits its own text keeps fitting it.
+  const resizeMode = resizeTextMode({ sticky, textOnly, imageOnly, fileOnly, shape, fontSize: explicitFontSize });
+  // (A shape that fits its text has no size to start from; one with its own size
+  // starts from that, so the fitted size never matters here.)
+  const drawnFont = effectiveFontSize(sizeInput, {
+    text: sticky && isEditing && liveText !== null ? liveText : undefined,
+  });
+  const resizeText = useResizeText(id, resizeMode, drawnFont);
+  const resizeHandlers = {
+    onResizeStart: resizeText.onResizeStart,
+    onResize: resizeText.onResize,
+    onResizeEnd: resizeText.onResizeEnd,
+  };
 
   function commitEdit(rawText: string) {
     const text = rawText.trim();
@@ -353,6 +414,13 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     updateNodeLabel(id, text);
   }
 
+  // ⌘B / Ctrl+B while typing a label: bold for the whole idea (labels are plain text).
+  function toggleBold() {
+    const state = useEditorStore.getState();
+    const node = state.nodes.find((n) => n.id === id);
+    if (node) state.updateNodeStyle(id, boldPatch(node.data));
+  }
+
   // Shared by both render paths: the four invisible border strips that let a
   // connection start from anywhere on the perimeter, plus the whole-node drop target
   // shown only while another node's connection drag is in progress.
@@ -362,6 +430,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         <Handle key={strip.id} type="source" id={strip.id} position={strip.position} style={strip.style} />
       ))}
       {isConnectionTarget && <ConnectionDropTarget />}
+      {isDropTarget && <MoveHereRing />}
     </>
   );
 
@@ -385,6 +454,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           onToggle={() => toggleCollapsed(id)}
         />
       )}
+      {knot && branchTally && <BranchTaskTally side={knot} tally={branchTally} />}
       {showAdds && (
         <SideAddButtons
           directions={directions}
@@ -517,7 +587,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     // Once manually resized, the text tracks the box's actual height instead of
     // staying frozen at the small/medium/large preset (same treatment as the
     // main card render path below) — unless the user has set an explicit size.
-    const fontSize = labelFontSize(sizeInput);
+    const fontSize = resizeText.liveFont ?? labelFontSize(sizeInput);
+    const textAlignClass = LABEL_ALIGN_CLASS[labelAlign({ align, textOnly: true, label })];
     return (
       <div
         {...hoverProps}
@@ -529,7 +600,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           selected && remoteSelectors[0] && "outline-offset-[6px]",
         )}
         title={remoteSelectorTitle}
-        data-label-px={effectiveFontSize(sizeInput)}
+        data-label-px={fontSize ?? effectiveFontSize(sizeInput)}
         style={{
           color: textColorOverride,
           boxShadow: remoteSelectors[0]
@@ -548,8 +619,11 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
               "leading-snug whitespace-pre-wrap outline-none",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : cn("min-w-[4ch]", SIZE_WIDTH[size]),
+              textAlignClass,
+              weightClass,
             )}
             onCommit={commitEdit}
+            onToggleBold={toggleBold}
           />
         ) : (
           <span
@@ -558,6 +632,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
               "block leading-snug break-words whitespace-pre-wrap",
               !fontSize && SIZE_TEXT[size],
               hasExplicitSize ? "size-full" : SIZE_WIDTH[size],
+              textAlignClass,
+              weightClass,
               !label && "text-muted-foreground italic",
               myanmar.className,
             )}
@@ -565,13 +641,15 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             {label || "Empty text"}
           </span>
         )}
+        {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} className="absolute top-full left-0 mt-1" />}
         {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
             color={color ?? "var(--primary)"}
+            keepAspectRatio
             minWidth={40}
             minHeight={24}
-            onResizeStart={commitBeforeDrag}
+            {...resizeHandlers}
           />
         )}
       </div>
@@ -590,8 +668,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     const text = isEditing && liveText !== null ? liveText : label;
     // A sized note (every new one is 180×180) fits its text to the paper; an old
     // content-sized note keeps its S/M/L preset. An explicit text size wins.
-    const fontSize = labelFontSize(sizeInput, { text });
-    const centered = stickyTextCentered(text);
+    const fontSize = resizeText.liveFont ?? labelFontSize(sizeInput, { text });
+    const stickyAlign = labelAlign({ align, sticky: true, label }, text);
     const ring = remoteSelectors[0]
       ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
       : selected
@@ -612,7 +690,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     };
     const labelClass = cn(
       "block w-full leading-snug break-words whitespace-pre-wrap",
-      centered ? "text-center" : "text-left",
+      LABEL_ALIGN_CLASS[stickyAlign],
+      weightClass,
       !fontSize && SIZE_TEXT[size],
       !hasExplicitSize && SIZE_WIDTH[size],
     );
@@ -624,9 +703,11 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           // itself a flex box (flex inside contentEditable misplaces the caret).
           "group relative grid place-items-center rounded-lg p-4 font-semibold",
           hasExplicitSize && "size-full",
+          // Room for the task row along the bottom (2b-12), even on a small old note.
+          task && "pb-8",
         )}
         title={remoteSelectorTitle}
-        data-label-px={effectiveFontSize(sizeInput, { text })}
+        data-label-px={fontSize ?? effectiveFontSize(sizeInput, { text })}
         style={{
           backgroundColor: bg,
           color: textColor,
@@ -659,6 +740,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
               setLiveText(null);
               commitEdit(t);
             }}
+            onToggleBold={toggleBold}
           />
         ) : (
           <span
@@ -668,13 +750,14 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             {label || "Empty note"}
           </span>
         )}
+        {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} onPaper className="absolute bottom-2 left-3" />}
         {renderChrome(ALL_DIRECTIONS)}
         {selected && !readOnly && (
           <CornerResizeHandles
             color={textColor}
             minWidth={100}
             minHeight={80}
-            onResizeStart={commitBeforeDrag}
+            {...resizeHandlers}
           />
         )}
       </div>
@@ -682,6 +765,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   }
 
   const isPolygon = POLYGON_SHAPES.has(shape);
+  const cardAlignClass = LABEL_ALIGN_CLASS[labelAlign({ align, shape, label })];
   // Same explicit-dimensions convention as the image node above: undefined until the
   // card is manually resized (the corner handles below), content-sized via the
   // S/M/L preset up to that point. Once resized, the preset's own min/max-width
@@ -712,7 +796,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // rectangle/pill card, which only switches to dynamic sizing once manually
   // resized (hasExplicitSize) and otherwise keeps its original preset look. Either
   // way, an explicit user-set size takes priority over both.
-  const computedFontSize = labelFontSize(sizeInput, { fitted: isPolygon ? fittedPolygonFontSize : undefined });
+  const computedFontSize =
+    resizeText.liveFont ?? labelFontSize(sizeInput, { fitted: isPolygon ? fittedPolygonFontSize : undefined });
 
   return (
     <div
@@ -767,6 +852,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         // presence (fixed by the drop-shadow filter below, which follows this
         // exact silhouette instead of that rectangle).
         <svg
+          data-shape-outline=""
           className="pointer-events-none absolute inset-0 -z-10 size-full"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
@@ -845,16 +931,19 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             polygon={isPolygon}
             className={cn(
               "min-w-[2ch] flex-1 leading-snug whitespace-pre-wrap outline-none",
-              isPolygon && "text-center",
+              cardAlignClass,
+              weightClass,
             )}
             onCommit={commitEdit}
+            onToggleBold={toggleBold}
           />
         ) : (
           <span
             lang={myanmar.lang}
             className={cn(
               "flex-1 leading-snug break-words whitespace-pre-wrap",
-              isPolygon && "text-center",
+              cardAlignClass,
+              weightClass,
               !label && "text-muted-foreground italic",
               myanmarTextProps(label, { polygon: isPolygon }).className,
             )}
@@ -867,12 +956,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
       {(note || task) && (
         <div className="mt-1.5 flex items-center gap-2 pl-4 text-muted-foreground">
           {note && <StickyNote className="size-3" aria-label="Has a note" />}
-          {task &&
-            (task.done ? (
-              <CheckSquare className="size-3 text-primary" aria-label="Task done" />
-            ) : (
-              <Square className="size-3" aria-label="Task not done" />
-            ))}
+          {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} />}
         </div>
       )}
 
@@ -880,15 +964,16 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
 
       {/* Same treatment as the image node's resizer above: rendered LAST so its
           corner handles sit above the connection strips (which would otherwise
-          intercept a corner drag as a new connection instead of a resize). No
-          keepAspectRatio — unlike an image, a text card's width and height are
-          independent. */}
+          intercept a corner drag as a new connection instead of a resize). Like
+          Freeform's corner, the card keeps its proportions and its text scales
+          with it (2b-8); "Fit to text" lets it wrap its text again. */}
       {selected && !readOnly && (
         <CornerResizeHandles
           color={color ?? "var(--primary)"}
+          keepAspectRatio
           minWidth={100}
           minHeight={44}
-          onResizeStart={commitBeforeDrag}
+          {...resizeHandlers}
         />
       )}
     </div>

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { duplicateMindmap } from "@/lib/mindmap/duplicate";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError } from "@/lib/api-response";
 
@@ -17,14 +17,13 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
   const mindmap = await getOwnedMindmap(session.user.id, id);
   if (!mindmap) return jsonError("Mindmap not found", 404);
 
-  const copy = await prisma.mindmap.create({
-    data: {
-      title: `${mindmap.title} (copy)`,
-      content: mindmap.content,
-      thumbnail: mindmap.thumbnail,
-      ownerId: session.user.id,
-    },
-  });
+  let copy: { id: string };
+  try {
+    copy = await duplicateMindmap(mindmap, session.user.id);
+  } catch (err) {
+    console.error("Duplicate failed", err);
+    return jsonError("Couldn't copy this map's files. Nothing was created.", 500);
+  }
 
   return jsonOk({ id: copy.id }, 201);
 }

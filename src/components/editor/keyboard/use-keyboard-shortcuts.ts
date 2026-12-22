@@ -5,15 +5,19 @@ import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
 import { forceSave } from "@/store/autosave";
-import { deleteNodeWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { deleteNodeWithUndo, deleteNodesOnlyWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
+import { useFindStore } from "@/store/find-store";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut } from "./shortcut-scope";
+import { copyStyleWithToast, duplicateSelectionWithFiles, pasteStyleWithToast } from "./use-clipboard";
+import { EDIT_LINK_LABEL_EVENT } from "@/components/editor/edges/mindmap-edge";
+import { ZOOM_TO_EVENT } from "@/components/editor/use-canvas-view";
+import { OPEN_SHORTCUTS_EVENT } from "./shortcut-events";
 
-/** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
-export const OPEN_SHORTCUTS_EVENT = "mindmap:open-shortcuts";
+export { OPEN_SHORTCUTS_EVENT };
 
 const ARROW_DIRECTIONS: Record<string, NavDirection> = {
   ArrowUp: "up",
@@ -37,9 +41,33 @@ function focusFollowsSelection(id: string) {
   next?.focus({ preventScroll: true });
 }
 
+/** What Shift+2 zooms to: the selected ideas that are showing, else a selected link's ends. */
+function zoomTargets(): string[] | undefined {
+  const { nodes, edges, selectedNodeIds, selectedEdgeId } = useEditorStore.getState();
+  const hidden = getHiddenIds(nodes, edges);
+  const ideas = selectedNodeIds.filter((id) => !hidden.has(id));
+  if (ideas.length > 0) return ideas;
+  const link = selectedEdgeId ? edges.find((e) => e.id === selectedEdgeId) : undefined;
+  const ends = link ? [link.source, link.target].filter((id) => !hidden.has(id)) : [];
+  return ends.length > 0 ? ends : undefined;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA";
+}
+
+// Esc steps back out one thing at a time: connect mode, then Find, the inspector (2b-20),
+// focus mode. None of them changes the map, so this also works on view-only maps.
+// Returns false when there's nothing to step out of (Esc then lets go of the selection).
+function stepOut(store: ReturnType<typeof useEditorStore.getState>): boolean {
+  const find = useFindStore.getState();
+  if (store.connectFromId) store.cancelConnecting();
+  else if (find.open) find.closeFind();
+  else if (store.inspectorNodeId) store.setInspectorNode(null);
+  else if (store.focusedNodeId) store.setFocusedNode(null);
+  else return false;
+  return true;
 }
 
 // endpoint is the full PATCH URL (owner route or a share-link route when editing
@@ -71,6 +99,42 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
+      // Cmd/Ctrl+F finds on the canvas (2b-5) — also mid-edit and on view-only maps.
+      // Cmd/Ctrl+G / Shift+G step through the matches while it's open. Where there's
+      // no canvas (the Outline view) the browser's own find is left to work.
+      if (isMod && key === "f" && !e.altKey && !e.shiftKey) {
+        if (useFindStore.getState().openFind()) e.preventDefault();
+        return;
+      }
+      if (isMod && key === "g" && !e.altKey && useFindStore.getState().open) {
+        e.preventDefault();
+        useFindStore.getState().step(e.shiftKey ? -1 : 1);
+        return;
+      }
+      // Escape steps back out of connect mode, Find, the inspector or focus mode first
+      // (stepOut) — also on view-only maps; only then (below) does it let go of the selection.
+      if (e.key === "Escape" && !editing && stepOut(store)) return;
+
+      // Cmd/Ctrl+A selects every idea that's showing — also on view-only maps, so
+      // they can be copied. (Copy/cut/paste themselves: see use-clipboard.ts.)
+      if (isMod && key === "a" && !editing && !e.altKey && !e.shiftKey && isCanvasScope(e.target)) {
+        e.preventDefault();
+        store.selectAll();
+        return;
+      }
+
+      // Shift+1 shows every idea; Shift+2 zooms to the selected ones — or a selected
+      // link's two ends (2b-9). By physical key, so any layout's Shift+1 works. Also
+      // on view-only maps. Nothing showing is selected → the key is left alone.
+      if (e.shiftKey && !isMod && !e.altKey && !editing && isCanvasScope(e.target)) {
+        const ids = e.code === "Digit1" ? null : e.code === "Digit2" ? zoomTargets() : undefined;
+        if (ids !== undefined) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent(ZOOM_TO_EVENT, { detail: ids }));
+          return;
+        }
+      }
+
       if (store.readOnly) return;
 
       // Undo/redo work everywhere except while actively typing a label, where native
@@ -84,12 +148,8 @@ export function useKeyboardShortcuts(endpoint: string) {
 
       if (editing) return;
 
-      // Escape steps back out: first exit focus mode, else clear the selection.
+      // Escape with nothing left to step out of (above) lets go of the selection.
       if (e.key === "Escape") {
-        if (store.focusedNodeId) {
-          store.setFocusedNode(null);
-          return;
-        }
         if (store.selectedNodeIds.length > 0 || store.selectedEdgeId) {
           store.selectNode(null);
           return;
@@ -101,22 +161,58 @@ export function useKeyboardShortcuts(endpoint: string) {
       // is on the canvas/page — not a focused toolbar button or other control.
       if (!isCanvasScope(e.target)) return;
 
+      // Cmd/Ctrl+Alt+C copies the selected idea's look; Cmd/Ctrl+Alt+V puts it on the
+      // selected ideas (2b-11). keyOf: Option turns C into "ç" on a Mac. Nothing to
+      // act on → the key is left alone.
+      if (isMod && e.altKey && !e.shiftKey && (key === "c" || key === "v")) {
+        if (key === "c" ? copyStyleWithToast() : pasteStyleWithToast()) e.preventDefault();
+        return;
+      }
+
       // Shift+Tab is the browser's "focus previous control" — leave it alone rather
       // than treating it as Tab (which would add a child).
       if (e.key === "Tab" && e.shiftKey) return;
 
       const hiddenIds = getHiddenIds(store.nodes, store.edges);
 
-      // L connects the selected ideas (2 or more); with one selected it's left alone.
-      if (key === "l" && !isMod && !e.altKey && store.selectedNodeIds.length >= 2) {
-        e.preventDefault();
-        connectSelectedWithToast();
-        return;
+      // L connects the selected ideas (2 or more). With one selected it starts connect
+      // mode from it (2b-2) — the next idea clicked gets linked; L again cancels.
+      if (key === "l" && !isMod && !e.altKey && !e.shiftKey) {
+        if (store.selectedNodeIds.length >= 2) {
+          e.preventDefault();
+          connectSelectedWithToast();
+          return;
+        }
+        if (store.connectFromId) {
+          e.preventDefault();
+          store.cancelConnecting();
+          return;
+        }
+        const one = store.selectedNodeIds.length === 1 ? store.selectedNodeIds[0] : null;
+        if (one && !hiddenIds.has(one)) {
+          e.preventDefault();
+          store.startConnecting(one);
+          return;
+        }
       }
 
       if ((e.key === "Delete" || e.key === "Backspace") && store.selectedEdgeId) {
         e.preventDefault();
         removeLinkEdgeWithUndo(store.selectedEdgeId);
+        return;
+      }
+
+      // Enter or F2 on a selected link types its label (2b-1).
+      if ((e.key === "Enter" || e.key === "F2") && store.selectedEdgeId && !isMod && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent(EDIT_LINK_LABEL_EVENT, { detail: store.selectedEdgeId }));
+        return;
+      }
+
+      // Cmd/Ctrl+D: copies of the selected ideas, any kind, one or many.
+      if (isMod && key === "d" && !e.altKey && store.selectedNodeIds.length > 0) {
+        e.preventDefault();
+        duplicateSelectionWithFiles(endpoint);
         return;
       }
 
@@ -130,6 +226,11 @@ export function useKeyboardShortcuts(endpoint: string) {
           store.setSelectedNodeIds(visibleSelection);
         }
         const count = visibleSelection.length;
+        // Cmd/Ctrl+Delete: only these ideas go; what hangs off them moves up.
+        if (isMod) {
+          deleteNodesOnlyWithUndo(visibleSelection);
+          return;
+        }
         useEditorStore.getState().deleteSelectedNodes();
         toast(`${count} ideas deleted`, {
           action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
@@ -212,13 +313,8 @@ export function useKeyboardShortcuts(endpoint: string) {
 
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        deleteNodeWithUndo(selectedId);
-        return;
-      }
-
-      if (isMod && key === "d") {
-        e.preventDefault();
-        store.duplicateSubtree(selectedId);
+        if (isMod) deleteNodesOnlyWithUndo([selectedId]);
+        else deleteNodeWithUndo(selectedId);
         return;
       }
     }
@@ -236,10 +332,23 @@ export function useKeyboardShortcuts(endpoint: string) {
       handleKeyDown(e);
     }
 
+    // Esc on an idea or inside one (ⓘ, the fold knob): React Flow takes it as "unselect
+    // this idea", before handleKeyDown hears it. When Esc is first stepping out of
+    // something else — connect mode, Find, the inspector, focus mode (2b-20) — that step
+    // runs here instead and the selection stays for the next Esc. (Lines can't take
+    // focus: edgesFocusable is off.)
+    function handleEscapeOnElement(e: KeyboardEvent) {
+      if (e.key !== "Escape" || !(e.target instanceof Element) || !e.target.closest(".react-flow__node")) return;
+      if (shouldIgnoreShortcut(e) || isEditableTarget(e.target)) return;
+      if (stepOut(useEditorStore.getState())) e.stopPropagation();
+    }
+
     window.addEventListener("keydown", handleFocusedNodeArrow, true);
+    window.addEventListener("keydown", handleEscapeOnElement, true);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleFocusedNodeArrow, true);
+      window.removeEventListener("keydown", handleEscapeOnElement, true);
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [endpoint]);

@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
 import { useEditorStore } from "@/store/editor-store";
-import { exportToSlides, type AttachmentLike } from "@/lib/mindmap/to-slides";
+import { exportToSlides, fitTitleSize, type AttachmentLike } from "@/lib/mindmap/to-slides";
 import { Button } from "@/components/ui/button";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { cn } from "@/lib/utils";
+import { NoteMarkdown } from "@/components/editor/note/note-markdown";
 
 interface PresentationOverlayProps {
   endpoint: string;
@@ -49,6 +49,7 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
 
   if (slides.length === 0) return null;
   const slide = slides[Math.min(index, slides.length - 1)];
+  const script = myanmarTextProps(slide.label);
 
   return (
     // role="dialog" + aria-modal tells the canvas shortcut handler (shortcut-scope.ts)
@@ -70,15 +71,24 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
 
       {/* Click-to-advance area — a plain div, not a <button>, since it contains the
           prev/next buttons below and nesting interactive elements is invalid HTML.
-          Keyboard navigation (arrows/space/escape) is handled globally above. */}
+          Keyboard navigation (arrows/space/escape) is handled globally above.
+          Keyed by slide so each one fades in (150 ms) — not when the system asks for
+          reduced motion. */}
       <div
-        className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-6 px-12 text-center"
+        key={slide.nodeId}
+        data-slide-body
+        className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150 flex flex-1 cursor-pointer flex-col items-center justify-center gap-6 px-12 text-center"
         onClick={() => setIndex((i) => Math.min(i + 1, slides.length - 1))}
       >
-        <h1
-          lang={myanmarTextProps(slide.label).lang}
-          className={cn("text-4xl font-semibold text-balance", myanmarTextProps(slide.label).className)}
-        >
+        {slide.color && (
+          <span
+            aria-hidden="true"
+            data-slide-accent
+            className="h-1.5 w-16 shrink-0 rounded-full"
+            style={{ backgroundColor: slide.color }}
+          />
+        )}
+        <h1 lang={script.lang} className={cn(fitTitleSize(slide.label), "font-semibold text-balance", script.className)}>
           {slide.label}
         </h1>
         {slide.imageAttachmentUrl && (
@@ -92,9 +102,7 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
           />
         )}
         {slide.note && (
-          <div className="text-muted-foreground max-w-2xl text-left text-lg break-words [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
-            <ReactMarkdown>{slide.note}</ReactMarkdown>
-          </div>
+          <NoteMarkdown text={slide.note} className="text-muted-foreground max-w-2xl text-left text-lg" />
         )}
       </div>
 

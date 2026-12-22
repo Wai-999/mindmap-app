@@ -7,6 +7,7 @@ import { ReactFlowProvider } from "@xyflow/react";
 import { useEditorStore } from "@/store/editor-store";
 import { initAutosave } from "@/store/autosave";
 import { useKeyboardShortcuts } from "@/components/editor/keyboard/use-keyboard-shortcuts";
+import { useClipboard } from "@/components/editor/keyboard/use-clipboard";
 import { useSaveBlockedNotice } from "@/components/editor/use-save-blocked-notice";
 import { useFetchAttachments } from "@/components/editor/use-attachments";
 import { MindmapCanvas } from "@/components/editor/mindmap-canvas";
@@ -14,10 +15,12 @@ import { FloatingToolbar } from "@/components/editor/toolbar/floating-toolbar";
 import { NodeInspectorPanel } from "@/components/editor/inspector/node-inspector-panel";
 import { SharedViewBanner } from "@/components/shared-view/shared-view-banner";
 import { CollabStatusBanner } from "@/components/editor/collab/collab-status-banner";
+import { ConnectModeBanner } from "@/components/editor/connect-mode-banner";
+import { FindBar } from "@/components/editor/find/find-bar";
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
-import { mindmapRoomId } from "@/lib/liveblocks/room-id";
 import type { MindmapContent } from "@/types/mindmap";
 import type { SharePermission } from "@/types/share";
+import { SectionBoundary } from "@/components/error/section-boundary";
 
 interface SharedMindmapViewerProps {
   token: string;
@@ -73,6 +76,7 @@ export function SharedMindmapViewer({
   useSaveBlockedNotice();
 
   useKeyboardShortcuts(endpoint);
+  useClipboard(endpoint);
   useFetchAttachments(endpoint, mindmap.id);
 
   // A logged-out visitor has no account name — a stable-per-tab guest label is
@@ -84,10 +88,16 @@ export function SharedMindmapViewer({
       <SharedViewBanner title={mindmap.title} permission={permission} endpoint={endpoint} />
       <ReactFlowProvider>
         <div className="relative flex-1">
-          <MindmapCanvas />
+          <SectionBoundary name="The canvas" fallbackClassName="absolute inset-0">
+            <MindmapCanvas endpoint={endpoint} />
+          </SectionBoundary>
           <CollabStatusBanner />
+          <ConnectModeBanner />
+          <FindBar />
           {isEditable && <FloatingToolbar endpoint={endpoint} />}
-          <NodeInspectorPanel endpoint={endpoint} />
+          <SectionBoundary name="The details panel" fallbackClassName="absolute top-4 right-4 z-30 w-80 rounded-xl border shadow-elev-2">
+            <NodeInspectorPanel endpoint={endpoint} />
+          </SectionBoundary>
         </div>
       </ReactFlowProvider>
     </div>
@@ -97,7 +107,7 @@ export function SharedMindmapViewer({
 
   return (
     <LiveblocksRoomProvider
-      roomId={mindmapRoomId(mindmap.id)}
+      mindmapId={mindmap.id}
       userName={guestName}
       shareToken={token}
       canWrite={isEditable}

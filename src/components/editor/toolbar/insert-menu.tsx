@@ -1,9 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useReactFlow, useStore } from "@xyflow/react";
 import { CirclePlus, Type, StickyNote, Paperclip, Loader2, Spline, Shapes } from "lucide-react";
-import { toast } from "sonner";
 
 import {
   DropdownMenu,
@@ -20,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/store/editor-store";
 import { computeViewportCenter } from "@/lib/mindmap/viewport-center";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
-import type { AttachmentRecord } from "@/types/mindmap";
+import { useUploadFiles } from "@/components/editor/use-upload-files";
 
 interface InsertMenuProps {
   endpoint: string;
@@ -32,14 +31,11 @@ interface InsertMenuProps {
 // shape/text/note/file options behind one popover instead of a button per kind.
 export function InsertMenu({ endpoint }: InsertMenuProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const { uploading, placeFiles } = useUploadFiles(endpoint);
   const addRootNode = useEditorStore((s) => s.addRootNode);
   const addTextNode = useEditorStore((s) => s.addTextNode);
   const addStickyNote = useEditorStore((s) => s.addStickyNote);
   const addShapeNode = useEditorStore((s) => s.addShapeNode);
-  const addFileNode = useEditorStore((s) => s.addFileNode);
-  const addAttachment = useEditorStore((s) => s.addAttachment);
-  const deleteNodeAndSubtree = useEditorStore((s) => s.deleteNodeAndSubtree);
   const canConnect = useEditorStore((s) => s.selectedNodeIds.length >= 2);
   const { getViewport } = useReactFlow();
   const paneWidth = useStore((s) => s.width);
@@ -54,60 +50,9 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
     return computeViewportCenter({ width: paneWidth, height: paneHeight }, getViewport());
   }
 
-  async function handleFile(file: File, at: { x: number; y: number } | undefined) {
-    // Create the node first so it appears immediately (placeholder), then fill it in
-    // with the uploaded file. nodeId is client-generated, and attachments correlate
-    // by that id, so the order is fine.
-    const nodeId = addFileNode(file.name, file.type.startsWith("image/"), at);
-    if (!nodeId) return; // read-only, shouldn't happen (button is hidden then)
-
-    const formData = new FormData();
-    formData.append("nodeId", nodeId);
-    formData.append("file", file);
-    try {
-      const res = await fetch(`${endpoint}/attachments`, { method: "POST", body: formData });
-      if (!res.ok) {
-        // Roll the empty placeholder node back so a failed upload doesn't strand it.
-        deleteNodeAndSubtree(nodeId);
-        toast.error(
-          res.status === 413 ? `"${file.name}" is too large (max 10MB).` : `Couldn't upload "${file.name}".`,
-        );
-        return;
-      }
-      const data = (await res.json()) as { attachment: AttachmentRecord };
-      // Endpoint-scoped URL, same rewrite the inspector's upload path uses — the
-      // server returns the owner-authenticated path, which a share visitor can't use.
-      addAttachment({ ...data.attachment, url: `${endpoint}/attachments/${data.attachment.id}` });
-    } catch {
-      deleteNodeAndSubtree(nodeId);
-      toast.error(`Couldn't upload "${file.name}".`);
-    }
-  }
-
-  // Multiple files land as a grid (not all stacked on the same spot) so a batch of
-  // photos picked at once is immediately usable instead of needing to be dragged
-  // apart first. Uploads run concurrently — each file/node pair is independent, so
-  // one slow or failed upload shouldn't hold up the rest of the batch.
-  const GRID_COLUMNS = 3;
-  const GRID_GAP_X = 280;
-  const GRID_GAP_Y = 220;
-
-  async function handleFiles(files: File[]) {
-    if (files.length === 0) return;
-    setUploading(true);
-    try {
-      const base = viewportCenter();
-      await Promise.all(
-        files.map((file, i) => {
-          const at = base
-            ? { x: base.x + (i % GRID_COLUMNS) * GRID_GAP_X, y: base.y + Math.floor(i / GRID_COLUMNS) * GRID_GAP_Y }
-            : undefined;
-          return handleFile(file, at);
-        }),
-      );
-    } finally {
-      setUploading(false);
-    }
+  // Picked files land as a grid in the middle of the view (see use-upload-files.ts).
+  function handleFiles(files: File[]) {
+    return placeFiles(files, viewportCenter());
   }
 
   return (

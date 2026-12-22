@@ -27,7 +27,7 @@ const { POST } = await import("@/app/api/liveblocks-auth/route");
 
 function makeRequest(body: unknown): NextRequest {
   return {
-    headers: { get: () => "127.0.0.1" },
+    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? "application/json" : "127.0.0.1") },
     json: async () => body,
   } as unknown as NextRequest;
 }

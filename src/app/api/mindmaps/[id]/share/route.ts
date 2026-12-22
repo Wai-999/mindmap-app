@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { createShareLinkSchema } from "@/lib/validations/share";
 import { generateShareToken } from "@/lib/tokens";
 import type { ShareLinkSummary, SharePermission } from "@/types/share";
@@ -44,7 +45,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const mindmap = await getOwnedMindmap(session.user.id, id);
   if (!mindmap) return jsonError("Mindmap not found", 404);
 
-  const body = await request.json().catch(() => ({}));
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body ?? {};
   const parsed = createShareLinkSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 

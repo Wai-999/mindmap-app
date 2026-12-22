@@ -98,6 +98,35 @@ export function getFloatingEdgeParams(source: Rect, target: Rect): FloatingEdgeP
   };
 }
 
+// A link end with an arrowhead must not land on a side a branch line uses — where
+// an idea's branches leave (its "knot", with the collapse chevron on it) or where its
+// parent's branch arrives: the arrow would hide under the chevron, or sit on another
+// line's end and read as pointing along that branch. Such an end docks on the side
+// that best faces `other` among the free ones. When the usual side is free, nothing
+// changes (the same point getFloatingEdgeParams picks).
+export function dockAvoiding(
+  rect: Rect,
+  other: Rect,
+  avoid: readonly Position[],
+): { x: number; y: number; position: Position } {
+  const c = center(rect);
+  const t = center(other);
+  let side = dominantSide(rect, t);
+  if (avoid.includes(side)) {
+    const dx = t.x - c.x;
+    const dy = t.y - c.y;
+    const facing: [Position, number][] = [
+      [Position.Right, dx],
+      [Position.Left, -dx],
+      [Position.Bottom, dy],
+      [Position.Top, -dy],
+    ];
+    const free = facing.filter(([s]) => !avoid.includes(s)).sort((a, b) => b[1] - a[1]);
+    if (free.length > 0) side = free[0][0];
+  }
+  return { ...sideMidpoint(rect, side), position: side };
+}
+
 export type BranchAxis = "horizontal" | "vertical";
 
 // Hierarchy edges in a laid-out tree. A mind map reads as branches fanning out of ONE

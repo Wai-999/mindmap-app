@@ -1,43 +1,29 @@
-import { toPng } from "html-to-image";
-import type { ReactFlowInstance } from "@xyflow/react";
+import { captureMap, type Capture } from "@/lib/export/capture";
 
-const CHROME_SELECTOR =
-  ".react-flow__controls, .react-flow__minimap, .react-flow__panel, .react-flow__background";
+// Acrobat's largest page side (200 in). A bigger map is put on a page this size.
+export const PDF_MAX_SIDE_PT = 14400;
 
-// Same capture approach as to-image.ts's PNG export (fit-to-view, hide UI chrome,
-// rasterize), wrapped into a downloadable PDF sized to the captured canvas's own
-// aspect ratio — entirely client-side, no server rendering dependency.
+// The map's picture (see capture.ts) on one page of its own shape — entirely
+// client-side, no server rendering.
 //
 // Dynamically imported — jsPDF is only needed when a user actually exports to PDF, so
 // it's kept out of the editor's main bundle.
-export async function exportCanvasAsPdf(
-  reactFlowInstance: ReactFlowInstance,
-  filename: string,
-): Promise<void> {
-  const rfEl = document.querySelector<HTMLElement>(".react-flow");
-  if (!rfEl) return;
-
+export async function exportMapAsPdf(filename: string): Promise<Capture | null> {
+  const picture = await captureMap({ format: "png" });
+  if (!picture) return null;
   const { jsPDF } = await import("jspdf");
 
-  reactFlowInstance.fitView({ padding: 0.15, duration: 0 });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-
-  const hiddenEls = Array.from(rfEl.querySelectorAll<HTMLElement>(CHROME_SELECTOR));
-  const previousDisplay = hiddenEls.map((el) => el.style.display);
-  hiddenEls.forEach((el) => (el.style.display = "none"));
-
-  try {
-    const dataUrl = await toPng(rfEl, { backgroundColor: "#ffffff", pixelRatio: 2 });
-    const { width, height } = rfEl.getBoundingClientRect();
-
-    const pdf = new jsPDF({
-      orientation: width >= height ? "landscape" : "portrait",
-      unit: "pt",
-      format: [width, height],
-    });
-    pdf.addImage(dataUrl, "PNG", 0, 0, width, height);
-    pdf.save(`${filename}.pdf`);
-  } finally {
-    hiddenEls.forEach((el, i) => (el.style.display = previousDisplay[i]));
-  }
+  const fit = Math.min(1, PDF_MAX_SIDE_PT / Math.max(picture.width, picture.height));
+  const width = picture.width * fit;
+  const height = picture.height * fit;
+  const pdf = new jsPDF({
+    orientation: width >= height ? "landscape" : "portrait",
+    unit: "pt",
+    format: [width, height],
+  });
+  // "FAST" deflates the picture. Without it jsPDF stores it raw — the picture's PNG
+  // has an alpha channel, which jsPDF unpacks into a separate mask — ~4 MB for a small map.
+  pdf.addImage(picture.dataUrl, "PNG", 0, 0, width, height, undefined, "FAST");
+  pdf.save(`${filename}.pdf`);
+  return picture;
 }

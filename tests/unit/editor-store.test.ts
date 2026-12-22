@@ -449,10 +449,15 @@ describe("editor-store addFileNode (upload image or file onto canvas)", () => {
     expect(node?.data.label).toBe("photo.png");
     // Parentless — it's a standalone element, so it reads as a forest root.
     expect(isRootNode(state.edges, id!)).toBe(true);
-    expect(node?.position).toEqual({
-      x: 300 - ROOT_AT_CURSOR_OFFSET.x,
-      y: 200 - ROOT_AT_CURSOR_OFFSET.y,
-    });
+    // Centred on the point at a picture's pre-load size (240×180), not an idea card's.
+    expect(node?.position).toEqual({ x: 300 - 120, y: 200 - 90 });
+  });
+
+  it("centres a file chip (200×52) on the point; below everything with no point", () => {
+    const chip = useEditorStore.getState().addFileNode("report.pdf", false, { x: 0, y: 0 })!;
+    expect(useEditorStore.getState().nodes.find((n) => n.id === chip)!.position).toEqual({ x: -100, y: -26 });
+    const below = useEditorStore.getState().addFileNode("b.pdf", false)!;
+    expect(useEditorStore.getState().nodes.find((n) => n.id === below)!.position).toEqual({ x: -100, y: 160 });
   });
 
   it("creates a parentless fileOnly node, when isImage is false", () => {

@@ -1,44 +1,54 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { Tags } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useTagFilter } from "@/components/dashboard/use-tag-filter";
 import type { TagSummary } from "@/types/mindmap";
 
-const ALL_TAGS_VALUE = "__all__";
-
-export function TagFilter({ tags, activeTagId }: { tags: TagSummary[]; activeTagId: string | null }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-
+/** Filter by one or more tags (maps with all of them), and the way to Manage tags. */
+export function TagFilter({ tags, onManageTags }: { tags: TagSummary[]; onManageTags: () => void }) {
+  const { active, toggle, clear } = useTagFilter();
   if (tags.length === 0) return null;
 
-  function handleChange(value: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (value === ALL_TAGS_VALUE) params.delete("tag");
-    else params.set("tag", value);
-    router.push(`/dashboard?${params.toString()}`);
-  }
+  const chosen = tags.filter((t) => active.includes(t.id));
+  const label = chosen.length === 0 ? "All tags" : chosen.length === 1 ? chosen[0].name : `${chosen.length} tags`;
 
   return (
-    <Select value={activeTagId ?? ALL_TAGS_VALUE} onValueChange={handleChange}>
-      <SelectTrigger className="w-40">
-        <SelectValue placeholder="All tags" />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL_TAGS_VALUE}>All tags</SelectItem>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="max-w-48" aria-label={`Tags: ${label}`}>
+          <Tags className="size-4" />
+          <span className="truncate">{label}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
         {tags.map((tag) => (
-          <SelectItem key={tag.id} value={tag.id}>
-            {tag.name}
-          </SelectItem>
+          <DropdownMenuCheckboxItem
+            key={tag.id}
+            checked={active.includes(tag.id)}
+            // Stays open, so more than one tag can be picked.
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={() => toggle(tag.id)}
+          >
+            <span className="truncate">{tag.name}</span>
+            {tag.count !== undefined && (
+              <span className="text-muted-foreground ml-auto pl-2 text-xs tabular-nums">{tag.count}</span>
+            )}
+          </DropdownMenuCheckboxItem>
         ))}
-      </SelectContent>
-    </Select>
+        <DropdownMenuSeparator />
+        {active.length > 0 && <DropdownMenuItem onSelect={clear}>Show all maps</DropdownMenuItem>}
+        <DropdownMenuItem onSelect={onManageTags}>Manage tags…</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

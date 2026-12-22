@@ -122,3 +122,93 @@ describe("classifyNavigation", () => {
     expect(utils.classifyNavigation("not a url", origin)).toBe("deny");
   });
 });
+
+describe("menu bar (2b-17)", () => {
+  type Item = {
+    role?: string;
+    label?: string;
+    type?: string;
+    accelerator?: string;
+    registerAccelerator?: boolean;
+    click?: () => void;
+    submenu?: Item[];
+  };
+  const { appMenuTemplate, isAppSender } = require("../../electron/desktop-utils.js") as {
+    appMenuTemplate: (platform: string, actions: Record<string, () => void>) => Item[];
+    isAppSender: (url: unknown, origin: string | null) => boolean;
+  };
+  const actions = () => ({
+    newMap: vi.fn(),
+    backUpNow: vi.fn(),
+    showBackups: vi.fn(),
+    openDataFolder: vi.fn(),
+    keyboardShortcuts: vi.fn(),
+  });
+  const top = (menu: Item[]) => menu.map((m) => m.role ?? m.label);
+  const sub = (menu: Item[], name: string) => menu.find((m) => (m.role ?? m.label) === name)!.submenu!;
+  const roles = (items: Item[]) => items.map((i) => i.role ?? i.label ?? i.type);
+
+  it("macOS: the app menu, File, Electron's Edit/View/Window menus, Help", () => {
+    const menu = appMenuTemplate("darwin", actions());
+    expect(top(menu)).toEqual(["appMenu", "File", "Edit", "viewMenu", "windowMenu", "help"]);
+    // Electron's own macOS Edit menu, item for item: text boxes need these.
+    expect(roles(sub(menu, "Edit"))).toEqual([
+      "undo", "redo", "separator", "cut", "copy", "paste", "pasteAndMatchStyle", "delete", "selectAll",
+      "separator", "Speech",
+    ]);
+    expect(roles(sub(sub(menu, "Edit"), "Speech"))).toEqual(["startSpeaking", "stopSpeaking"]);
+    expect(roles(sub(menu, "File"))).toEqual([
+      "New Map", "separator", "Back Up Now", "Show Backups", "Open Data Folder", "separator", "close",
+    ]);
+  });
+
+  it("Windows and Linux: no app menu; File ends with Quit; Electron's Edit items", () => {
+    for (const platform of ["win32", "linux"]) {
+      const menu = appMenuTemplate(platform, actions());
+      expect(top(menu)).toEqual(["File", "Edit", "viewMenu", "windowMenu", "help"]);
+      expect(roles(sub(menu, "Edit"))).toEqual([
+        "undo", "redo", "separator", "cut", "copy", "paste", "delete", "separator", "selectAll",
+      ]);
+      expect(sub(menu, "File").at(-1)).toEqual({ role: "quit" });
+    }
+  });
+
+  it("Undo and Redo only show their keys (the page handles them); the rest keep theirs", () => {
+    for (const platform of ["darwin", "win32"]) {
+      const edit = sub(appMenuTemplate(platform, actions()), "Edit");
+      for (const item of edit) {
+        const pageHandled = item.role === "undo" || item.role === "redo";
+        expect(item.registerAccelerator).toBe(pageHandled ? false : undefined);
+      }
+    }
+  });
+
+  it("each item calls its own action; New Map is ⌘N / Ctrl+N", () => {
+    const a = actions();
+    const menu = appMenuTemplate("darwin", a);
+    const file = sub(menu, "File");
+    const pick = (label: string) => file.find((i) => i.label === label)!;
+    expect(pick("New Map").accelerator).toBe("CmdOrCtrl+N");
+    pick("New Map").click!();
+    pick("Back Up Now").click!();
+    pick("Show Backups").click!();
+    pick("Open Data Folder").click!();
+    sub(menu, "help")[0].click!();
+    expect(sub(menu, "help").map((i) => i.label)).toEqual(["Keyboard Shortcuts"]);
+    for (const fn of Object.values(a)) expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("IPC is believed only from the app's own page", () => {
+    const origin = "http://127.0.0.1:41234";
+    expect(isAppSender("http://127.0.0.1:41234/mindmap/abc", origin)).toBe(true);
+    expect(isAppSender("http://127.0.0.1:41235/mindmap/abc", origin)).toBe(false);
+    expect(isAppSender("https://example.com/", origin)).toBe(false);
+    expect(isAppSender("file:///Applications/Mindmap.app/loading.html", origin)).toBe(false);
+    expect(isAppSender("not a url", origin)).toBe(false);
+    expect(isAppSender(undefined, origin)).toBe(false);
+    expect(isAppSender("http://127.0.0.1:41234/", null)).toBe(false);
+    // A local page (origin "null") never counts, even against a "null" origin.
+    expect(isAppSender("file:///Applications/Mindmap.app/loading.html", "null")).toBe(false);
+    expect(isAppSender("data:text/html,hi", "null")).toBe(false);
+  });
+});

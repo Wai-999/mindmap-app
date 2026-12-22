@@ -131,6 +131,42 @@ export function getFanSideMap(nodes: MindmapNode[], edges: MindmapEdge[]): Map<s
   return sides;
 }
 
+// Every side of each idea a branch line touches: where its branches leave (as above)
+// and where its parent's branch arrives. A link's arrowhead stays off these sides
+// (see dockAvoiding in floating-edge.ts).
+const branchSideCache = new WeakMap<MindmapNode[], WeakMap<MindmapEdge[], Map<string, Set<Position>>>>();
+
+export function getBranchSideMap(nodes: MindmapNode[], edges: MindmapEdge[]): Map<string, Set<Position>> {
+  let byEdges = branchSideCache.get(nodes);
+  if (!byEdges) {
+    byEdges = new WeakMap();
+    branchSideCache.set(nodes, byEdges);
+  }
+  const hit = byEdges.get(edges);
+  if (hit) return hit;
+
+  const modes = getTreeLayoutModes(nodes, edges);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const sides = new Map<string, Set<Position>>();
+  const add = (id: string, side: Position) => {
+    const set = sides.get(id);
+    if (set) set.add(side);
+    else sides.set(id, new Set([side]));
+  };
+  for (const edge of edges) {
+    if (!isHierarchyEdge(edge)) continue;
+    const parent = byId.get(edge.source);
+    const child = byId.get(edge.target);
+    if (!parent || !child) continue;
+    const params = resolveHierarchyEdgeParams(nodeRect(parent), nodeRect(child), modes.get(parent.id) ?? "LR");
+    add(parent.id, params.sourcePosition);
+    add(child.id, params.targetPosition);
+  }
+
+  byEdges.set(edges, sides);
+  return sides;
+}
+
 export function getFanSides(nodes: MindmapNode[], edges: MindmapEdge[], nodeId: string): Set<Position> {
   return new Set(getFanSideMap(nodes, edges).get(nodeId));
 }

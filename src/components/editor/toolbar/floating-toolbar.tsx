@@ -1,12 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { toast } from "sonner";
 import { Plus, GitBranch, Trash2, Undo2, Redo2, Focus, Spline } from "lucide-react";
 
 import { useEditorStore } from "@/store/editor-store";
 import { useHistoryStore } from "@/store/history-store";
-import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import { deleteNodeWithUndo, deleteSelectedWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
 import { NodeShapePicker } from "@/components/editor/nodes/node-shape-picker";
@@ -15,6 +14,7 @@ import { NodeIconPicker } from "@/components/editor/nodes/node-icon-picker";
 import { InsertMenu } from "@/components/editor/toolbar/insert-menu";
 import { LayoutMenu } from "@/components/editor/toolbar/layout-menu";
 import { DockMoreMenu } from "@/components/editor/toolbar/dock-more-menu";
+import { ArrangeMenu } from "@/components/editor/toolbar/arrange-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +33,6 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
   const addChildNode = useEditorStore((s) => s.addChildNode);
   const addSiblingNode = useEditorStore((s) => s.addSiblingNode);
   const setFocusedNode = useEditorStore((s) => s.setFocusedNode);
-  const deleteSelectedNodes = useEditorStore((s) => s.deleteSelectedNodes);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const canUndo = useHistoryStore((s) => s.past.length > 0);
@@ -43,12 +42,6 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
 
   const multi = selectionCount > 1;
 
-  function handleBulkDelete() {
-    deleteSelectedNodes();
-    toast(`${selectionCount} ideas deleted`, {
-      action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-    });
-  }
 
   return (
     <div className="bg-card absolute bottom-6 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1.5 shadow-elev-3">
@@ -78,8 +71,9 @@ export function FloatingToolbar({ endpoint }: FloatingToolbarProps) {
           <ToolbarButton label="Connect selected (L)" onClick={() => connectSelectedWithToast()}>
             <Spline className="size-4" />
           </ToolbarButton>
+          <ArrangeMenu />
           <NodeColorPicker nodeId={selectedNodeId} bulk />
-          <ToolbarButton label="Delete selected" onClick={handleBulkDelete} destructive>
+          <ToolbarButton label="Delete selected" onClick={deleteSelectedWithUndo} destructive>
             <Trash2 className="size-4" />
           </ToolbarButton>
         </>

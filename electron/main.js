@@ -5,8 +5,9 @@
 // Fully local/offline by design: this spawns its own Next.js server and its own
 // SQLite database file on the user's own machine (see ensureFirstRunSetup below) —
 // no account or data is shared with any other install or the hosted web deployment.
-const { app, BrowserWindow, dialog, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
-const { execFileSync } = require("node:child_process");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const net = require("node:net");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -17,7 +18,12 @@ const {
   backupsToDelete,
   clampBounds,
   classifyNavigation,
+  allowAgain,
+  textMenuTemplate,
+  appMenuTemplate,
+  isAppSender,
 } = require("./desktop-utils");
+const { migrateDatabase, MigrationError } = require("./migrate");
 
 const CONFIG_ENV_TEMPLATE = `# Optional settings for Mindmap. Uncomment and fill in any of these, then quit and
 # reopen the app, to enable the matching feature. Leave everything commented to run
@@ -49,6 +55,14 @@ if (process.env.MINDMAP_USER_DATA_DIR) {
 }
 
 let serverProcess = null;
+// Set once quitting starts, so a server that exits during quit isn't "restarted" and
+// the window's own close handler doesn't ask for a second save.
+let isQuitting = false;
+let serverRestarts = [];
+// The running server's launch secret, for the app's own calls to it (backups).
+let currentLaunchSecret = null;
+let backupTimer = null;
+let rendererReloads = [];
 let mainWindow = null;
 // Origin of the page the window is allowed to show (set once the server is up).
 let appOrigin = null;
@@ -66,6 +80,14 @@ function getStandaloneTarPath() {
   return app.isPackaged
     ? path.join(getResourcesRoot(), "standalone.tar.gz")
     : path.join(getResourcesRoot(), ".next", "standalone.tar.gz");
+}
+
+// The library's schema history, so an older mindmap.db can be brought up to date
+// (see migrate.js). Bundled as a resource next to template.db.
+function getMigrationsDir() {
+  return app.isPackaged
+    ? path.join(getResourcesRoot(), "migrations")
+    : path.join(getResourcesRoot(), "prisma", "local", "migrations");
 }
 
 function getTemplateDbPath() {
@@ -155,7 +177,7 @@ function parseEnvFile(filePath) {
 // generates+persists a NEXTAUTH_SECRET so sessions survive app restarts, and
 // extracts the bundled server code. Returns the paths/values startServer() needs to
 // spawn the Next.js server correctly.
-function ensureFirstRunSetup(userDataDir) {
+async function ensureFirstRunSetup(userDataDir, { backup = true, onPreparing } = {}) {
   fs.mkdirSync(userDataDir, { recursive: true });
 
   const dbPath = path.join(userDataDir, "mindmap.db");
@@ -163,7 +185,26 @@ function ensureFirstRunSetup(userDataDir) {
     fs.copyFileSync(getTemplateDbPath(), dbPath);
   }
 
-  backupDatabase(userDataDir, dbPath);
+  // Not on a server restart after a crash: that would rotate good launch backups out.
+  if (backup) backupDatabase(userDataDir, dbPath);
+
+  // Bring an older library up to this build's schema BEFORE the server opens it.
+  // Throws MigrationError (handled in createWindow) without starting the server.
+  const migrationsDir = getMigrationsDir();
+  if (fs.existsSync(migrationsDir)) {
+    const result = migrateDatabase({
+      dbPath,
+      migrationsDir,
+      backupsDir: path.join(userDataDir, "backups"),
+      appVersion: app.getVersion(),
+    });
+    if (result.applied.length > 0) {
+      console.log(`Library updated (${result.applied.join(", ")}); backup at ${result.backupPath}`);
+    }
+  } else {
+    // A packaging mistake shouldn't lock someone out of their maps: skip the check.
+    console.error(`Bundled migrations not found at ${migrationsDir}; skipping the library update check.`);
+  }
 
   const config = readConfig(userDataDir);
   if (!config.nextAuthSecret) {
@@ -191,9 +232,12 @@ function ensureFirstRunSetup(userDataDir) {
   const tarStat = fs.statSync(getStandaloneTarPath());
   const tarFingerprint = `${tarStat.size}:${tarStat.mtimeMs}`;
   if (config.extractedTar !== tarFingerprint || !fs.existsSync(path.join(appDir, "server.js"))) {
+    onPreparing?.();
     fs.rmSync(appDir, { recursive: true, force: true });
     fs.mkdirSync(appDir, { recursive: true });
-    execFileSync("tar", ["-xzf", getStandaloneTarPath(), "-C", appDir]);
+    // Async, so the window stays responsive (and says "Preparing…") on first launch
+    // and after an update, instead of the whole app freezing while it unpacks.
+    await promisify(execFile)("tar", ["-xzf", getStandaloneTarPath(), "-C", appDir]);
     config.extractedTar = tarFingerprint;
     delete config.extractedVersion; // retire the old version-based key
   }
@@ -203,14 +247,26 @@ function ensureFirstRunSetup(userDataDir) {
   return { config, dbPath, nextAuthSecret: config.nextAuthSecret, envPath, serverPath: path.join(appDir, "server.js") };
 }
 
-async function startServer(userDataDir, { forceNewPort = false } = {}) {
-  const { config, dbPath, nextAuthSecret, envPath, serverPath } = ensureFirstRunSetup(userDataDir);
-  const { port, changed } = await resolvePort(forceNewPort ? undefined : config.port, {
-    isPortFree,
-    getFreePort,
-    randomInt: (n) => crypto.randomInt(n),
+async function startServer(userDataDir, { forceNewPort = false, restartOnPort = null, onPreparing } = {}) {
+  const { config, dbPath, nextAuthSecret, envPath, serverPath } = await ensureFirstRunSetup(userDataDir, {
+    backup: restartOnPort == null,
+    onPreparing,
   });
-  if (changed) writeConfig(userDataDir, { ...readConfig(userDataDir), port });
+  let port;
+  if (restartOnPort != null) {
+    // A restart must come back on the SAME address: the open page (and its queue of
+    // unsaved edits in localStorage, which is per-origin) belongs to that origin.
+    if (!(await waitForPortFree(restartOnPort))) throw new Error(`Port ${restartOnPort} is still in use`);
+    port = restartOnPort;
+  } else {
+    const resolved = await resolvePort(forceNewPort ? undefined : config.port, {
+      isPortFree,
+      getFreePort,
+      randomInt: (n) => crypto.randomInt(n),
+    });
+    port = resolved.port;
+    if (resolved.changed) writeConfig(userDataDir, { ...readConfig(userDataDir), port });
+  }
   const userEnv = parseEnvFile(envPath);
   const origin = `http://127.0.0.1:${port}`;
   // Per-launch secret, handed to the server via env and to this app's own window as
@@ -250,6 +306,7 @@ async function startServer(userDataDir, { forceNewPort = false } = {}) {
       // nothing to actually protect from.
       LOCAL_NO_AUTH: "true",
       ATTACHMENT_STORAGE_PATH: path.join(userDataDir, "attachments"),
+      LOCAL_BACKUP_DIR: path.join(userDataDir, "backups"),
       NODE_ENV: "production",
     },
   });
@@ -259,12 +316,23 @@ async function startServer(userDataDir, { forceNewPort = false } = {}) {
   // rather than being discarded, so a startup problem is diagnosable after the fact.
   // `end: false` on both pipes: whichever stream closes first must not end the
   // shared file stream out from under the other.
-  const serverLog = fs.createWriteStream(path.join(userDataDir, "server.log"));
+  // Appended on a restart, so the crash that caused it is still in the log.
+  const serverLog = fs.createWriteStream(path.join(userDataDir, "server.log"), {
+    flags: restartOnPort != null ? "a" : "w",
+  });
   child.stdout.pipe(serverLog, { end: false });
   child.stderr.pipe(serverLog, { end: false });
 
   serverProcess = child;
   return { port, origin, launchSecret, child };
+}
+
+async function waitForPortFree(port, { attempts = 20, intervalMs = 150 } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    if (await isPortFree(port)) return true;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  return false;
 }
 
 // Resolves once the server accepts connections; rejects early if the child exits
@@ -294,7 +362,9 @@ function waitForServerOrExit(port, child) {
   });
 }
 
-function waitForServer(port, { attempts = 40, intervalMs = 250 } = {}) {
+// Up to 30 s: a first launch on a slow disk can take a while. A crash still fails
+// fast through waitForServerOrExit.
+function waitForServer(port, { attempts = 120, intervalMs = 250 } = {}) {
   return new Promise((resolve, reject) => {
     let tries = 0;
     const tryOnce = () => {
@@ -310,6 +380,197 @@ function waitForServer(port, { attempts = 40, intervalMs = 250 } = {}) {
       });
     };
     tryOnce();
+  });
+}
+
+// Asks the page to save everything now (see src/store/autosave.ts flushNow, reached
+// through preload.js) and resolves when it says it's done, or after timeoutMs, so
+// quitting can never hang on a stuck page.
+function requestFlush(webContents, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    if (!webContents || webContents.isDestroyed()) return resolve();
+    const id = crypto.randomUUID();
+    const finish = () => {
+      clearTimeout(timer);
+      ipcMain.removeListener("desktop:flushed", onReply);
+      resolve();
+    };
+    const onReply = (_event, replyId) => {
+      if (replyId === id) finish();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    ipcMain.on("desktop:flushed", onReply);
+    webContents.send("desktop:flush", id);
+  });
+}
+
+function sendServerStatus(status) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:server-status", status);
+}
+
+function setLoadingText(win, text) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents
+    .executeJavaScript(`document.body && (document.body.textContent = ${JSON.stringify(text)})`)
+    .catch(() => {});
+}
+
+async function setLaunchCookie(server) {
+  currentLaunchSecret = server.launchSecret;
+  await session.defaultSession.cookies.set({
+    url: server.origin,
+    name: "mm_launch",
+    value: server.launchSecret,
+    httpOnly: true,
+    sameSite: "strict",
+  });
+}
+
+// A running backup through the server (src/app/api/local/backup/route.ts): SQLite's
+// own VACUUM INTO, safe while the library is open. Same guard as the window's
+// requests: loopback Host, same Origin, and this launch's secret cookie. Resolves to
+// the route's answer ({ file, … }), or null if there was no backup.
+async function requestBackup(timeoutMs = 15_000) {
+  if (!appOrigin || !currentLaunchSecret || !serverProcess) return null;
+  try {
+    const res = await fetch(`${appOrigin}/api/local/backup`, {
+      method: "POST",
+      headers: { Origin: appOrigin, Cookie: `mm_launch=${currentLaunchSecret}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      console.error(`Backup failed: HTTP ${res.status}`);
+      return null;
+    }
+    return await res.json().catch(() => ({}));
+  } catch (err) {
+    console.error("Backup failed:", err);
+    return null;
+  }
+}
+
+const BACKUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+function scheduleBackups() {
+  if (backupTimer) return;
+  backupTimer = setInterval(() => void requestBackup(), BACKUP_INTERVAL_MS);
+  backupTimer.unref?.();
+}
+
+// If the local server stops on its own (a crash, or something killed it), bring it
+// back on the same address with a fresh launch secret. The open page keeps its
+// unsaved edits in memory and in its save queue, and saves them once it's back.
+// At most 3 restarts in 5 minutes; past that, explain and quit (edits stay queued).
+function watchServer(server, userDataDir) {
+  server.child.once("exit", () => {
+    if (isQuitting || serverProcess !== server.child) return;
+    serverProcess = null;
+    void restartServer(server.port, userDataDir);
+  });
+}
+
+async function restartServer(port, userDataDir) {
+  const gate = allowAgain(serverRestarts, Date.now(), 5 * 60_000, 3);
+  serverRestarts = gate.times;
+  if (!gate.allowed) {
+    sendServerStatus("failed");
+    dialog.showErrorBox(
+      "Mindmap's local server keeps stopping",
+      "Your latest changes are kept on this computer and will be saved the next time you open " +
+        `Mindmap.\n\nDetails: ${path.join(userDataDir, "server.log")}`,
+    );
+    app.quit();
+    return;
+  }
+  sendServerStatus("restarting");
+  try {
+    const server = await startServer(userDataDir, { restartOnPort: port });
+    await waitForServerOrExit(server.port, server.child);
+    await setLaunchCookie(server);
+    watchServer(server, userDataDir);
+    sendServerStatus("ready");
+  } catch (err) {
+    console.error("Server restart failed:", err);
+    if (!isQuitting) setTimeout(() => void restartServer(port, userDataDir), 1000);
+  }
+}
+
+// ── Menu bar (2b-17; template in desktop-utils.js) ──────────────────────────────
+
+// New Map and Keyboard Shortcuts happen in the page (electron/preload.js passes them
+// on). With no window open (macOS), the menu opens one instead.
+function sendMenuCommand(command) {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) {
+    if (app.isReady()) void createWindow();
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  win.webContents.send("desktop:menu", command);
+}
+
+function backupsDir() {
+  const dir = path.join(app.getPath("userData"), "backups");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+async function openFolder(dir) {
+  const error = await shell.openPath(dir);
+  if (error) console.error(`Could not open ${dir}: ${error}`);
+}
+
+// File ▸ Back Up Now: save the open map, take a running backup, say how it went.
+let backingUp = false;
+async function backUpNow() {
+  if (backingUp) return;
+  backingUp = true;
+  try {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    if (win) await requestFlush(win.webContents);
+    const result = await requestBackup();
+    const box = result
+      ? {
+          type: "info",
+          message: "Backed up",
+          detail:
+            (result.file ? `Saved in Backups as ${result.file}.` : "Saved in Backups.") +
+            " Mindmap also backs up every 6 hours and when it quits.",
+          buttons: ["OK", "Show Backups"],
+          defaultId: 0,
+          cancelId: 0,
+        }
+      : {
+          type: "warning",
+          message: "Couldn't back up",
+          detail: "Nothing was changed. Try again in a moment. Details are in server.log in the data folder.",
+          buttons: ["OK"],
+        };
+    const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box);
+    if (result && response === 1) await openFolder(backupsDir());
+  } finally {
+    backingUp = false;
+  }
+}
+
+function setAppMenu() {
+  const template = appMenuTemplate(process.platform, {
+    newMap: () => sendMenuCommand("new-map"),
+    keyboardShortcuts: () => sendMenuCommand("shortcuts"),
+    backUpNow: () => void backUpNow(),
+    showBackups: () => void openFolder(backupsDir()),
+    openDataFolder: () => void openFolder(app.getPath("userData")),
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+// Right-click on a text box: Undo/Redo, Cut/Copy/Paste, Select All (Electron shows no
+// menu of its own). The canvas's menus are the page's: it cancels the event there,
+// so this only hears about text.
+function addTextMenu(win) {
+  win.webContents.on("context-menu", (_event, params) => {
+    const template = textMenuTemplate(params);
+    if (template) Menu.buildFromTemplate(template).popup({ window: win });
   });
 }
 
@@ -365,16 +626,46 @@ async function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      preload: path.join(__dirname, "preload.js"),
     },
   });
   if (savedWindow?.maximized) mainWindow.maximize();
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   lockNavigation(mainWindow);
+  addTextMenu(mainWindow);
   rememberWindowBounds(mainWindow, userDataDir);
 
   mainWindow.loadFile(path.join(__dirname, "loading.html"));
-  mainWindow.on("closed", () => {
-    mainWindow = null;
+  const win = mainWindow;
+  win.on("closed", () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+  // A new page (reload, crash recovery) starts with nothing unsaved; the editor says
+  // otherwise once it has changes (desktop:edited).
+  win.webContents.on("did-navigate", () => {
+    if (process.platform === "darwin" && !win.isDestroyed()) win.setDocumentEdited(false);
+  });
+
+  // Closing the window (not quitting — before-quit handles that) saves first, while
+  // the server is still up: on Windows the app quits right after its last window.
+  let closeFlushed = false;
+  win.on("close", (event) => {
+    if (isQuitting || closeFlushed || !serverProcess) return;
+    event.preventDefault();
+    closeFlushed = true;
+    requestFlush(win.webContents).then(() => {
+      if (!win.isDestroyed()) win.close();
+    });
+  });
+
+  // The page's renderer crashed: reload it (at most 3 times a minute), otherwise show
+  // a plain page instead of looping. The server and the library are unaffected.
+  win.webContents.on("render-process-gone", (_event, details) => {
+    if (isQuitting || details.reason === "clean-exit" || win.isDestroyed()) return;
+    const gate = allowAgain(rendererReloads, Date.now(), 60_000, 3);
+    rendererReloads = gate.times;
+    if (gate.allowed) win.webContents.reload();
+    else win.loadFile(path.join(__dirname, "error.html"));
   });
 
   try {
@@ -394,32 +685,59 @@ async function createWindow() {
       return;
     }
 
-    let server = await startServer(userDataDir);
+    const onPreparing = () => setLoadingText(win, "Preparing Mindmap…");
+    let server = await startServer(userDataDir, { onPreparing });
     try {
       await waitForServerOrExit(server.port, server.child);
     } catch (err) {
       if (!err.serverExited) throw err;
       // Most likely the saved port was grabbed between our probe and the server's
       // listen (EADDRINUSE). Retry once on a fresh port.
-      server = await startServer(userDataDir, { forceNewPort: true });
+      server = await startServer(userDataDir, { forceNewPort: true, onPreparing });
       await waitForServerOrExit(server.port, server.child);
     }
     appOrigin = server.origin;
-    await session.defaultSession.cookies.set({
-      url: server.origin,
-      name: "mm_launch",
-      value: server.launchSecret,
-      httpOnly: true,
-      sameSite: "strict",
-    });
-    await mainWindow.loadURL(server.origin);
+    await setLaunchCookie(server);
+    watchServer(server, userDataDir);
+    scheduleBackups();
+    await win.loadURL(server.origin);
   } catch (err) {
-    dialog.showErrorBox(
-      "Mindmap couldn't start",
-      `Something went wrong starting the local server:\n\n${err.message}`,
-    );
+    if (err instanceof MigrationError) {
+      showMigrationError(userDataDir, err);
+    } else {
+      dialog.showErrorBox(
+        "Mindmap couldn't start",
+        `Something went wrong starting the local server:\n\n${err.message}`,
+      );
+    }
     app.quit();
   }
+}
+
+// The library couldn't be brought up to this build's schema. Nothing was left half-
+// changed (each step is all-or-nothing), the server never started, and the details
+// go to a log file next to the library so they can be shared.
+function showMigrationError(userDataDir, err) {
+  const logPath = path.join(userDataDir, "migrate.log");
+  try {
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${err.kind}: ${err.stack || err.message}\n`);
+  } catch {
+    // The dialog below still explains what happened.
+  }
+  if (err.kind === "newer") {
+    dialog.showErrorBox(
+      "This library needs a newer Mindmap",
+      "Your mind maps were last opened by a newer version of Mindmap. Install that version to keep " +
+        "working with them. Nothing was changed.",
+    );
+    return;
+  }
+  dialog.showErrorBox(
+    "Mindmap couldn't update your library",
+    "Updating your mind maps to this version didn't work, so the step that failed was undone.\n\n" +
+      (err.backupPath ? `A copy from just before the update is at:\n${err.backupPath}\n\n` : "") +
+      `Details: ${logPath}`,
+  );
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -433,7 +751,18 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(createWindow);
+  // The editor's unsaved-changes state, for the dot in macOS's close button. Only the
+  // app's own page may set it.
+  ipcMain.on("desktop:edited", (event, edited) => {
+    if (process.platform !== "darwin" || !isAppSender(event.senderFrame?.url, appOrigin)) return;
+    const target = BrowserWindow.fromWebContents(event.sender);
+    if (target && !target.isDestroyed()) target.setDocumentEdited(edited === true);
+  });
+
+  app.whenReady().then(() => {
+    setAppMenu();
+    return createWindow();
+  });
 
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
@@ -443,7 +772,22 @@ if (!gotLock) {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 
-  app.on("before-quit", () => {
+  // Quitting saves first: ask the page to flush (up to 3 s), then quit for real. The
+  // server is stopped only in will-quit, after the windows are gone, so the save (and
+  // the page's unload beacon) still has a server to reach.
+  app.on("before-quit", (event) => {
+    if (isQuitting) return;
+    isQuitting = true;
+    if (!serverProcess) return;
+    event.preventDefault();
+    // Save (when a window is open), then take a running backup (bounded, so quitting
+    // can't hang), then quit for real.
+    const win = mainWindow;
+    const saved = win && !win.isDestroyed() ? requestFlush(win.webContents) : Promise.resolve();
+    saved.then(() => requestBackup(5000)).then(() => app.quit());
+  });
+
+  app.on("will-quit", () => {
     if (serverProcess) serverProcess.kill();
   });
 }

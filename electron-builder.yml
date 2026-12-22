@@ -20,6 +20,9 @@ extraResources:
     to: standalone.tar.gz
   - from: prisma/local/template.db
     to: template.db
+  # Lets electron/migrate.js bring an older library up to this build's schema.
+  - from: prisma/local/migrations
+    to: migrations
 mac:
   icon: assets/icon.icns
   category: public.app-category.productivity

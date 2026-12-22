@@ -55,7 +55,10 @@
   --shadow-elev-note: var(--elev-note);
 }
 
-:root {
+/* .mm-export-light: the off-screen copy of the map that exports and dashboard
+   thumbnails are drawn from (lib/export/capture.ts) — always the light theme. */
+:root,
+.mm-export-light {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -100,6 +103,13 @@
   --elev-note: 0 1px 1px oklch(0 0 0 / 0.08), 0 2px 3px oklch(0 0 0 / 0.08), 0 6px 10px -4px oklch(0 0 0 / 0.14);
   /* For shapes whose silhouette isn't their box (polygons): a filter, not a box-shadow. */
   --elev-filter: drop-shadow(0 1px 1px oklch(0 0 0 / 0.08)) drop-shadow(0 2px 3px oklch(0 0 0 / 0.07));
+}
+
+/* Text that sets no colour of its own inherits body's, which is already resolved to
+   the app's theme — so the export copy restates it. */
+.mm-export-light {
+  color: var(--foreground);
+  color-scheme: light;
 }
 
 .dark {
@@ -158,6 +168,40 @@
   --xy-minimap-background-color: var(--card);
   --xy-minimap-mask-background-color: color-mix(in oklch, var(--muted) 70%, transparent);
   --xy-background-pattern-color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
+}
+
+/* Connect mode (2b-2): the canvas aims rather than grabs, and every idea is a target. */
+.react-flow.mm-connecting .react-flow__pane {
+  cursor: crosshair;
+}
+.react-flow.mm-connecting .react-flow__node {
+  cursor: pointer;
+}
+
+/* Space held (2b-9): the whole canvas, ideas included, is something to grab and move. */
+.react-flow.mm-space-pan .react-flow__pane,
+.react-flow.mm-space-pan .react-flow__node,
+.react-flow.mm-space-pan .react-flow__node * {
+  cursor: grab;
+}
+.react-flow.mm-space-pan .react-flow__pane.dragging,
+.react-flow.mm-space-pan:active .react-flow__node,
+.react-flow.mm-space-pan:active .react-flow__node * {
+  cursor: grabbing;
+}
+
+/* 2b-20: less motion when the system asks for it (see lib/motion.ts for the canvas's
+   own camera glides). Near-zero rather than none, so menus that wait for an
+   animation's end to close still get that event. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @layer base {

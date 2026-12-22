@@ -83,6 +83,106 @@ function classifyNavigation(rawUrl, appOrigin) {
   return "deny";
 }
 
+/**
+ * Crash-loop guard: may something happen again, given when it last happened?
+ * Keeps only the times inside the window. Pure, so callers keep the list.
+ * e.g. renderer reloads: at most 3 a minute; server restarts: at most 3 in 5 minutes.
+ */
+function allowAgain(times, now, windowMs, max) {
+  const recent = (Array.isArray(times) ? times : []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) return { allowed: false, times: recent };
+  return { allowed: true, times: [...recent, now] };
+}
+
+/**
+ * The right-click menu for text (2b-4): the usual Edit actions on a text box, Copy on
+ * selected text, nothing anywhere else (the page shows its own menu there). `params`
+ * is Electron's context-menu params; returns a Menu template, or null for no menu.
+ * Roles do the work, so they act on whatever the page has focused, any language.
+ */
+function textMenuTemplate(params) {
+  const flags = (params && params.editFlags) || {};
+  if (params && params.isEditable) {
+    return [
+      { role: "undo", enabled: flags.canUndo !== false },
+      { role: "redo", enabled: flags.canRedo !== false },
+      { type: "separator" },
+      { role: "cut", enabled: flags.canCut !== false },
+      { role: "copy", enabled: flags.canCopy !== false },
+      { role: "paste", enabled: flags.canPaste !== false },
+      { type: "separator" },
+      { role: "selectAll", enabled: flags.canSelectAll !== false },
+    ];
+  }
+  if (params && typeof params.selectionText === "string" && params.selectionText.trim() !== "") {
+    return [{ role: "copy", enabled: flags.canCopy !== false }];
+  }
+  return null;
+}
+
+/**
+ * The app's menu bar (2b-17). Electron's own menus — Edit, View and Window — keep
+ * every role they had (text boxes need Edit's Cut/Copy/Paste/Undo: on macOS those
+ * keys only reach a text box through the menu); Mindmap adds File ▸ New Map,
+ * the backup items and Help ▸ Keyboard Shortcuts. `actions` holds the click
+ * handlers: newMap, backUpNow, showBackups, openDataFolder, keyboardShortcuts.
+ */
+function appMenuTemplate(platform, actions) {
+  const mac = platform === "darwin";
+  return [
+    ...(mac ? [{ role: "appMenu" }] : []),
+    {
+      label: "File",
+      submenu: [
+        { label: "New Map", accelerator: "CmdOrCtrl+N", click: actions.newMap },
+        { type: "separator" },
+        { label: "Back Up Now", click: actions.backUpNow },
+        { label: "Show Backups", click: actions.showBackups },
+        { label: "Open Data Folder", click: actions.openDataFolder },
+        { type: "separator" },
+        mac ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        // The page undoes the canvas itself (⌘Z / Ctrl+Z, Ctrl+Y, ⇧⌘Z), and on Windows
+        // and Linux a text box undoes by itself too, so there the menu only shows these
+        // keys instead of catching them as well. (registerAccelerator is ignored on
+        // macOS, where a text box needs the menu's Undo.)
+        { role: "undo", registerAccelerator: false },
+        { role: "redo", registerAccelerator: false },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        ...(mac
+          ? [
+              { role: "pasteAndMatchStyle" },
+              { role: "delete" },
+              { role: "selectAll" },
+              { type: "separator" },
+              { label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
+            ]
+          : [{ role: "delete" }, { type: "separator" }, { role: "selectAll" }]),
+      ],
+    },
+    { role: "viewMenu" },
+    { role: "windowMenu" },
+    { role: "help", submenu: [{ label: "Keyboard Shortcuts", click: actions.keyboardShortcuts }] },
+  ];
+}
+
+/** True when an IPC message came from the app's own page (not another site in a frame). */
+function isAppSender(senderUrl, appOrigin) {
+  try {
+    const origin = new URL(senderUrl).origin;
+    return origin !== "null" && origin === appOrigin; // file: and data: pages have origin "null"
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   PORT_RANGE_START,
   PORT_RANGE_SIZE,
@@ -92,4 +192,8 @@ module.exports = {
   backupsToDelete,
   clampBounds,
   classifyNavigation,
+  allowAgain,
+  textMenuTemplate,
+  appMenuTemplate,
+  isAppSender,
 };

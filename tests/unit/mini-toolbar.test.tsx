@@ -62,11 +62,11 @@ const names = (el: HTMLElement) => within(el).getAllByRole("button").map((b) => 
 
 describe("what the mini-toolbar offers (toolbarItemsFor)", () => {
   const table: Record<NodeKind, [string[], string[]]> = {
-    card: [["color", "textSize", "shape", "icon"], ["addChild", "addSibling", "focus", "details", "delete"]],
-    sticky: [["color", "textSize"], ["addChild", "addSibling", "focus", "details", "delete"]],
-    text: [["textColor", "textSize"], ["lineColor", "addChild", "addSibling", "focus", "details", "delete"]],
-    image: [["lineColor", "details"], ["addChild", "addSibling", "focus", "delete"]],
-    file: [["lineColor", "details"], ["addChild", "addSibling", "focus", "delete"]],
+    card: [["color", "textSize", "shape", "icon"], ["addChild", "addSibling", "connect", "focus", "detach", "fitToText", "details", "delete"]],
+    sticky: [["color", "textSize"], ["addChild", "addSibling", "connect", "focus", "detach", "details", "delete"]],
+    text: [["textColor", "textSize"], ["lineColor", "addChild", "addSibling", "connect", "focus", "detach", "fitToText", "details", "delete"]],
+    image: [["lineColor", "details"], ["addChild", "addSibling", "connect", "focus", "detach", "delete"]],
+    file: [["lineColor", "details"], ["addChild", "addSibling", "connect", "focus", "detach", "delete"]],
   };
   for (const [kind, [items, more]] of Object.entries(table)) {
     it(`${kind}`, () => expect(toolbarItemsFor(kind as NodeKind)).toEqual({ items, more }));
@@ -187,6 +187,28 @@ describe("SelectionMiniToolbar", () => {
     expect(toolbar()).toBeNull();
   });
 
+  it("steps aside in connect mode, so it can't cover the idea you want to click", () => {
+    load([node("a")], ["a"]);
+    renderCanvas();
+    expect(toolbar()).not.toBeNull();
+    act(() => {
+      useEditorStore.getState().startConnecting("a");
+    });
+    expect(toolbar()).toBeNull();
+    act(() => useEditorStore.getState().cancelConnecting());
+    expect(toolbar()).not.toBeNull();
+  });
+
+  it("… Connect to… starts connect mode from that idea", () => {
+    load([node("a")], ["a"]);
+    renderCanvas();
+    act(() => {
+      fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), { key: "Enter" });
+    });
+    act(() => fireEvent.click(screen.getByRole("menuitem", { name: /Connect to…/ })));
+    expect(useEditorStore.getState().connectFromId).toBe("a");
+  });
+
   it("the first + on a 40px auto label goes to 42, not 16", () => {
     load([node("s", { sticky: true, color: "#fff3a3", label: "Ship it" }, { width: 180, height: 180 })], ["s"]);
     renderCanvas();
@@ -195,7 +217,7 @@ describe("SelectionMiniToolbar", () => {
     expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(42);
   });
 
-  it("takes a typed size, clamped to 10–64", () => {
+  it("takes a typed size, clamped to 10–160", () => {
     load([node("a")], ["a"]);
     renderCanvas();
     act(() => fireEvent.click(screen.getByRole("button", { name: "Text size: Auto · 14" })));
@@ -206,11 +228,11 @@ describe("SelectionMiniToolbar", () => {
     });
     expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(23);
     act(() => {
-      fireEvent.change(input, { target: { value: "99" } });
+      fireEvent.change(input, { target: { value: "999" } });
       fireEvent.keyDown(input, { key: "Enter" });
     });
-    expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(64);
-    expect(screen.getByRole("button", { name: "Text size: 64" })).toBeTruthy();
+    expect(useEditorStore.getState().nodes[0].data.fontSize).toBe(160);
+    expect(screen.getByRole("button", { name: "Text size: 160" })).toBeTruthy();
   });
 
   it("text colour recolours a text box's text; Default clears it", () => {
@@ -236,8 +258,8 @@ describe("SelectionMiniToolbar", () => {
     act(() => {
       fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), { key: "Enter" });
     });
-    const items = screen.getAllByRole("menuitem").map((m) => m.textContent?.replace(/(Tab|Enter|Del)$/, "").trim());
-    expect(items).toEqual(["Line color", "Add child", "Add sibling", "Focus on branch", "Details", "Delete"]);
+    const items = screen.getAllByRole("menuitem").map((m) => m.textContent?.replace(/(Tab|Enter|Del|L)$/, "").trim());
+    expect(items).toEqual(["Line color", "Add child", "Add sibling", "Connect to…", "Focus on branch", "Details", "Delete"]);
     act(() => {
       fireEvent.keyDown(screen.getByRole("menuitem", { name: "Line color" }), { key: "ArrowRight" });
     });

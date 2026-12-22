@@ -38,3 +38,62 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 `tests/e2e-local/.tmp/preview/`, LOCAL_NO_AUTH, port 3400, Liveblocks off. Never `preview_start dev`
 (its DATABASE_URL is the hosted database). The preview generates the SQLite Prisma client: run
 `npx prisma generate` (or an e2e teardown) afterwards to restore the Postgres client.
+
+---
+
+# Execution state — Wave 2 (power features)
+
+- Branch: `wave-2-power` (from `main` @ the Wave 1 release + records commit)
+- User instruction 2026-12-20: "continue next waves". Same constraints as Wave 1 (no push/merge/release/
+  reinstall without approval). Wave 3 + web-only items: ask at the end of Wave 2.
+
+## Slices
+| Slice | Status | Commit |
+|---|---|---|
+| 2a-1 migrate on upgrade | done | 209da71 |
+| 2a-2 quit/crash/boundaries | done | 4665610 |
+| 2a-3 attachments | done | 9d5de82 |
+| 2a-4 backups + versions | done | 200befd |
+| 2a-5 version history UI | done | 67d0713 |
+| 2a-6 undo UX | done | 3184f22 |
+| 2a-7 size-aware Tidy | done | 1d0f7e6 |
+| 2a-8 structure by dragging | done | 1d4f5d6 |
+| 2a-9 link ↔ branch | done | 373d544 |
+| 2a-10 outline keyboard | done | 666a377 |
+| 2a-11 clipboard | done | f70dc07 |
+| 2a-12 drop/paste + HTML export | done | 2c62fc0 |
+| 2a-13 Recently Deleted | done | 4b0c6c0 |
+| 2b-1 links: label, arrows, line, colour | done | 0fda632 |
+| 2b-2 connect mode | done | f69fa68 |
+| 2b-3 connections list + Relationships appendix | done | 24324eb |
+| 2b-4 right-click menus | done | 936ed0f |
+| 2b-5 find (⌘F) | done | 754ae6a |
+| 2b-6 notes maths + tables | done | 7b38b5d |
+| 2b-7 bold + alignment | done | 250c961 |
+| 2b-8 resize semantics + Fit to text | done | 27e2878 |
+| 2b-9 navigation | done | a2af7fd |
+| 2b-10 snap to grid + Arrange | done | bb56642 |
+| 2b-11 Copy/Paste Style | done | 122a4c6 |
+| 2b-12 tick tasks on the canvas | done | a418d44 |
+| 2b-13 slide polish | done | 123ae2d |
+| 2b-14 exports | done | 4af6e5d |
+| 2b-15 import | done | f232740 |
+| 2b-16 dashboard + tags | done | 05cb9a8 |
+| 2b-17 desktop menu | done | dd36620 |
+| 2b-18 JSON-only bodies | done | 50beb7f |
+| 2b-19 performance (+ thumbnail sketch, shape export fix) | done | fdb87fe |
+| 2b-20 a11y (reduced motion, idea labels, Esc order) — Zawgyi HELD | done | c6395e4 |
+| W2 end: live collaboration no longer empties a map or undoes edits made while joining (pre-existing; #321 still open); connections e2e fixed for remembered view | done | (this commit) |
+
+## Next executable task (Wave 2)
+Wave 2 COMPLETE on branch (full e2e green: e2e-local 11, web 10, desktop 5; COMPLETION_REPORT written). STOP and ask the user: (1) merge / push / reinstall — needs the Neon `prisma migrate deploy` first (SHIP NOTE 2a-13), userData backup, mac + win pack, smoke test incl. the migration and the SHIP NOTES below; (2) add myanmar-tools (Apache-2.0) for the held Zawgyi detector (2b-20, C35-B); (3) which Wave 3 items; (4) whether the web build is in use (W-1..W-3).
+
+SHIP NOTE (W2 end): the collaboration fix (#315–#318) matters for the web deploy: the deployed web app with Liveblocks can empty or revert a map today (also on main). The desktop app has no Liveblocks and is unaffected. Still open: #321 (two tabs first-opening a brand-new room at the same instant can lose the first edit); proposed server-side seeding needs approval.
+
+SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
+
+SHIP NOTE (2b-6): in the packed app, open a note with $$ maths and confirm KaTeX's fonts load (report C17: "verify KaTeX fonts resolve in the packaged build"); the dev build loads them (woff2 200).
+
+SHIP NOTE (2b-15): Word export is broken in the installed Wave 1 app (its docx chunk fails to parse: SWC rewrote `super` under Next's default browserslist). Fixed on this branch by package.json browserslist (#273). In the packed app, export a map to Word and open it.
+
+SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in tests. In the packed app on macOS: ⌘Z / ⇧⌘Z on the canvas undo/redo once; ⌘Z, ⌘C, ⌘V, ⌘A inside a label act on the text; ⌘N makes a new map; the close button shows the dot while a label is being typed and clears after “Saved”; File ▸ Back Up Now shows “Backed up”. On Windows: Ctrl+Z / Ctrl+Y on the canvas and in a label, and the menu bar shows File/Edit/View/Window/Help.

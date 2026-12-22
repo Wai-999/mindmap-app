@@ -32,4 +32,11 @@ describe("KeyboardShortcutsDialog", () => {
     expect(screen.getByText(/Move selection to the nearest idea/i)).toBeInTheDocument();
     expect(screen.getByText(/Rename the selected idea/i)).toBeInTheDocument();
   });
+
+  it("lists Copy style and Paste style (2b-11)", () => {
+    renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    expect(screen.getByText(/Copy the selected idea's style \(Ctrl\+Alt\+C on Windows\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Paste that style onto the selected ideas/)).toBeInTheDocument();
+  });
 });
