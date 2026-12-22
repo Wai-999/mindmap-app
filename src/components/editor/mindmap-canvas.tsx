@@ -501,6 +501,11 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       isValidConnection={isValidConnection}
       connectionMode={ConnectionMode.Loose}
       deleteKeyCode={null}
+      // Layers are the person's (3-1): React Flow's lift on select would put a
+      // selected idea above every layer, so Send to back wouldn't show until it was
+      // let go. withSelectionAndDim stacks instead (stackedZ): selected above its own
+      // layer only, and the idea being dragged above all.
+      elevateNodesOnSelect={false}
       // While Space is held, a drag over an idea pans instead of moving it (a
       // draggable idea is "nopan" to React Flow).
       nodesDraggable={!readOnly && !spacePan}

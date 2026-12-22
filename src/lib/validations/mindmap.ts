@@ -83,6 +83,9 @@ export const nodeDataSchema = z.object({
   // its branch lines leave from (see lib/mindmap/edge-docking.ts). Absent on maps
   // tidied before this existed; those infer it from where the children sit.
   layout: z.enum(["LR", "TB", "radial"]).optional(),
+  // Locked (3-1): stays where it is, at its size — it can't be dragged, resized or
+  // deleted, but can still be selected, edited and styled. Copies arrive unlocked.
+  locked: z.boolean().optional(),
 });
 
 export const mindmapNodeSchema = z.object({
@@ -97,6 +100,10 @@ export const mindmapNodeSchema = z.object({
   // are. Absent = content-sized (every text node, and an image node until first resize).
   width: z.number().positive().max(10_000).optional(),
   height: z.number().positive().max(10_000).optional(),
+  // Layer (3-1): Bring to front / Send to back. React Flow's own top-level prop —
+  // higher draws above, absent = 0, ties in map order. Set only on the ideas moved,
+  // so nodes[] (the outline and export order) never changes.
+  zIndex: z.number().int().min(-1_000_000).max(1_000_000).optional(),
   data: nodeDataSchema,
 });
 

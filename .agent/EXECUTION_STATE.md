@@ -123,17 +123,18 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3w-1b a room behind the saved map no longer undoes it (found by the full web e2e) | done | b73d24d |
 | 3w-5b W-3 rate limits on the shared routes | done | 47760db |
 | 3w-5c W-3 sign-up email verification (only with SMTP set up) | done | 5887a77 |
-| 3z Zawgyi detector on paste/import (myanmar-tools 1.1.3, lazy) | done | (this commit) |
-| 3-1 C13-slim Lock + Bring to Front / Send to Back | next | |
-| 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | | |
+| 3z Zawgyi detector on paste/import (myanmar-tools 1.1.3, lazy) | done | fe77732 |
+| 3-1 C13-slim Lock + Bring to Front / Send to Back | done | (this commit) |
+| 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | next | |
 | 3-3 C12-v1 Frames | | |
 | 3-4 C11b vertical branches | | |
 
 ## Next executable task (Wave 3)
-3-1 C13-slim (approved at the end of Wave 2: "Lock + layering"): Lock and Bring to Front /
-Send to Back from the right-click menu. `data.locked` (optional), top-level `zIndex`
-(optional) — never reorder nodes[]. A locked idea stays selectable but can't be dragged,
-resized or deleted. Content stays backward compatible (only optional fields; format 1).
+3-2 C48 (approved at the end of Wave 2: "Update check + Win installer"): electron/update-check.js
+— GitHub Releases latest, compareSemver, skip prereleases and a skipped version, at most once
+per 24 h, opt-out; a toast with "Download" (no silent install: macOS needs paid signing).
+electron-builder Windows targets [nsis, zip]: per-user, Start-menu shortcut, keeps %APPDATA%
+data. Never launch the dev electron without MINDMAP_USER_DATA_DIR set to a throwaway folder.
 
 Release note for Wave 3 (DECISION_LOG #353): the hosted Postgres needs
 20261222000000_add_email_verified (with its backfill) BEFORE main is pushed.

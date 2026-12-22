@@ -1,6 +1,27 @@
 import { toast } from "sonner";
 
-import { useEditorStore } from "@/store/editor-store";
+import { useEditorStore, type DeleteResult } from "@/store/editor-store";
+
+const undoAction = { label: "Undo", onClick: () => useEditorStore.getState().undo() };
+
+/** "1 locked idea stayed" — locked ideas a delete or cut left where they are (3-1). */
+export function lockedStayed(kept: number): string {
+  return kept === 1 ? "1 locked idea stayed" : `${kept} locked ideas stayed`;
+}
+
+/**
+ * After a delete: what went, with Undo — and any locked ideas that stayed. When
+ * nothing could go, why (no Undo: nothing changed).
+ */
+function deleteToast(result: DeleteResult, deleted: string) {
+  if (result.removed === 0) {
+    if (result.kept > 0) {
+      toast(result.kept === 1 ? "It's locked — unlock it to delete it" : `${result.kept} ideas are locked — unlock them to delete them`);
+    }
+    return;
+  }
+  toast(result.kept > 0 ? `${deleted} · ${lockedStayed(result.kept)}` : deleted, { action: undoAction });
+}
 
 // Shared by the keyboard shortcut and the toolbar button so both delete paths give
 // the same "toast with Undo" affordance instead of a blocking confirm dialog — the
@@ -9,32 +30,26 @@ import { useEditorStore } from "@/store/editor-store";
 // deleted — a mindmap can hold several independent roots, so removing one doesn't
 // leave the canvas without an entry point, and even an empty canvas is a valid state
 // (the toolbar's Insert menu is the recovery path).
-export function deleteNodeWithUndo(nodeId: string, message = "Idea deleted") {
-  const store = useEditorStore.getState();
-  store.deleteNodeAndSubtree(nodeId);
-  toast(message, {
-    action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-  });
+export function deleteNodeWithUndo(nodeId: string, message = "Idea deleted"): DeleteResult {
+  const result = useEditorStore.getState().deleteNodeAndSubtree(nodeId);
+  deleteToast(result, message);
+  return result;
 }
 
 // Delete the idea(s) but keep what hangs off them: children move up a level.
-export function deleteNodesOnlyWithUndo(nodeIds: string[]) {
-  useEditorStore.getState().deleteNodesOnly(nodeIds);
-  const message = nodeIds.length === 1 ? "Idea deleted — its ideas moved up" : `${nodeIds.length} ideas deleted — their ideas moved up`;
-  toast(message, {
-    action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-  });
+export function deleteNodesOnlyWithUndo(nodeIds: string[]): DeleteResult {
+  const result = useEditorStore.getState().deleteNodesOnly(nodeIds);
+  const n = result.removed;
+  deleteToast(result, n === 1 ? "Idea deleted — its ideas moved up" : `${n} ideas deleted — their ideas moved up`);
+  return result;
 }
 
 // Every selected idea with its branch (the dock's bulk delete and the selection's
 // right-click menu).
-export function deleteSelectedWithUndo() {
-  const store = useEditorStore.getState();
-  const count = store.selectedNodeIds.length;
-  store.deleteSelectedNodes();
-  toast(count === 1 ? "Idea deleted" : `${count} ideas deleted`, {
-    action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-  });
+export function deleteSelectedWithUndo(): DeleteResult {
+  const result = useEditorStore.getState().deleteSelectedNodes();
+  deleteToast(result, result.removed === 1 ? "Idea deleted" : `${result.removed} ideas deleted`);
+  return result;
 }
 
 // Same toast-with-Undo affordance for removing a free-form link edge.

@@ -155,6 +155,17 @@ describe("outline keys", () => {
     expect(labelOf("b")).toBe("Essays");
   });
 
+  it("Backspace on an empty locked row: it stays, and so does the caret (3-1)", () => {
+    const empty = { ...node("e", "", 520, 0), data: { label: "", locked: true } };
+    load([...NODES, empty], [...EDGES, edge("b", "e")]);
+    render(<OutlineView />);
+    const row = screen.getByDisplayValue("");
+    row.focus();
+    fireEvent.keyDown(row, { key: "Backspace" });
+    expect(s().nodes.some((n) => n.id === "e")).toBe(true);
+    expect(document.activeElement).toBe(row);
+  });
+
   it("Up/Down move between rows; Cmd/Ctrl+Z undoes the map's last change", () => {
     render(<OutlineView />);
     fireEvent.focus(input("Essays"));

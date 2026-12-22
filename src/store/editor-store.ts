@@ -21,6 +21,7 @@ import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { getNodeSize } from "@/lib/mindmap/node-size";
 import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
+import { bringToFront, isLocked, keepLockedInPlace, planRemoval, sendToBack } from "@/lib/mindmap/layers";
 import { connectionBlocker, planSelectedConnections, type ConnectionBlocker } from "@/lib/mindmap/connections";
 import {
   DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT,
@@ -184,7 +185,7 @@ interface EditorState {
   // undo step. Color applies to every selected node; delete removes each node with its
   // subtree.
   updateSelectedNodesColor: (color: string) => void;
-  deleteSelectedNodes: () => void;
+  deleteSelectedNodes: () => DeleteResult;
 
   // `at` overrides the usual computed offset-from-parent position — used when a
   // child is spawned by dragging a connection out to empty canvas, so it lands where
@@ -261,10 +262,10 @@ interface EditorState {
   // node) — never applies to hierarchy edges, which only change via the structural
   // actions above.
   reconnectLinkEdge: (edgeId: string, newSource: string, newTarget: string) => void;
-  deleteNodeAndSubtree: (nodeId: string) => void;
+  deleteNodeAndSubtree: (nodeId: string) => DeleteResult;
   // Delete just these ideas; each one's children move up to its parent (or become
   // primary ideas). One undo step.
-  deleteNodesOnly: (nodeIds: string[]) => void;
+  deleteNodesOnly: (nodeIds: string[]) => DeleteResult;
   // Make `id` a child of `newParentId` — its whole branch moves to the parent's next
   // child slot — or, with null, a primary idea where it is. Refuses loops and no-ops
   // (returns false). One undo step, or none `withinDrag` (the drag already made one).
@@ -309,6 +310,11 @@ interface EditorState {
   // one undo step; each moved idea's branch goes along. False when nothing moved.
   alignSelected: (to: AlignTo) => boolean;
   distributeSelected: (axis: DistributeAxis) => boolean;
+  // Lock and layers (3-1). Each is one undo step. setLocked returns how many changed;
+  // bringToFront/sendToBack false when the ideas already are (see lib/mindmap/layers).
+  setLocked: (ids: string[], locked: boolean) => number;
+  bringToFront: (ids: string[]) => boolean;
+  sendToBack: (ids: string[]) => boolean;
   // Wholesale swap for import — unlike loadMindmap, this is a real edit: it commits
   // history (so import is one Undo away) and marks the canvas dirty for autosave,
   // rather than treating the new content as "just synced from the server."
@@ -557,6 +563,13 @@ export type PasteResult =
   | { ok: true; topIds: string[]; idMap: Map<string, string>; parentId: string | null; files: { attachmentId: string; nodeId: string }[] }
   | { ok: false; reason: "read-only" | "nothing" | "too-many" };
 
+/** What a delete did: the chosen ideas that went, and locked ideas that stayed (3-1). */
+export interface DeleteResult {
+  removed: number;
+  kept: number;
+}
+const NOTHING_DELETED: DeleteResult = { removed: 0, kept: 0 };
+
 const DUPLICATE_GAP = 40;
 const PASTE_NUDGE = 24;
 
@@ -608,19 +621,50 @@ function applyHistorySnapshot(
 
 // Arrange (2b-10): the selected ideas that are showing move where `plan` puts them,
 // their branches along with them, as one undo step (applyLayout).
+// Bring to front / Send to back (3-1): the new layers as one undo step.
+function setLayers(layers: Record<string, number> | null): boolean {
+  const state = useEditorStore.getState();
+  if (state.readOnly || !layers) return false;
+  commitHistory(state.nodes, state.edges);
+  useEditorStore.setState((s) => ({
+    nodes: s.nodes.map((n) => (n.id in layers ? { ...n, zIndex: layers[n.id] } : n)),
+    dirty: true,
+    revision: s.revision + 1,
+  }));
+  return true;
+}
+
 function arrangeSelected(plan: (nodes: MindmapNode[], ids: string[]) => Positions): boolean {
   const { nodes, edges, selectedNodeIds, readOnly, applyLayout } = useEditorStore.getState();
   if (readOnly) return false;
   const hidden = getHiddenIds(nodes, edges);
   const ids = selectedNodeIds.filter((id) => !hidden.has(id));
-  const moved = plan(nodes, ids);
+  const locked = new Set(nodes.filter(isLocked).map((n) => n.id));
+  // A locked idea still counts for where the others line up — it just doesn't move.
+  const moved = Object.fromEntries(Object.entries(plan(nodes, ids)).filter(([id]) => !locked.has(id)));
   if (Object.keys(moved).length === 0) return false;
   applyLayout(withBranches(nodes, edges, ids, moved));
   return true;
 }
 
+// 3-1: a locked idea keeps its place and size whatever an edit does around it. Every
+// action's `set` goes through this; only those that swap the whole content (load,
+// undo/redo, import, a collaborator's edit) write with `rawSet`.
+type EditorSet = (partial: Partial<EditorState> | ((state: EditorState) => Partial<EditorState>)) => void;
+function lockGuard(rawSet: (fn: (state: EditorState) => Partial<EditorState>) => void): EditorSet {
+  return (partial) =>
+    rawSet((state) => {
+      const next = typeof partial === "function" ? partial(state) : partial;
+      if (!next.nodes || next.nodes === state.nodes) return next;
+      const nodes = keepLockedInPlace(state.nodes, next.nodes);
+      return nodes === next.nodes ? next : { ...next, nodes };
+    });
+}
+
 export const useEditorStore = create<EditorState>()(
-  subscribeWithSelector((set, get) => ({
+  subscribeWithSelector((rawSet, get) => {
+    const set = lockGuard(rawSet);
+    return {
     mindmapId: null,
     title: "Untitled Mindmap",
     nodes: [],
@@ -644,7 +688,7 @@ export const useEditorStore = create<EditorState>()(
 
     loadMindmap: ({ id, title, nodes, edges, updatedAt, readOnly = false }) => {
       useHistoryStore.getState().reset();
-      set({
+      rawSet({
         mindmapId: id,
         title,
         nodes,
@@ -725,7 +769,7 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return;
       const target = state.nodes.find((n) => n.id === id);
       const next = clampFontSize(fontSize);
-      if (!target || target.data.fontSize === next) return;
+      if (!target || isLocked(target) || target.data.fontSize === next) return;
       set((s) => ({
         nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, fontSize: next } } : n)),
         dirty: true,
@@ -737,7 +781,7 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return false;
       const target = state.nodes.find((n) => n.id === id);
-      if (!target || !canFitToText(target)) return false;
+      if (!target || isLocked(target) || !canFitToText(target)) return false;
       commitHistory(state.nodes, state.edges);
       set((s) => ({
         nodes: s.nodes.map((n) => {
@@ -1524,11 +1568,13 @@ export const useEditorStore = create<EditorState>()(
 
     deleteNodeAndSubtree: (nodeId) => {
       const state = get();
-      if (state.readOnly) return;
+      if (state.readOnly) return NOTHING_DELETED;
+      // A locked idea stays — chosen, with its branch; inside this branch, on its own.
+      const { remove: idsToRemove, removed, kept } = planRemoval(state.nodes, state.edges, [nodeId], true);
+      if (idsToRemove.size === 0) return { removed: 0, kept };
 
       commitHistory(state.nodes, state.edges);
 
-      const idsToRemove = new Set(getSubtreeIds(state.edges, nodeId));
       const survivingEdgeIds = new Set(
         state.edges
           .filter((e) => !idsToRemove.has(e.source) && !idsToRemove.has(e.target))
@@ -1550,12 +1596,15 @@ export const useEditorStore = create<EditorState>()(
           revision: s.revision + 1,
         };
       });
+      return { removed: removed.length, kept };
     },
 
     deleteNodesOnly: (nodeIds) => {
       const state = get();
-      const ids = new Set(nodeIds.filter((id) => state.nodes.some((n) => n.id === id)));
-      if (state.readOnly || ids.size === 0) return;
+      if (state.readOnly) return NOTHING_DELETED;
+      // Locked ideas stay (3-1).
+      const { remove: ids, kept } = planRemoval(state.nodes, state.edges, nodeIds, false);
+      if (ids.size === 0) return { removed: 0, kept };
       commitHistory(state.nodes, state.edges);
 
       // One at a time, so a deleted idea's children climb past a deleted parent too.
@@ -1578,6 +1627,7 @@ export const useEditorStore = create<EditorState>()(
           revision: s.revision + 1,
         };
       });
+      return { removed: ids.size, kept };
     },
 
     reparentNode: (id, newParentId, options) => {
@@ -1716,28 +1766,29 @@ export const useEditorStore = create<EditorState>()(
 
     deleteSelectedNodes: () => {
       const state = get();
-      if (state.readOnly || state.selectedNodeIds.length === 0) return;
-
-      commitHistory(state.nodes, state.edges);
+      if (state.readOnly || state.selectedNodeIds.length === 0) return NOTHING_DELETED;
 
       // Union of every selected node's subtree — deleting a parent already removes its
       // children, so overlapping selections collapse to the same removal set cleanly.
-      const idsToRemove = new Set<string>();
-      for (const id of state.selectedNodeIds) {
-        for (const sub of getSubtreeIds(state.edges, id)) idsToRemove.add(sub);
-      }
+      // Locked ideas stay, and stay selected (3-1).
+      const { remove: idsToRemove, removed, kept } = planRemoval(state.nodes, state.edges, state.selectedNodeIds, true);
+      if (idsToRemove.size === 0) return { removed: 0, kept };
 
+      commitHistory(state.nodes, state.edges);
+
+      const remainingSelected = state.selectedNodeIds.filter((id) => !idsToRemove.has(id));
       set((s) => ({
         nodes: s.nodes.filter((n) => !idsToRemove.has(n.id)),
         edges: s.edges.filter((e) => !idsToRemove.has(e.source) && !idsToRemove.has(e.target)),
-        selectedNodeIds: [],
-        selectedNodeId: null,
+        selectedNodeIds: remainingSelected,
+        selectedNodeId: remainingSelected.length > 0 ? remainingSelected[remainingSelected.length - 1] : null,
         editingNodeId: s.editingNodeId && idsToRemove.has(s.editingNodeId) ? null : s.editingNodeId,
         inspectorNodeId: s.inspectorNodeId && idsToRemove.has(s.inspectorNodeId) ? null : s.inspectorNodeId,
         focusedNodeId: s.focusedNodeId && idsToRemove.has(s.focusedNodeId) ? null : s.focusedNodeId,
         dirty: true,
         revision: s.revision + 1,
       }));
+      return { removed: removed.length, kept };
     },
 
     duplicateSubtree: (nodeId) => {
@@ -1900,12 +1951,38 @@ export const useEditorStore = create<EditorState>()(
     alignSelected: (to) => arrangeSelected((nodes, ids) => alignPositions(nodes, ids, to)),
     distributeSelected: (axis) => arrangeSelected((nodes, ids) => distributePositions(nodes, ids, axis)),
 
+    setLocked: (ids, locked) => {
+      const state = get();
+      if (state.readOnly) return 0;
+      const chosen = new Set(ids);
+      const changing = state.nodes.filter((n) => chosen.has(n.id) && isLocked(n) !== locked);
+      if (changing.length === 0) return 0;
+      const changingIds = new Set(changing.map((n) => n.id));
+
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: s.nodes.map((n) => {
+          if (!changingIds.has(n.id)) return n;
+          const data = { ...n.data };
+          if (locked) data.locked = true;
+          else delete data.locked; // unlocked reads as never locked
+          return { ...n, data };
+        }),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return changing.length;
+    },
+
+    bringToFront: (ids) => setLayers(bringToFront(get().nodes, ids)),
+    sendToBack: (ids) => setLayers(sendToBack(get().nodes, ids)),
+
     replaceContent: (nodes, edges, title) => {
       const state = get();
       if (state.readOnly) return;
       commitHistory(state.nodes, state.edges);
 
-      set((s) => ({
+      rawSet((s) => ({
         nodes,
         edges,
         title: title || s.title,
@@ -1930,7 +2007,7 @@ export const useEditorStore = create<EditorState>()(
       if (!state.readOnly) useHistoryStore.getState().reset();
 
       const stillExists = (id: string | null) => id !== null && nodes.some((n) => n.id === id);
-      set((s) => {
+      rawSet((s) => {
         const survivingSelected = s.selectedNodeIds.filter((id) => nodes.some((n) => n.id === id));
         return {
           nodes,
@@ -1960,7 +2037,7 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return;
       const restored = useHistoryStore.getState().undo({ nodes: state.nodes, edges: state.edges, title: state.title });
       if (!restored) return;
-      set(applyHistorySnapshot(restored, state));
+      rawSet(applyHistorySnapshot(restored, state));
     },
 
     redo: () => {
@@ -1968,7 +2045,7 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return;
       const restored = useHistoryStore.getState().redo({ nodes: state.nodes, edges: state.edges, title: state.title });
       if (!restored) return;
-      set(applyHistorySnapshot(restored, state));
+      rawSet(applyHistorySnapshot(restored, state));
     },
 
     setAttachments: (attachments) => set({ attachments }),
@@ -1988,5 +2065,6 @@ export const useEditorStore = create<EditorState>()(
       })),
 
     markSaveError: () => set({ saveStatus: "error" }),
-  })),
+    };
+  }),
 );

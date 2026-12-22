@@ -103,11 +103,18 @@ export function sketchMap(
   // (the full drawing has the cards' shadows to show them).
   const hairline = 1 / (k * plan.zoom);
 
-  // Lines first: they run under the ideas, as on the canvas. A deep copy keeps the
-  // live order, so the n-th line of one is the n-th of the other.
+  // Stacked as on the canvas (3-1): ideas by layer, then page order; lines under the
+  // ideas, except those sent behind them (below layer 0). A deep copy keeps the live
+  // order, so the n-th line or idea of one is the n-th of the other.
+  const liveNodes = live.querySelectorAll<HTMLElement>(".react-flow__node");
+  const copyNodes = copy.querySelectorAll<HTMLElement>(".react-flow__node");
+  const layerOf = (i: number) => parseInt(liveNodes[i].style.zIndex, 10) || 0;
+  const stacked = [...liveNodes.keys()].sort((a, b) => layerOf(a) - layerOf(b) || a - b);
+  const behindLines = stacked.filter((i) => layerOf(i) < 0);
+
   const livePaths = live.querySelectorAll<SVGPathElement>(".react-flow__edge-path");
   const copyPaths = copy.querySelectorAll<SVGPathElement>(".react-flow__edge-path");
-  livePaths.forEach((path, i) => {
+  const drawLine = (path: SVGPathElement, i: number) => {
     const look = copyPaths[i];
     const d = path.getAttribute("d");
     if (!look || !d || !kept(path, live)) return;
@@ -118,12 +125,10 @@ export function sketchMap(
     ctx.lineWidth = Math.max(parseFloat(style.strokeWidth) || 1, hairline);
     ctx.setLineDash(dashes(style.strokeDasharray));
     ctx.stroke(new Path2D(d));
-  });
-  ctx.setLineDash([]);
+  };
 
-  const liveNodes = live.querySelectorAll<HTMLElement>(".react-flow__node");
-  const copyNodes = copy.querySelectorAll<HTMLElement>(".react-flow__node");
-  liveNodes.forEach((node, i) => {
+  const drawIdea = (i: number) => {
+    const node = liveNodes[i];
     const look = copyNodes[i];
     const at = parseTranslate(node.style.transform);
     const width = node.offsetWidth;
@@ -184,7 +189,12 @@ export function sketchMap(
     ctx.globalAlpha = alpha * 0.35;
     ctx.fillStyle = visible(style.color) ? style.color : "#0f172a";
     ctx.fillRect(at.x + left, at.y + (height - bar) / 2, right - left, bar);
-  });
+  };
+
+  behindLines.forEach(drawIdea);
+  livePaths.forEach(drawLine);
+  ctx.setLineDash([]);
+  stacked.slice(behindLines.length).forEach(drawIdea);
 
   return canvas.toDataURL(options.format === "png" ? "image/png" : "image/jpeg", options.quality);
 }

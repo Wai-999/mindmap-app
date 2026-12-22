@@ -35,6 +35,7 @@ import {
   ALL_DIRECTIONS,
   CollapseToggle,
   InfoButton,
+  LockBadge,
   SideAddButtons,
   directionOfPosition,
   useNodeHover,
@@ -270,6 +271,8 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   const fileOnly = useEditorStore((s) => ownNode(s, id)?.data.fileOnly ?? false);
   const textOnly = useEditorStore((s) => ownNode(s, id)?.data.textOnly ?? false);
   const sticky = useEditorStore((s) => ownNode(s, id)?.data.sticky ?? false);
+  // Locked (3-1): no resize corners; a lock badge beside (i) that unlocks.
+  const locked = useEditorStore((s) => ownNode(s, id)?.data.locked ?? false);
   // Bold and alignment (2b-7): absent keeps each kind's own look.
   const bold = useEditorStore((s) => ownNode(s, id)?.data.bold);
   const align = useEditorStore((s) => ownNode(s, id)?.data.align);
@@ -450,6 +453,13 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   const renderChrome = (directions: readonly AddDirection[]) => (
     <>
       <InfoButton visible={selected} atBottom={knot === "up"} onOpen={() => setInspectorNode(id)} />
+      {locked && !readOnly && (
+        <LockBadge
+          visible={selected}
+          atBottom={knot === "up"}
+          onUnlock={() => useEditorStore.getState().setLocked([id], false)}
+        />
+      )}
       {knot && (
         <CollapseToggle
           side={knot}
@@ -530,7 +540,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
             intercept a corner drag (starting a new connection instead of resizing).
             Handles are enlarged and given a high z-index for the same reason: the
             default 5px handle is too easily covered by the 10px-thick strips. */}
-        {selected && !readOnly && (
+        {selected && !readOnly && !locked && (
           <CornerResizeHandles
             color={color ?? "var(--primary)"}
             keepAspectRatio
@@ -648,7 +658,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         )}
         {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} className="absolute top-full left-0 mt-1" />}
         {renderChrome(ALL_DIRECTIONS)}
-        {selected && !readOnly && (
+        {selected && !readOnly && !locked && (
           <CornerResizeHandles
             color={color ?? "var(--primary)"}
             keepAspectRatio
@@ -758,7 +768,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         )}
         {task && <TaskCheck nodeId={id} task={task} readOnly={readOnly} onPaper className="absolute bottom-2 left-3" />}
         {renderChrome(ALL_DIRECTIONS)}
-        {selected && !readOnly && (
+        {selected && !readOnly && !locked && (
           <CornerResizeHandles
             color={textColor}
             minWidth={100}
@@ -974,7 +984,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
           intercept a corner drag as a new connection instead of a resize). Like
           Freeform's corner, the card keeps its proportions and its text scales
           with it (2b-8); "Fit to text" lets it wrap its text again. */}
-      {selected && !readOnly && (
+      {selected && !readOnly && !locked && (
         <CornerResizeHandles
           color={color ?? "var(--primary)"}
           keepAspectRatio

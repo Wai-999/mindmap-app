@@ -65,13 +65,16 @@ export function expandSelection(edges: MindmapEdge[], selectedIds: string[]): Se
 }
 
 function plainNode(n: MindmapNode): MindmapNode {
+  // Copies arrive unlocked, on the default layer (3-1): they're made to be moved.
+  const data = { ...n.data };
+  delete data.locked;
   return {
     id: n.id,
     type: "mindmapNode",
     position: { x: n.position.x, y: n.position.y },
     ...(n.width !== undefined ? { width: n.width } : {}),
     ...(n.height !== undefined ? { height: n.height } : {}),
-    data: { ...n.data },
+    data,
   };
 }
 

@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
-import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
 import { forceSave } from "@/store/autosave";
-import { deleteNodeWithUndo, deleteNodesOnlyWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import {
+  deleteNodeWithUndo,
+  deleteNodesOnlyWithUndo,
+  deleteSelectedWithUndo,
+  removeLinkEdgeWithUndo,
+} from "@/lib/mindmap/delete-with-undo";
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { useFindStore } from "@/store/find-store";
@@ -225,16 +229,12 @@ export function useKeyboardShortcuts(endpoint: string) {
         if (visibleSelection.length !== store.selectedNodeIds.length) {
           store.setSelectedNodeIds(visibleSelection);
         }
-        const count = visibleSelection.length;
         // Cmd/Ctrl+Delete: only these ideas go; what hangs off them moves up.
         if (isMod) {
           deleteNodesOnlyWithUndo(visibleSelection);
           return;
         }
-        useEditorStore.getState().deleteSelectedNodes();
-        toast(`${count} ideas deleted`, {
-          action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-        });
+        deleteSelectedWithUndo();
         return;
       }
 
