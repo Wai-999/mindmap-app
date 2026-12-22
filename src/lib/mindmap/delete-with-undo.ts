@@ -30,9 +30,11 @@ function deleteToast(result: DeleteResult, deleted: string) {
 // deleted — a mindmap can hold several independent roots, so removing one doesn't
 // leave the canvas without an entry point, and even an empty canvas is a valid state
 // (the toolbar's Insert menu is the recovery path).
-export function deleteNodeWithUndo(nodeId: string, message = "Idea deleted"): DeleteResult {
+export function deleteNodeWithUndo(nodeId: string, message?: string): DeleteResult {
+  // A frame (3-3) goes on its own: the ideas in it were never part of it.
+  const frame = useEditorStore.getState().nodes.find((n) => n.id === nodeId)?.data.frame === true;
   const result = useEditorStore.getState().deleteNodeAndSubtree(nodeId);
-  deleteToast(result, message);
+  deleteToast(result, message ?? (frame ? "Frame deleted — its ideas stay" : "Idea deleted"));
   return result;
 }
 

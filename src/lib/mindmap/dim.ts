@@ -7,6 +7,8 @@
 // Focus wins where both apply.
 
 import type { MindmapNode } from "@/types/mindmap";
+import { frameZ } from "@/lib/mindmap/frames";
+import { getNodeSize } from "@/lib/mindmap/node-size";
 
 export const FOCUS_DIM = 0.12;
 export const FIND_DIM = 0.25;
@@ -44,6 +46,11 @@ export function edgeDim(source: string, target: string, focused: Ids, found: Ids
  * multi-drag moves the whole set together), fade what focus or Find leave out, keep a
  * locked idea from being dragged and stack ideas by layer (3-1, see stackedZ).
  * Untouched nodes are returned as they are, so React Flow can skip them.
+ *
+ * A frame (3-3) is drawn in its own band under everything (frameZ) — also while it's
+ * dragged, so it never covers what it carries — and only its title, edge and corners
+ * take the pointer (FrameNode turns them back on): a press anywhere else inside it
+ * pans or selects on the canvas, or reaches the ideas in it.
  */
 export function withSelectionAndDim(
   nodes: MindmapNode[],
@@ -55,6 +62,16 @@ export function withSelectionAndDim(
     const isSelected = selected.has(n.id);
     const dim = nodeDim(n.id, focused, found);
     const locked = n.data.locked === true;
+    if (n.data.frame === true) {
+      const { width, height } = getNodeSize(n);
+      return {
+        ...n,
+        selected: isSelected,
+        style: { ...n.style, opacity: dim?.opacity, pointerEvents: "none" },
+        zIndex: frameZ(width, height, isSelected),
+        ...(locked ? { draggable: false } : {}),
+      };
+    }
     const lifted = n.dragging === true;
     if (!isSelected && !dim && !n.selected && !n.style?.opacity && !locked && !lifted && !n.zIndex) return n;
     return {

@@ -45,8 +45,8 @@ export function reparentEdges(edges: MindmapEdge[], id: string, newParentId: str
 
 /**
  * Where the dragged idea's centre is, the idea under it that it would join — never
- * itself, one of its own descendants, or the parent it already has. The last match
- * wins, as it's drawn on top.
+ * itself, one of its own descendants, the parent it already has, or a frame (3-3: an
+ * idea dropped in a frame is just in it). The last match wins, as it's drawn on top.
  */
 export function findDropTarget(
   nodes: MindmapNode[],
@@ -59,7 +59,7 @@ export function findDropTarget(
   const currentParent = getParentId(edges, draggedId);
   let hit: string | null = null;
   for (const n of nodes) {
-    if (excluded.has(n.id) || hidden.has(n.id) || n.id === currentParent) continue;
+    if (excluded.has(n.id) || hidden.has(n.id) || n.id === currentParent || n.data.frame) continue;
     const { width, height } = getNodeSize(n);
     if (centre.x >= n.position.x && centre.x <= n.position.x + width && centre.y >= n.position.y && centre.y <= n.position.y + height) {
       hit = n.id;

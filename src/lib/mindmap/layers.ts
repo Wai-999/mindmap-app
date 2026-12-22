@@ -48,7 +48,9 @@ const below = (a: Stacked, b: Stacked) => layer(a.node) - layer(b.node) || a.ind
 
 function split(nodes: MindmapNode[], ids: string[]) {
   const chosen = new Set(ids);
-  const stacked = nodes.map((node, index) => ({ node, index }));
+  // Frames (3-3) have their own place under every idea (frameZ): never moved by these,
+  // and never what an idea is put above or below.
+  const stacked = nodes.map((node, index) => ({ node, index })).filter((s) => s.node.data.frame !== true);
   // Their own order among themselves stays.
   const mine = stacked.filter((s) => chosen.has(s.node.id)).sort(below);
   const others = stacked.filter((s) => !chosen.has(s.node.id)).sort(below);
@@ -92,6 +94,8 @@ export interface Removal {
 export function planRemoval(nodes: MindmapNode[], edges: MindmapEdge[], ids: string[], withBranches: boolean): Removal {
   const locked = new Set(nodes.filter(isLocked).map((n) => n.id));
   const exists = new Set(nodes.map((n) => n.id));
+  // A frame (3-3) goes on its own: anything an older build hung off it stays.
+  const frames = new Set(nodes.filter((n) => n.data.frame === true).map((n) => n.id));
   const remove = new Set<string>();
   const spared = new Set<string>();
   const removed: string[] = [];
@@ -102,7 +106,7 @@ export function planRemoval(nodes: MindmapNode[], edges: MindmapEdge[], ids: str
       continue;
     }
     removed.push(id);
-    for (const sub of withBranches ? getSubtreeIds(edges, id) : [id]) {
+    for (const sub of withBranches && !frames.has(id) ? getSubtreeIds(edges, id) : [id]) {
       if (locked.has(sub)) spared.add(sub);
       else remove.add(sub);
     }

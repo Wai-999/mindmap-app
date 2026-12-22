@@ -19,6 +19,7 @@ import {
   Maximize,
   Paintbrush,
   PaintRoller,
+  Pencil,
   Plus,
   Scissors,
   SendToBack,
@@ -62,6 +63,7 @@ import { shortLabel } from "@/lib/mindmap/node-label";
 import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { motionMs } from "@/lib/motion";
 import { bringToFront, isLocked, sendToBack } from "@/lib/mindmap/layers";
+import { isFrame } from "@/lib/mindmap/frames";
 
 // Right-click menus on the canvas (2b-4): an idea, a selection of several, or empty
 // canvas. Every entry is an action the app already has (toolbar, idea menu, keys),
@@ -265,12 +267,60 @@ function LockAndLayerItems({ ids }: { ids: string[] }) {
   );
 }
 
+// A frame's menu (3-3): it's a region, not an idea — no branches, lines, layers or
+// details; deleting it leaves the ideas in it where they are.
+function FrameItems({ id, endpoint }: { id: string; endpoint: string | undefined }) {
+  const node = useEditorStore((s) => s.nodes.find((n) => n.id === id));
+  const readOnly = useEditorStore((s) => s.readOnly);
+  if (!node) return null;
+  const store = useEditorStore.getState;
+  const locked = isLocked(node);
+  return (
+    <>
+      <ContextMenuLabel>{shortLabel(node, 32)}</ContextMenuLabel>
+      {!readOnly && (
+        <ContextMenuItem onSelect={() => store().setEditingNode(id)}>
+          <Pencil /> Rename <Shortcut>F2</Shortcut>
+        </ContextMenuItem>
+      )}
+      <ContextMenuSeparator />
+      <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste={false} cut={!locked} />
+      {!readOnly && <StyleItems copy />}
+      {!readOnly && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => store().setLocked([id], !locked)}>
+            {locked ? (
+              <>
+                <LockOpen /> Unlock
+              </>
+            ) : (
+              <>
+                <Lock /> Lock
+              </>
+            )}
+          </ContextMenuItem>
+        </>
+      )}
+      {!readOnly && !locked && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onSelect={() => deleteNodeWithUndo(id)}>
+            <Trash2 /> Delete frame <Shortcut>Del</Shortcut>
+          </ContextMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
 function IdeaItems({ id, endpoint }: { id: string; endpoint: string | undefined }) {
   const node = useEditorStore((s) => s.nodes.find((n) => n.id === id));
   const readOnly = useEditorStore((s) => s.readOnly);
   const hasParent = useEditorStore((s) => s.edges.some((e) => e.target === id && isHierarchyEdge(e)));
   const hasChildren = useEditorStore((s) => s.edges.some((e) => e.source === id && isHierarchyEdge(e)));
   if (!node) return null;
+  if (isFrame(node)) return <FrameItems id={id} endpoint={endpoint} />;
   const store = useEditorStore.getState;
   const mod = modKeyLabel();
   // A locked idea can't be resized or deleted: those entries wait until it's unlocked.

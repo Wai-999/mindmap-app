@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { myanmarTextProps } from "@/lib/i18n/script";
 import { useFitFontSize } from "@/components/editor/nodes/use-fit-font-size";
 import { EditableLabel } from "@/components/editor/nodes/editable-label";
+import { FrameNode } from "@/components/editor/nodes/frame-node";
 import { useResizeText } from "@/components/editor/nodes/use-resize-text";
 import { deleteNodeWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { getPrimaryFanSide } from "@/lib/mindmap/edge-docking";
@@ -997,4 +998,10 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   );
 }
 
-export const MindmapNode = memo(MindmapNodeImpl);
+// A frame (3-3) has its own small component (frame-node.tsx); everything else is an idea.
+function MindmapNodeOrFrame(props: NodeProps<MindmapNodeType>) {
+  const frame = useEditorStore((s) => ownNode(s, props.id)?.data.frame === true);
+  return frame ? <FrameNode {...props} /> : <MindmapNodeImpl {...props} />;
+}
+
+export const MindmapNode = memo(MindmapNodeOrFrame);

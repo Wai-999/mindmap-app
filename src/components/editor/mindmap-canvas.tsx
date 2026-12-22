@@ -41,6 +41,7 @@ import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/l
 import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolbar";
 import { revealCenter } from "@/lib/mindmap/reveal";
 import { dragFollowers, findDropTarget } from "@/lib/mindmap/structure";
+import { frameContents, isFrame } from "@/lib/mindmap/frames";
 import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from "@/lib/mindmap/viewport-memory";
@@ -50,7 +51,8 @@ import { cn } from "@/lib/utils";
 import { motionMs } from "@/lib/motion";
 
 // What a drag in progress carries along (2a-8): the dragged idea's unselected
-// descendants and where everything started, so each frame sets them to start + delta.
+// descendants — and a dragged frame's contents with their branches (3-3) — and where
+// everything started, so each animation frame sets them to start + delta.
 type DragSession = {
   anchorId: string;
   anchorStart: { x: number; y: number };
@@ -76,6 +78,8 @@ const edgeTypes = { mindmapEdge: MindmapEdge };
 // One function for the life of the app (2b-19): a new one each render made the
 // overview map redraw every idea's dot on every change.
 function miniMapNodeColor(n: MindmapNodeType): string {
+  // A frame (3-3) is a faint region, so the ideas in it still show.
+  if (n.data.frame) return "rgba(148, 163, 184, 0.18)";
   return n.data.color ?? "#94a3b8";
 }
 
@@ -158,21 +162,30 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       commitBeforeDrag(); // the drag's one undo step (followers + any re-parent ride on it)
       if (readOnly) return;
       const { nodes: all, edges: allEdges } = useEditorStore.getState();
-      // Alt/Option-drag moves just the idea, leaving its branch where it is.
-      const followerIds = event.altKey ? [] : dragFollowers(allEdges, dragged.map((n) => n.id));
+      // Alt/Option-drag moves just the idea (or the frame), leaving its branch (or what's
+      // in it) where it is. A dragged frame carries what's in it, each with its branch;
+      // each rides along once, whichever way it's reached.
+      const draggedIds = dragged.map((n) => n.id);
+      const shown = flowStore.getState().nodeLookup;
+      let followerIds: string[] = [];
+      if (!event.altKey) {
+        // Only what shows: a folded idea rides along with the idea it's folded into.
+        const carried = frameContents(all.filter((n) => shown.has(n.id)), draggedIds);
+        followerIds = [...new Set([...carried, ...dragFollowers(allEdges, [...draggedIds, ...carried])])];
+      }
       const byId = new Map(all.map((n) => [n.id, n]));
       const followerStart: DragSession["followerStart"] = {};
       for (const id of followerIds) {
         const n = byId.get(id);
         if (n) followerStart[id] = { ...n.position };
       }
-      const shown = flowStore.getState().nodeLookup;
       dragRef.current = {
         anchorId: node.id,
         anchorStart: { ...node.position },
         followerStart,
         hidden: new Set(all.filter((n) => !shown.has(n.id)).map((n) => n.id)),
-        single: dragged.length === 1,
+        // A frame is never dropped "under" an idea.
+        single: dragged.length === 1 && !isFrame(node),
         frame: null,
         lastDelta: { x: 0, y: 0 },
       };

@@ -10,6 +10,7 @@ import { deleteNodeWithUndo, deleteNodesOnlyWithUndo } from "@/lib/mindmap/delet
 import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { NODE_SWATCHES } from "@/lib/mindmap/defaults";
 import { canFitToText } from "@/lib/mindmap/node-style";
+import { DRAGGING_Z } from "@/lib/mindmap/dim";
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
 import { NodeShapePicker } from "@/components/editor/nodes/node-shape-picker";
 import { NodeTextSizePicker } from "@/components/editor/nodes/node-text-size-picker";
@@ -35,6 +36,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+
+// Above every idea (stackedZ keeps them within ±2,000,001), under a dragged one.
+const FRAME_PILL_Z = DRAGGING_Z - 1;
 
 // The pill floats this far from the idea (screen px). It grows with zoom past 100%
 // because the idea's own "+" buttons (36–44 canvas px out) grow with it.
@@ -151,6 +155,10 @@ export function SelectionMiniToolbar() {
       offset={offset}
       align={align}
       className="nodrag nopan nowheel"
+      // NodeToolbar stacks itself just above its node: for a frame (3-3), drawn far
+      // below everything, that would be under the canvas itself, out of reach. A
+      // frame's pill goes above every idea instead (still under an idea being dragged).
+      style={kind === "frame" ? { zIndex: FRAME_PILL_Z } : undefined}
     >
       <div
         ref={barRef}

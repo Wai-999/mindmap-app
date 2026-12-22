@@ -12,9 +12,11 @@ export type BreadthAxis = "x" | "y";
 /** Clear space between two unrelated trees' boxes. */
 export const FOREST_GAP = 80;
 
-/** Sticky notes, bare text, images and files: things people place freely. */
+/** Sticky notes, bare text, images, files and frames (3-3): things people place freely. */
 export function isFreeItem(node: MindmapNode): boolean {
-  return Boolean(node.data.sticky || node.data.textOnly || node.data.imageOnly || node.data.fileOnly);
+  return Boolean(
+    node.data.sticky || node.data.textOnly || node.data.imageOnly || node.data.fileOnly || node.data.frame,
+  );
 }
 
 export interface RootGroups {

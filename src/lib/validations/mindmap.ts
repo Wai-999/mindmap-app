@@ -86,6 +86,10 @@ export const nodeDataSchema = z.object({
   // Locked (3-1): stays where it is, at its size — it can't be dragged, resized or
   // deleted, but can still be selected, edited and styled. Copies arrive unlocked.
   locked: z.boolean().optional(),
+  // A frame (3-3): a titled, tinted region behind ideas (title in `label`, tint in
+  // `color`, size in width/height); never part of the tree. See lib/mindmap/frames.ts.
+  // Older builds keep it (data passes through) and draw a large card.
+  frame: z.boolean().optional(),
 });
 
 export const mindmapNodeSchema = z.object({

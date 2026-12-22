@@ -125,17 +125,18 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3w-5c W-3 sign-up email verification (only with SMTP set up) | done | 5887a77 |
 | 3z Zawgyi detector on paste/import (myanmar-tools 1.1.3, lazy) | done | fe77732 |
 | 3-1 C13-slim Lock + Bring to Front / Send to Back | done | bb98952 |
-| 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | done | (this commit) |
-| 3-3 C12-v1 Frames | next | |
-| 3-4 C11b vertical branches | | |
+| 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | done | 427034e |
+| 3-3 C12-v1 Frames | done | (this commit) |
+| 3-4 C11b vertical branches | next | |
 
 ## Next executable task (Wave 3)
-3-3 C12-v1 Frames (approved at the end of Wave 2: "Frames"; report line 1370): optional
-nodeDataSchema.frame {tint?} and frameId; the frame drawn behind its members (derived layer —
-must fit 3-1's stacking: 2 × layer, +1 selected), a click-through interior; moving a frame
-moves its members (no double move in a multi-drag); Insert ▸ Frame (and ⌘⌥G); every
-getRootNodes consumer leaves frames out (outline, walk-tree, colour, keyboard). Lock (3-1)
-and delete rules apply to frames too. Tests: membership, move delta, undo.
+3-4 C11b vertical branches (approved at the end of Wave 2: "Vertical branches"; report line
+1368; D3 default kept "first/last child now, vertical branches later"): optional
+nodeDataSchema.branch 'up' | 'down'; branch-side adds up/down (a stored value wins, legacy
+geometry otherwise); the layout composes top-to-bottom fans above and below the root after the
+left/right groups; adding up/down from a ROOT grows a vertical branch. Must fit 3-3: frames
+are never roots or branches. Accept: legacy maps lay out identically; an up subtree lies
+entirely above the root. Tests: layout snapshots, round trip, duplicate, undo.
 
 The NSIS installer (3-2) is configured but not built: its first build downloads the NSIS
 toolchain — ask with the release (#369). No GitHub Release exists yet (#370).

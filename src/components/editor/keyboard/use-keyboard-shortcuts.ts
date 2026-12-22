@@ -11,6 +11,7 @@ import {
   removeLinkEdgeWithUndo,
 } from "@/lib/mindmap/delete-with-undo";
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
+import { isFrame } from "@/lib/mindmap/frames";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { useFindStore } from "@/store/find-store";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
@@ -173,6 +174,14 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
+      // Cmd/Ctrl+Alt+G puts a frame around the selected ideas, or an empty one where the
+      // pointer last was (3-3). keyOf: Option turns G into "©" on a Mac.
+      if (isMod && e.altKey && !e.shiftKey && !editing && key === "g") {
+        e.preventDefault();
+        store.addFrame();
+        return;
+      }
+
       // Shift+Tab is the browser's "focus previous control" — leave it alone rather
       // than treating it as Tab (which would add a child).
       if (e.key === "Tab" && e.shiftKey) return;
@@ -260,7 +269,10 @@ export function useKeyboardShortcuts(endpoint: string) {
 
         const { nodes: visible } = filterVisible(store.nodes, store.edges, hiddenIds);
         const focusedSet = getFocusedSubtree(store.edges, store.focusedNodeId);
-        const navigable = focusedSet ? visible.filter((n) => focusedSet.has(n.id)) : visible;
+        // Arrows go from idea to idea: a frame (3-3) is only ever where they start from.
+        const navigable = (focusedSet ? visible.filter((n) => focusedSet.has(n.id)) : visible).filter(
+          (n) => !isFrame(n) || n.id === store.selectedNodeId,
+        );
 
         if (!store.selectedNodeId) {
           // Cold start — nothing selected yet, so there's no origin point to

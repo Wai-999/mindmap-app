@@ -8,6 +8,8 @@ import type { MindmapNode, MindmapNodeData } from "@/types/mindmap";
 
 export function ideaAriaLabel(data: MindmapNodeData): string {
   const text = data.label.replace(/\s+/g, " ").trim();
+  // A frame (3-3) is read as one, with its title if it has one.
+  if (data.frame) return [text ? `Frame: ${text}` : "Frame", data.locked && "locked"].filter(Boolean).join(", ");
   const name = text || (data.imageOnly ? "Picture" : data.fileOnly ? "File" : "Untitled idea");
   const parts = [data.icon ? `${data.icon} ${name}` : name];
   if (data.sticky) parts.push("sticky note");
@@ -28,7 +30,8 @@ export function withAriaLabels(nodes: MindmapNode[]): MindmapNode[] {
   return nodes.map((node) => {
     let out = labelled.get(node);
     if (!out) {
-      out = { ...node, ariaLabel: ideaAriaLabel(node.data), domAttributes: { "aria-roledescription": "idea" } };
+      const role = node.data.frame ? "frame" : "idea";
+      out = { ...node, ariaLabel: ideaAriaLabel(node.data), domAttributes: { "aria-roledescription": role } };
       labelled.set(node, out);
     }
     return out;

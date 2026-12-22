@@ -17,6 +17,8 @@ export const STYLE_KEYS_BY_KIND: Record<NodeKind, readonly StyleKey[]> = {
   // Only their branch lines' colour: the S/M/L size of a picture is its width.
   image: ["color"],
   file: ["color"],
+  // A frame's tint (3-3).
+  frame: ["color"],
 };
 
 export type StyleValues = Partial<Pick<MindmapNodeData, StyleKey>>;

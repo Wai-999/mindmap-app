@@ -22,6 +22,8 @@ import { getNodeSize } from "@/lib/mindmap/node-size";
 import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
 import { bringToFront, isLocked, keepLockedInPlace, planRemoval, sendToBack } from "@/lib/mindmap/layers";
+import { FRAME_DEFAULT_SIZE, FRAME_MAX_SIDE, frameAround, isFrame } from "@/lib/mindmap/frames";
+
 import { connectionBlocker, planSelectedConnections, type ConnectionBlocker } from "@/lib/mindmap/connections";
 import {
   DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT,
@@ -253,6 +255,9 @@ interface EditorState {
   // A standalone shape (Insert ▸ Shapes): a parentless idea in that shape, centred
   // on the point, selected and ready to type into. "rounded" is the plain card.
   addShapeNode: (shape: NodeShape, at?: { x: number; y: number }) => string | null;
+  // Insert ▸ Frame / ⌘⌥G (3-3): a frame around the selected ideas, or an empty one
+  // centred on `at` when nothing is selected — its title open for typing.
+  addFrame: (at?: { x: number; y: number }) => string | null;
   removeLinkEdge: (edgeId: string) => void;
   // Changes how a link looks (2b-1): its label, arrowheads, solid/dashed line,
   // colour. A key set to undefined (or an empty label) goes back to the default.
@@ -638,7 +643,9 @@ function arrangeSelected(plan: (nodes: MindmapNode[], ids: string[]) => Position
   const { nodes, edges, selectedNodeIds, readOnly, applyLayout } = useEditorStore.getState();
   if (readOnly) return false;
   const hidden = getHiddenIds(nodes, edges);
-  const ids = selectedNodeIds.filter((id) => !hidden.has(id));
+  // Frames (3-3) are left out: a frame lined up with ideas would leave what's in it.
+  const frames = new Set(nodes.filter(isFrame).map((n) => n.id));
+  const ids = selectedNodeIds.filter((id) => !hidden.has(id) && !frames.has(id));
   const locked = new Set(nodes.filter(isLocked).map((n) => n.id));
   // A locked idea still counts for where the others line up — it just doesn't move.
   const moved = Object.fromEntries(Object.entries(plan(nodes, ids)).filter(([id]) => !locked.has(id)));
@@ -815,7 +822,8 @@ export const useEditorStore = create<EditorState>()(
 
     startConnecting: (fromId) => {
       const state = get();
-      if (state.readOnly || !state.nodes.some((n) => n.id === fromId)) return false;
+      // A frame (3-3) has no lines.
+      if (state.readOnly || !state.nodes.some((n) => n.id === fromId && !isFrame(n))) return false;
       set({ connectFromId: fromId });
       return true;
     },
@@ -1058,7 +1066,8 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return null;
       const parent = state.nodes.find((n) => n.id === parentId);
-      if (!parent) return null;
+      // A frame (3-3) never has a branch.
+      if (!parent || isFrame(parent)) return null;
 
       commitHistory(state.nodes, state.edges);
 
@@ -1108,6 +1117,8 @@ export const useEditorStore = create<EditorState>()(
 
     addSiblingNode: (nodeId) => {
       const state = get();
+      // Enter on a frame renames it instead (the keyboard falls back to editing).
+      if (isFrame(state.nodes.find((n) => n.id === nodeId))) return null;
       const parentId = getParentId(state.edges, nodeId);
       if (!parentId) return get().addRootNode(undefined, { afterId: nodeId });
       if (!state.nodes.some((n) => n.id === nodeId)) return get().addChildNode(parentId);
@@ -1119,7 +1130,7 @@ export const useEditorStore = create<EditorState>()(
 
     insertSibling: (refId, where) => {
       const state = get();
-      if (state.readOnly) return null;
+      if (state.readOnly || isFrame(state.nodes.find((n) => n.id === refId))) return null;
       const plan = planSiblingInsert(state.nodes, state.edges, refId, where);
       if (!plan) return null;
       commitHistory(state.nodes, state.edges);
@@ -1179,7 +1190,8 @@ export const useEditorStore = create<EditorState>()(
     connectSelectedNodes: () => {
       const state = get();
       if (state.readOnly) return 0;
-      const present = new Set(state.nodes.map((n) => n.id));
+      // Frames (3-3) have no lines: the ideas chosen with them are still joined.
+      const present = new Set(state.nodes.filter((n) => !isFrame(n)).map((n) => n.id));
       const pairs = planSelectedConnections(
         state.edges,
         state.selectedNodeIds.filter((id) => present.has(id)),
@@ -1207,7 +1219,7 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return null;
       const fromNode = state.nodes.find((n) => n.id === fromNodeId);
-      if (!fromNode) return null;
+      if (!fromNode || isFrame(fromNode)) return null;
 
       commitHistory(state.nodes, state.edges);
 
@@ -1246,7 +1258,7 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return null;
       const node = state.nodes.find((n) => n.id === nodeId);
-      if (!node) return null;
+      if (!node || isFrame(node)) return null;
 
       if (direction === "left" || direction === "right") {
         // Reuses addChildNode's own side-aware placement/stacking, just forcing the
@@ -1448,12 +1460,50 @@ export const useEditorStore = create<EditorState>()(
       return id;
     },
 
+    addFrame: (at) => {
+      const state = get();
+      if (state.readOnly) return null;
+      const hidden = getHiddenIds(state.nodes, state.edges);
+      const chosen = new Set(state.selectedNodeIds);
+      const around = state.nodes.filter((n) => chosen.has(n.id) && !hidden.has(n.id));
+      const box =
+        around.length > 0
+          ? frameAround(boundsOf(around))
+          : {
+              ...standalonePosition(state.nodes, at, FRAME_DEFAULT_SIZE.width, FRAME_DEFAULT_SIZE.height),
+              ...FRAME_DEFAULT_SIZE,
+            };
+
+      commitHistory(state.nodes, state.edges);
+      const id = generateNodeId();
+      const frame: MindmapNode = {
+        id,
+        type: "mindmapNode",
+        position: { x: box.x, y: box.y },
+        // Within what a map may hold (10,000 each way).
+        width: Math.min(FRAME_MAX_SIDE, Math.round(box.width)),
+        height: Math.min(FRAME_MAX_SIDE, Math.round(box.height)),
+        data: { label: "", frame: true },
+      };
+      // First in the map: an older build, which draws in map order, puts it under the
+      // ideas instead of over them (this one draws frames under everything anyway).
+      set((s) => ({
+        nodes: [frame, ...s.nodes],
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        editingNodeId: id,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return id;
+    },
+
     addLinkEdge: (source, target, sourceHandle, targetHandle) => {
       const state = get();
       if (state.readOnly) return null;
-      if (!state.nodes.some((n) => n.id === source) || !state.nodes.some((n) => n.id === target)) {
-        return null;
-      }
+      // Both ends must be ideas: a frame (3-3) has no lines.
+      const ends = [source, target].map((id) => state.nodes.find((n) => n.id === id));
+      if (ends.some((n) => !n || isFrame(n))) return null;
       // One connection per unordered pair, regardless of kind — a second link between
       // nodes already connected (by hierarchy or an earlier link) would just overlap
       // the existing line with nothing new to show.
@@ -1526,6 +1576,7 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return;
       if (newSource === newTarget) return;
+      if ([newSource, newTarget].some((id) => isFrame(state.nodes.find((n) => n.id === id)))) return;
 
       const target = state.edges.find((e) => e.id === edgeId);
       // Same defensive guard as removeLinkEdge — reconnecting is only ever wired up
@@ -1635,6 +1686,8 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return false;
       const node = state.nodes.find((n) => n.id === id);
       if (!node || (newParentId && !state.nodes.some((n) => n.id === newParentId))) return false;
+      // A frame (3-3) is never in the tree, as a child or a parent.
+      if (isFrame(node) || isFrame(state.nodes.find((n) => n.id === newParentId))) return false;
       if (!canReparent(state.edges, id, newParentId)) return false;
       if (!options?.withinDrag) commitHistory(state.nodes, state.edges);
 

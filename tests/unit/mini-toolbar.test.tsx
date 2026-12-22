@@ -67,13 +67,15 @@ describe("what the mini-toolbar offers (toolbarItemsFor)", () => {
     text: [["textColor", "textSize"], ["lineColor", "addChild", "addSibling", "connect", "focus", "detach", "fitToText", "details", "delete"]],
     image: [["lineColor", "details"], ["addChild", "addSibling", "connect", "focus", "detach", "delete"]],
     file: [["lineColor", "details"], ["addChild", "addSibling", "connect", "focus", "detach", "delete"]],
+    // 3-3: a frame is a region — its tint and Delete; renamed from its title.
+    frame: [["color"], ["delete"]],
   };
   for (const [kind, [items, more]] of Object.entries(table)) {
     it(`${kind}`, () => expect(toolbarItemsFor(kind as NodeKind)).toEqual({ items, more }));
   }
 
-  it("every kind can still add, focus, open details and delete (all the old pill's actions)", () => {
-    for (const kind of Object.keys(table) as NodeKind[]) {
+  it("every kind of idea can still add, focus, open details and delete (all the old pill's actions)", () => {
+    for (const kind of (Object.keys(table) as NodeKind[]).filter((k) => k !== "frame")) {
       const all = new Set<string>([...toolbarItemsFor(kind).items, ...toolbarItemsFor(kind).more]);
       for (const a of ["addChild", "addSibling", "focus", "details", "delete"]) expect(all.has(a)).toBe(true);
       // and a way to set the node's own colour (fill, or its lines)
@@ -87,6 +89,9 @@ describe("what the mini-toolbar offers (toolbarItemsFor)", () => {
     expect(nodeKind({ textOnly: true })).toBe("text");
     expect(nodeKind({ imageOnly: true })).toBe("image");
     expect(nodeKind({ fileOnly: true })).toBe("file");
+    // A frame is a frame whatever else it says (3-3).
+    expect(nodeKind({ frame: true })).toBe("frame");
+    expect(nodeKind({ frame: true, sticky: true, imageOnly: true })).toBe("frame");
   });
 
   it("visible for exactly one settled selection", () => {
