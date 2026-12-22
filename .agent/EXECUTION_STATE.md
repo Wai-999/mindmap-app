@@ -127,16 +127,16 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3-1 C13-slim Lock + Bring to Front / Send to Back | done | bb98952 |
 | 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | done | 427034e |
 | 3-3 C12-v1 Frames | done | 522503c |
-| 3-4 C11b vertical branches | done | (this commit) |
+| 3-4 C11b vertical branches | done | dc43728 |
+| release prep: the desktop package leaves `.env` and the dev database out (#384) | done | 2de061e |
 
 ## Next executable task (Wave 3)
-Every approved Wave 3 item is built and the end-of-wave gate passed (TEST_RESULTS "Wave 3 end").
-Waiting on the user: approval for merge to main / push / reinstall / a GitHub release, and the
-decisions listed in the end-of-wave report (#332, the hosted-database migration first — #353,
-the NSIS toolchain download — #369, the first GitHub Release — #370).
-
-The NSIS installer (3-2) is configured but not built: its first build downloads the NSIS
-toolchain — ask with the release (#369). No GitHub Release exists yet (#370).
-
-Release note for Wave 3 (DECISION_LOG #353): the hosted Postgres needs
-20261222000000_add_email_verified (with its backfill) BEFORE main is pushed.
+Wave 3 RELEASED (user approved 2026-12-22: "Desktop + web", "Both" — Windows installer + GitHub Release; #332
+left as is): Neon migrated (emailVerified); merged to main (c15f075, --no-ff), 0.3.0 (3612d65), pushed; Vercel
+reports success; desktop 0.3.0 packed (mac dmg + win NSIS installer + win zip) with the #384 bundle check;
+smoke-tested on a read-only snapshot of the library; library backed up (manual-backups/pre-wave3-20261222-143253);
+installed and verified on the real library. GitHub Release v0.3.0: draft created (id 493642990, tag v0.3.0
+at 3612d65, notes written) but NOT published — its three files wouldn't upload (GitHub's upload server kept
+breaking the connection from this network; see COMPLETION_REPORT). Remaining: upload release/Mindmap-0.3.0-arm64.dmg,
+release/Mindmap-Setup-0.3.0.exe, release/Mindmap-0.3.0-win.zip to that draft, then publish it (not draft, not
+prerelease, latest) — already approved by the user. Any other release needs approval again.

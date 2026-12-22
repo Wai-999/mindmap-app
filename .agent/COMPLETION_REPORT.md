@@ -1,3 +1,127 @@
+# Completion report — Wave 3 + web follow-ups
+
+**Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS. Released on your approval (2026-12-22) as 0.3.0 — web and this
+Mac; the GitHub Release is still a draft (its files wouldn't upload, see "Release").**
+
+- Branch `wave-3`, from `main` @ 2da6880 (the Wave 2 release + records). Merged into `main` as c15f075;
+  version 0.3.0 is 3612d65.
+
+## What changed, in plain words
+**On the canvas**
+- **Frames** (3-3): put a frame around ideas (⌥⌘G, or right-click ▸ Frame around selection) and move them
+  together; ⌥-drag moves a frame without its ideas.
+- **Lock, and front or back** (3-1): right-click ▸ Lock keeps an idea in place — Tidy, dragging and every
+  delete leave it alone; Bring to front / Send to back choose which idea sits on top where they overlap.
+- **Branches up and down** (3-4): the main idea grows branches above and below as well as to the sides,
+  org-chart style (⌘↑ / ⌘↓ on the main idea, or drag a branch above or below it); ⇧⌘↑ / ⇧⌘↓ still add a
+  first or last branch to the list.
+- **Zawgyi becomes Unicode** (3z): Burmese pasted or imported in Zawgyi is converted, with an Undo.
+
+**Sharing and working together (web)** — 3w-1 … 3w-5c
+- Two tabs opening a new map at once can no longer lose an edit (the server fills each live room once).
+- View-only visitors see edits live; renames reach every tab and are saved; collaborators' images show.
+- Share links you can manage (retry, expiry, the full link, permission in place, revoke); open tabs follow
+  their link; saving never stops without saying so.
+- Two tabs changing the same thing at once: the second gets a clear answer, not an error.
+- A live room holding an older copy no longer undoes work saved without it.
+- Each person keeps their own colour and a readable initial (Burmese names start with their first
+  syllable); visitors see who else is there.
+- Share links are protected against floods; a refused upload says so once.
+- Where the server can send mail, new accounts confirm their email first (existing accounts count as
+  confirmed).
+
+**Desktop**
+- **Update check** (3-2): Help ▸ Check for Updates… asks GitHub now; once a day it asks by itself (Help ▸
+  Check for Updates Automatically turns that off). Download opens the installer for this computer.
+- **Windows installer** (3-2): `Mindmap-Setup-0.3.0.exe` (one click, your account only, no admin rights),
+  alongside the portable .zip.
+- The desktop app keeps everything on the computer: it no longer picks up the web app's settings, so it
+  doesn't connect to the live-collaboration service (the "Liveblocks" badge some desktop maps showed is
+  gone) or try to send mail (#384, below).
+
+## Found and fixed before release
+- **The desktop package carried the project's `.env` and the local development database** (#384). `next
+  build` copies `.env` into its standalone output, and file tracing swept in `prisma/dev.db` (14 test
+  accounts, 21 maps; Turbopack ignores the tracing excludes). The desktop server unpacked both into the
+  library folder. Fixed in the build (electron:prepare deletes them before archiving), and
+  `scripts/standalone-check.mjs` now fails the build if the archive holds any environment file, database or
+  key file — it flagged all three in the old archive and passes on every 0.3.0 package (Mac app, Windows
+  folder, Windows .zip). Installing 0.3.0 deletes the old unpacked copy (main.js re-extracts into a fresh
+  folder). The 0.1.1 and 0.2.0 packages were never uploaded anywhere (there was no GitHub Release), so as
+  far as I can tell nothing was exposed — but **if you ever copied an earlier Mindmap .dmg or .zip to
+  another computer or person, that copy contains the web app's keys; tell me and we'll change them.**
+
+## Data safety
+- Map content format unchanged (CONTENT_FORMAT_VERSION 1; only optional fields added: `locked`, `zIndex`,
+  frames, `branch`). Every existing map opens unchanged (checked by hash on your real library).
+- Database change: one nullable column, `users.emailVerified`, in both schemas with a migration in both
+  folders; the migration marks every existing account confirmed, so nobody is locked out.
+- The hosted database got the column before `main` was pushed; it holds no accounts or maps (it has been
+  empty since the data recovery — your maps were never there).
+
+## Verification
+- End-of-wave gate on dc43728 (TEST_RESULTS "Wave 3 end"): desktop suite 6, e2e-local 11, full web suite
+  11 (real Liveblocks), vitest 1834, typecheck, lint (1 earlier warning).
+- After the #384 fix (2de061e): vitest 1837 (146 files), typecheck, lint, desktop suite 6 on a bundle without
+  `.env`, e2e-local 11. `main`'s tree identical to the tested branch; typecheck on `main` after the version bump.
+- Packed 0.3.0 on a copy of your library (below).
+
+## Known limitations (none block use)
+1. A revoked share link: an honest page leaves within about a second; a tampered or offline one keeps its
+   live view until it reloads (#332 — you chose to leave it, #385).
+2. Rate limits count per server copy, so on Vercel they slow a flood rather than cap it exactly (#347; an
+   exact shared counter isn't free).
+3. Rooms filled before 3w-2 hold no title; a view-only visitor there logs one console error until a writer
+   joins (#326).
+4. Burmese initials use the first syllable rather than one letter (#335, deliberate).
+5. myanmar-tools is pinned at 1.1.3 because 1.2.0's package is broken (#354).
+6. Frames: Tidy leaves frames where they are; frames don't appear in the outline, exports or presentation;
+   no "fit frame to its ideas" (#377).
+7. The builds aren't code-signed: macOS asks once (Privacy & Security ▸ Open Anyway), Windows SmartScreen
+   once (More info ▸ Run anyway). Mac builds are Apple-silicon only.
+8. Older notes still open: the dashboard logs a hydration warning (mindmap-card.tsx:56); the minimap can sit
+   over a sticky note.
+9. No CI in the repo, so only the local runs above have checked this release.
+
+## Release (approved by you, 2026-12-22)
+- Hosted database (Neon): `prisma migrate deploy` applied `20261222000000_add_email_verified`; `migrate
+  status`: up to date; 0 accounts without the date (0 accounts in all).
+- Merged into `main` as c15f075 (a merge commit, so `git revert -m 1 c15f075` undoes all of Wave 3);
+  tree identical to the tested branch. Version 0.3.0 (3612d65).
+- Pushed `main` (`afa4727..3612d65`, which also carried the Wave 2 release record) and `wave-3`. Vercel
+  reports the Production deployment "Deployment has completed". Its address is behind Vercel's login, so I
+  couldn't load it.
+- Desktop: packed `Mindmap-0.3.0-arm64.dmg`, `Mindmap-Setup-0.3.0.exe` and `Mindmap-0.3.0-win.zip`
+  (`release/`; the first Windows installer build downloaded the NSIS toolchain, as approved). All
+  unsigned, as planned (#369).
+- Smoke test of the packed app on a read-only snapshot of your library (11 maps, 397 versions, 31
+  attachments): version 0.3.0; library upgraded (its own pre-migrate backup first, every map's content
+  unchanged, every account confirmed); no environment file, database or key in the unpacked server; dashboard
+  11 maps; a note's $$ maths rendered with KaTeX's fonts (200); Zawgyi pasted onto the canvas arrived as 2
+  Unicode ideas with "Converted from Zawgyi"; More ▸ Export ▸ Word made a valid .docx; File ▸ Back Up Now →
+  "Backed up"; Help ▸ Check for Updates… → "Mindmap is up to date"; File ▸ New Map; no console errors; no
+  live-collaboration requests; integrity ok after quitting.
+- You quit the app. Library backed up first to
+  `~/Library/Application Support/Mindmap/manual-backups/pre-wave3-20261222-143253/` (database
+  byte-identical, attachments and config identical, integrity ok, 11 maps, 397 versions, 31 attachments,
+  1 account).
+- Installed: the 0.2.0 app moved to the Trash (`Mindmap-0.2.0.app`), 0.3.0 copied to /Applications and
+  opened on your real library: upgraded (its own `backups/pre-migrate-0.3.0.db` first), integrity ok,
+  11 maps / 397 versions / 31 attachments, every map's content identical to the backup (hash), no `.env` or
+  database in its server folder. Left running.
+- GitHub Release: **not published yet.** A draft "Mindmap 0.3.0" (tag v0.3.0 at 3612d65, notes written) exists,
+  but its three files wouldn't upload: every upload to GitHub's upload server (one address, on Azure) broke
+  after ~1–34 MB with "bad record MAC" / "broken pipe" — gh over HTTP/2, curl over HTTP/1.1, rate-limited,
+  27 tries in all. Not the files: 1–50 MB random test files went through, the same sizes failed later, and
+  100 MB uploads to another service (Cloudflare) worked 3 of 3 at ~30 MB/s; GitHub's status page showed
+  no incident. So the route from this network to that one server is damaging uploads. The draft stays
+  unpublished (nothing half-done is public) until the files are in: drag them onto the draft in a browser,
+  or retry from another network. Until then the app's update check finds no release and says "up to date".
+- Not checked by me: the Windows installer and .zip on a real Windows PC (there's none here); the native
+  menu keystrokes on a real keyboard (SHIP NOTE 2b-17).
+
+---
+
 # Completion report — Wave 2 (power features)
 
 **Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS. Released on your approval (2026-12-21) as 0.2.0** — see
