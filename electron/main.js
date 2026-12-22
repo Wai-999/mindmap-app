@@ -5,7 +5,7 @@
 // Fully local/offline by design: this spawns its own Next.js server and its own
 // SQLite database file on the user's own machine (see ensureFirstRunSetup below) —
 // no account or data is shared with any other install or the hosted web deployment.
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net: electronNet, screen, session, shell, utilityProcess } = require("electron");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const net = require("node:net");
@@ -24,6 +24,7 @@ const {
   isAppSender,
 } = require("./desktop-utils");
 const { migrateDatabase, MigrationError } = require("./migrate");
+const { fetchLatestRelease, isCheckDue, isReleaseUrl, pickUpdate } = require("./update-check");
 
 const CONFIG_ENV_TEMPLATE = `# Optional settings for Mindmap. Uncomment and fill in any of these, then quit and
 # reopen the app, to enable the matching feature. Leave everything commented to run
@@ -553,14 +554,148 @@ async function backUpNow() {
   }
 }
 
-function setAppMenu() {
-  const template = appMenuTemplate(process.platform, {
-    newMap: () => sendMenuCommand("new-map"),
-    keyboardShortcuts: () => sendMenuCommand("shortcuts"),
-    backUpNow: () => void backUpNow(),
-    showBackups: () => void openFolder(backupsDir()),
-    openDataFolder: () => void openFolder(app.getPath("userData")),
+// ── Update check (3-2; the rules are in update-check.js) ─────────────────────────
+
+// The update on offer: its version and where to download it. The page only ever
+// learns the version; its Download asks this process to open the link checked here.
+let offeredUpdate = null;
+let updateTimer = null;
+let checkingNow = false;
+const FIRST_UPDATE_CHECK_MS = 15_000;
+const UPDATE_TICK_MS = 60 * 60 * 1000;
+
+function updateSettings() {
+  return readConfig(app.getPath("userData")).updates ?? {};
+}
+
+// Best effort: a full or read-only disk only means asking again sooner.
+function saveUpdateSettings(changes) {
+  try {
+    const dir = app.getPath("userData");
+    fs.mkdirSync(dir, { recursive: true });
+    const config = readConfig(dir);
+    writeConfig(dir, { ...config, updates: { ...(config.updates ?? {}), ...changes } });
+  } catch {
+    // Nothing else depends on it.
+  }
+}
+
+// Through Chromium's network stack, so a system proxy is used as in a browser.
+function fetchRelease() {
+  return fetchLatestRelease((url, init) => electronNet.fetch(url, init));
+}
+
+function findUpdate(release, skippedVersion) {
+  return pickUpdate(release, {
+    currentVersion: app.getVersion(),
+    skippedVersion,
+    platform: process.platform,
+    arch: process.arch,
   });
+}
+
+async function openUpdateDownload() {
+  if (!offeredUpdate || !isReleaseUrl(offeredUpdate.url)) return;
+  try {
+    await shell.openExternal(offeredUpdate.url);
+  } catch {
+    // No browser to open it in; the Help menu can show the offer again.
+  }
+}
+
+function skipOfferedUpdate() {
+  if (!offeredUpdate) return;
+  saveUpdateSettings({ skippedVersion: offeredUpdate.version });
+  offeredUpdate = null;
+}
+
+// Once a day, by itself: a newer version is offered in the page (a toast with
+// Download). Offline or unreachable, it quietly tries again within the hour.
+async function automaticUpdateCheck() {
+  const settings = updateSettings();
+  if (checkingNow || !isCheckDue(settings, Date.now())) return;
+  try {
+    const release = await fetchRelease();
+    saveUpdateSettings({ lastCheckedAt: Date.now() });
+    const update = release ? findUpdate(release, settings.skippedVersion ?? null) : null;
+    if (!update) return;
+    offeredUpdate = update;
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:update", { version: update.version });
+  } catch {
+    // Asked again at the next tick.
+  }
+}
+
+function scheduleUpdateChecks() {
+  // Only the installed app: a development or test run never asks GitHub by itself.
+  if (updateTimer || !app.isPackaged || process.env.MINDMAP_NO_UPDATE_CHECK) return;
+  setTimeout(() => void automaticUpdateCheck(), FIRST_UPDATE_CHECK_MS);
+  updateTimer = setInterval(() => void automaticUpdateCheck(), UPDATE_TICK_MS);
+}
+
+// Help ▸ Check for Updates…: asks now — a skipped version is offered again — and
+// always says how it went.
+async function checkForUpdatesNow() {
+  if (checkingNow) return;
+  checkingNow = true;
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  const show = (box) => (win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box));
+  try {
+    let release;
+    try {
+      release = await fetchRelease();
+    } catch {
+      await show({
+        type: "warning",
+        message: "Couldn't check for updates",
+        detail: "Check your internet connection, then try again.",
+        buttons: ["OK"],
+      });
+      return;
+    }
+    saveUpdateSettings({ lastCheckedAt: Date.now() });
+    const update = release ? findUpdate(release, null) : null;
+    if (!update) {
+      await show({
+        type: "info",
+        message: "Mindmap is up to date",
+        detail: `${app.getVersion()} is the newest version.`,
+        buttons: ["OK"],
+      });
+      return;
+    }
+    offeredUpdate = update;
+    const { response } = await show({
+      type: "info",
+      message: `Mindmap ${update.version} is available`,
+      detail:
+        `You have ${app.getVersion()}. Download it and install it the way you installed this one — ` +
+        "your mind maps stay as they are.",
+      buttons: ["Download", "Later", "Skip This Version"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) await openUpdateDownload();
+    if (response === 2) skipOfferedUpdate();
+  } finally {
+    checkingNow = false;
+  }
+}
+
+function setAppMenu() {
+  const template = appMenuTemplate(
+    process.platform,
+    {
+      newMap: () => sendMenuCommand("new-map"),
+      keyboardShortcuts: () => sendMenuCommand("shortcuts"),
+      backUpNow: () => void backUpNow(),
+      showBackups: () => void openFolder(backupsDir()),
+      openDataFolder: () => void openFolder(app.getPath("userData")),
+      checkForUpdates: () => void checkForUpdatesNow(),
+      setAutomaticUpdates: (on) => saveUpdateSettings({ automatic: on === true }),
+    },
+    { automaticUpdates: updateSettings().automatic !== false },
+  );
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -701,6 +836,7 @@ async function createWindow() {
     watchServer(server, userDataDir);
     scheduleBackups();
     await win.loadURL(server.origin);
+    scheduleUpdateChecks();
   } catch (err) {
     if (err instanceof MigrationError) {
       showMigrationError(userDataDir, err);
@@ -757,6 +893,14 @@ if (!gotLock) {
     if (process.platform !== "darwin" || !isAppSender(event.senderFrame?.url, appOrigin)) return;
     const target = BrowserWindow.fromWebContents(event.sender);
     if (target && !target.isDestroyed()) target.setDocumentEdited(edited === true);
+  });
+
+  // The page's update toast (3-2): Download / Skip this version. Only the app's own page.
+  ipcMain.on("desktop:update-download", (event) => {
+    if (isAppSender(event.senderFrame?.url, appOrigin)) void openUpdateDownload();
+  });
+  ipcMain.on("desktop:update-skip", (event) => {
+    if (isAppSender(event.senderFrame?.url, appOrigin)) skipOfferedUpdate();
   });
 
   app.whenReady().then(() => {

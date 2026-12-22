@@ -4,6 +4,9 @@ export {};
 
 export type DesktopServerStatus = "restarting" | "ready" | "failed";
 export type DesktopMenuCommand = "new-map" | "shortcuts";
+export interface DesktopUpdate {
+  version: string;
+}
 
 declare global {
   interface Window {
@@ -16,6 +19,12 @@ declare global {
       onMenuCommand?: (listener: (command: DesktopMenuCommand) => void) => () => void;
       /** Unsaved changes in the open map (the macOS close button's dot). Absent in older builds. */
       setDocumentEdited?: (edited: boolean) => void;
+      /** A newer Mindmap is out (3-2). Returns an unsubscribe. Absent in older builds. */
+      onUpdateAvailable?: (listener: (update: DesktopUpdate) => void) => () => void;
+      /** Opens the newer version's download in the browser. */
+      downloadUpdate?: () => void;
+      /** Don't offer this version again. */
+      skipUpdate?: () => void;
     };
   }
 }
