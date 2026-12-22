@@ -190,6 +190,20 @@
   cursor: grabbing;
 }
 
+/* 2b-20: less motion when the system asks for it (see lib/motion.ts for the canvas's
+   own camera glides). Near-zero rather than none, so menus that wait for an
+   animation's end to close still get that event. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

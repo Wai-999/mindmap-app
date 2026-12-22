@@ -125,6 +125,11 @@ export function NodeInspectorPanel({ endpoint }: NodeInspectorPanelProps) {
               onChange={(e) => setNoteDraft(e.target.value)}
               onBlur={() => updateNodeNote(nodeId, noteDraft)}
               onKeyDown={(e) => {
+                // Esc leaves the note (saving it, on blur); the next Esc closes the panel (2b-20).
+                if (e.key === "Escape" && !isComposingKey(e.nativeEvent)) {
+                  e.currentTarget.blur();
+                  return;
+                }
                 // ⌘B / ⌘I (Ctrl on Windows), on any keyboard layout.
                 if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || isComposingKey(e.nativeEvent)) return;
                 const key = keyOf(e.nativeEvent);

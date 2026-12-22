@@ -20,6 +20,7 @@ import { computeRadialLayout } from "@/lib/mindmap/layout-radial";
 import { collapseAllIds, expandAllIds } from "@/lib/mindmap/collapse-all";
 import { setSnapToGrid, useSnapToGrid } from "@/components/editor/use-snap-to-grid";
 import type { NodePositions } from "@/lib/mindmap/layout-tree";
+import { motionMs } from "@/lib/motion";
 
 /**
  * Expand all / Collapse all (2b-9) over the map, or the focused branch in focus mode.
@@ -52,7 +53,7 @@ export function LayoutMenu() {
 
   function runLayout(compute: () => NodePositions, mode: "LR" | "TB" | "radial") {
     applyLayout(compute(), mode);
-    requestAnimationFrame(() => void fitView({ duration: 300, padding: 0.2 }));
+    requestAnimationFrame(() => void fitView({ duration: motionMs(300), padding: 0.2 }));
   }
 
   // Local: no fitView (the user is looking at this branch) and no change to the

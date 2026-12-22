@@ -35,7 +35,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },
   { keys: ["⌘", "Delete"], description: "Delete only the idea — its ideas move up (Ctrl on Windows)" },
   { keys: ["⌥", "drag"], description: "Move an idea without its branch (Alt on Windows)" },
-  { keys: ["Esc"], description: "Deselect, or step out of Find or focus mode" },
+  { keys: ["Esc"], description: "Step out of Find, the details panel or focus mode, then deselect" },
   { keys: ["⌥", "F10"], description: "Go to the selected idea's toolbar (Alt+F10 on Windows)" },
   { keys: ["Right-click"], description: "Actions for an idea, a selection, a link or empty canvas" },
   { keys: ["⇧", "1"], description: "Show all the ideas" },

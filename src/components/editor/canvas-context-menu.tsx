@@ -56,6 +56,7 @@ import { ARRANGE_GROUPS, useShowingSelectedCount } from "@/components/editor/too
 import { deleteNodesOnlyWithUndo, deleteNodeWithUndo, deleteSelectedWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
+import { motionMs } from "@/lib/motion";
 
 // Right-click menus on the canvas (2b-4): an idea, a selection of several, or empty
 // canvas. Every entry is an action the app already has (toolbar, idea menu, keys),
@@ -366,7 +367,7 @@ function CanvasItems({ at, endpoint }: { at: { x: number; y: number }; endpoint:
       <ContextMenuItem onSelect={() => store().selectAll()}>
         <SquareDashedMousePointer /> Select all <Shortcut>{mod}A</Shortcut>
       </ContextMenuItem>
-      <ContextMenuItem onSelect={() => void fitView({ duration: 300, padding: 0.2 })}>
+      <ContextMenuItem onSelect={() => void fitView({ duration: motionMs(300), padding: 0.2 })}>
         <Maximize /> Fit to content <Shortcut>{shiftKeyLabel()}1</Shortcut>
       </ContextMenuItem>
     </>

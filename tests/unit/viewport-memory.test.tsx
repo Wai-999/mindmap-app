@@ -169,6 +169,17 @@ describe("⇧1 / ⇧2 on the canvas", () => {
     expect(rf.fitView).toHaveBeenLastCalledWith({ duration: 300, padding: 0.2, nodes: [{ id: "a" }, { id: "b" }] });
   });
 
+  it("with less motion asked for, it jumps instead of gliding (2b-20)", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)", media: query }));
+    try {
+      renderHook(() => useZoomToListener());
+      act(() => void window.dispatchEvent(new CustomEvent(ZOOM_TO_EVENT, { detail: null })));
+      expect(rf.fitView).toHaveBeenLastCalledWith({ duration: 0, padding: 0.2 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("stops listening when the canvas goes (Outline view)", () => {
     const { unmount } = renderHook(() => useZoomToListener());
     unmount();

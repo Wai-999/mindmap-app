@@ -81,11 +81,11 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-16 dashboard + tags | done | 05cb9a8 |
 | 2b-17 desktop menu | done | dd36620 |
 | 2b-18 JSON-only bodies | done | 50beb7f |
-| 2b-19 performance (+ thumbnail sketch, shape export fix) | done | (this commit) |
-| 2b-20 | pending | |
+| 2b-19 performance (+ thumbnail sketch, shape export fix) | done | fdb87fe |
+| 2b-20 a11y (reduced motion, idea labels, Esc order) — Zawgyi HELD | done | (this commit) |
 
 ## Next executable task (Wave 2)
-2b-20 A11y + Zawgyi (C37-A, C35-B): global prefers-reduced-motion block; computed ariaLabel per node in displayNodes (keep node identity stable — 2b-19); Esc closes the inspector first. HELD for approval: the Zawgyi detector needs myanmar-tools (Apache-2.0), which is not on Wave 2's allowed-dependency list — ask at the end of Wave 2.
+End of Wave 2: full e2e (e2e-local + e2e-desktop after `npm run electron:prepare`, then `npx prisma generate` and the postgresql check), COMPLETION_REPORT, then STOP and ask the user: (1) merge / push / reinstall — needs the Neon `prisma migrate deploy` first (SHIP NOTE 2a-13), userData backup, mac + win pack, smoke test incl. the migration and the SHIP NOTES below; (2) add myanmar-tools (Apache-2.0) for the held Zawgyi detector (2b-20, C35-B); (3) which Wave 3 items; (4) whether the web build is in use (W-1..W-3).
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 

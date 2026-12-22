@@ -32,6 +32,7 @@ import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { collapsedIds, getHiddenIdsUnder, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { withSelectionAndDim } from "@/lib/mindmap/dim";
+import { withAriaLabels } from "@/lib/mindmap/aria";
 import { activeFindQuery, findMatchSet, useFindStore } from "@/store/find-store";
 import { canDropOnCanvas } from "@/lib/mindmap/paste-text";
 import { pasteForeign } from "@/components/editor/keyboard/use-clipboard";
@@ -46,6 +47,7 @@ import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from "@/lib/mindmap/viewport-memory"
 import { useSpacePan, useViewportMemory, useZoomToListener } from "@/components/editor/use-canvas-view";
 import { SNAP_GRID, useSnapToGrid } from "@/components/editor/use-snap-to-grid";
 import { cn } from "@/lib/utils";
+import { motionMs } from "@/lib/motion";
 
 // What a drag in progress carries along (2a-8): the dragged idea's unselected
 // descendants and where everything started, so each frame sets them to start + delta.
@@ -140,7 +142,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       const coverRight = panel && canvas ? Math.max(0, canvas.right - panel.left) : 0;
       const coverTop = bar && canvas ? Math.max(0, bar.bottom - canvas.top) : 0;
       const center = revealCenter(boxes, viewport, { width, height }, { right: coverRight, top: coverTop });
-      if (center) void setCenter(center.x, center.y, { zoom: viewport.zoom, duration: 300 });
+      if (center) void setCenter(center.x, center.y, { zoom: viewport.zoom, duration: motionMs(300) });
     };
     frame = requestAnimationFrame(reveal);
     return () => cancelAnimationFrame(frame);
@@ -300,6 +302,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   // node.selected (so multi-drag moves the whole set together), and fade what focus
   // mode or Find leave out (lib/mindmap/dim.ts). focusedSet is the isolated node's
   // hierarchy subtree; foundSet the ideas matching Find.
+  // Spoken labels (2b-20), cached per idea object: only ideas that changed get new ones.
+  const labelledNodes = useMemo(() => withAriaLabels(baseNodes), [baseNodes]);
   const displayNodes = useMemo(() => {
     const selectedSet = new Set(selectedNodeIds);
     // Full store edges (not the collapse-filtered baseEdges) so the focused subtree is
@@ -307,8 +311,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
     // themselves (see mindmap-edge.tsx reading the same cached set) — only nodes need
     // their style set here.
     const focusedSet = getFocusedSubtree(edges, focusedNodeId);
-    return withSelectionAndDim(baseNodes, selectedSet, focusedSet, findMatchSet(nodes, findQuery));
-  }, [baseNodes, nodes, edges, selectedNodeIds, focusedNodeId, findQuery]);
+    return withSelectionAndDim(labelledNodes, selectedSet, focusedSet, findMatchSet(nodes, findQuery));
+  }, [labelledNodes, nodes, edges, selectedNodeIds, focusedNodeId, findQuery]);
 
   const handleConnect = useCallback(
     (connection: Connection) => {

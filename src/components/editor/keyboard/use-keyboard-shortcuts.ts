@@ -57,6 +57,19 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA";
 }
 
+// Esc steps back out one thing at a time: connect mode, then Find, the inspector (2b-20),
+// focus mode. None of them changes the map, so this also works on view-only maps.
+// Returns false when there's nothing to step out of (Esc then lets go of the selection).
+function stepOut(store: ReturnType<typeof useEditorStore.getState>): boolean {
+  const find = useFindStore.getState();
+  if (store.connectFromId) store.cancelConnecting();
+  else if (find.open) find.closeFind();
+  else if (store.inspectorNodeId) store.setInspectorNode(null);
+  else if (store.focusedNodeId) store.setFocusedNode(null);
+  else return false;
+  return true;
+}
+
 // endpoint is the full PATCH URL (owner route or a share-link route when editing
 // through a share link) — forwarded to forceSave for Cmd+S.
 export function useKeyboardShortcuts(endpoint: string) {
@@ -98,11 +111,9 @@ export function useKeyboardShortcuts(endpoint: string) {
         useFindStore.getState().step(e.shiftKey ? -1 : 1);
         return;
       }
-      // Escape on the canvas closes Find before anything else it would do.
-      if (e.key === "Escape" && !editing && !store.connectFromId && useFindStore.getState().open) {
-        useFindStore.getState().closeFind();
-        return;
-      }
+      // Escape steps back out of connect mode, Find, the inspector or focus mode first
+      // (stepOut) — also on view-only maps; only then (below) does it let go of the selection.
+      if (e.key === "Escape" && !editing && stepOut(store)) return;
 
       // Cmd/Ctrl+A selects every idea that's showing — also on view-only maps, so
       // they can be copied. (Copy/cut/paste themselves: see use-clipboard.ts.)
@@ -137,17 +148,8 @@ export function useKeyboardShortcuts(endpoint: string) {
 
       if (editing) return;
 
-      // Escape steps back out: first connect mode, then Find (above), then focus mode,
-      // else the selection.
+      // Escape with nothing left to step out of (above) lets go of the selection.
       if (e.key === "Escape") {
-        if (store.connectFromId) {
-          store.cancelConnecting();
-          return;
-        }
-        if (store.focusedNodeId) {
-          store.setFocusedNode(null);
-          return;
-        }
         if (store.selectedNodeIds.length > 0 || store.selectedEdgeId) {
           store.selectNode(null);
           return;
@@ -330,10 +332,23 @@ export function useKeyboardShortcuts(endpoint: string) {
       handleKeyDown(e);
     }
 
+    // Esc on an idea or inside one (ⓘ, the fold knob): React Flow takes it as "unselect
+    // this idea", before handleKeyDown hears it. When Esc is first stepping out of
+    // something else — connect mode, Find, the inspector, focus mode (2b-20) — that step
+    // runs here instead and the selection stays for the next Esc. (Lines can't take
+    // focus: edgesFocusable is off.)
+    function handleEscapeOnElement(e: KeyboardEvent) {
+      if (e.key !== "Escape" || !(e.target instanceof Element) || !e.target.closest(".react-flow__node")) return;
+      if (shouldIgnoreShortcut(e) || isEditableTarget(e.target)) return;
+      if (stepOut(useEditorStore.getState())) e.stopPropagation();
+    }
+
     window.addEventListener("keydown", handleFocusedNodeArrow, true);
+    window.addEventListener("keydown", handleEscapeOnElement, true);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleFocusedNodeArrow, true);
+      window.removeEventListener("keydown", handleEscapeOnElement, true);
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [endpoint]);

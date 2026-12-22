@@ -72,6 +72,27 @@ function renderCanvas() {
   );
 }
 
+describe("what a screen reader hears (2b-20)", () => {
+  it("each idea on the canvas is an “idea” with its own label", () => {
+    renderCanvas();
+    const at = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"]`)!;
+    expect(at("ခရီး").getAttribute("aria-label")).toBe("ခရီး");
+    expect(at("Budget").getAttribute("aria-label")).toBe("Budget, folded");
+    expect(at("Visa").getAttribute("aria-roledescription")).toBe("idea");
+  });
+
+  it("moving one idea hands React Flow the same objects for the others", () => {
+    renderCanvas();
+    const before = flow().nodes as MindmapNode[];
+    moveVisa(300);
+    const after = flow().nodes as MindmapNode[];
+    const byId = (list: MindmapNode[], id: string) => list.find((n) => n.id === id);
+    expect(byId(after, "ခရီး")).toBe(byId(before, "ခရီး"));
+    expect(byId(after, "Visa")).not.toBe(byId(before, "Visa"));
+    expect(byId(after, "Visa")!.ariaLabel).toBe("Visa");
+  });
+});
+
 const moveVisa = (x: number) =>
   act(() => {
     const s = useEditorStore.getState();

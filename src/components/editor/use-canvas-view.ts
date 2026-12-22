@@ -6,6 +6,7 @@ import { useNodesInitialized, useReactFlow, useStoreApi, type OnMoveEnd } from "
 import { useEditorStore } from "@/store/editor-store";
 import { readSavedView, saveView, viewShowsAny } from "@/lib/mindmap/viewport-memory";
 import { isCanvasScope, isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
+import { motionMs } from "@/lib/motion";
 
 // Getting around the canvas (2b-9).
 
@@ -20,7 +21,7 @@ export function useZoomToListener() {
   useEffect(() => {
     function onZoomTo(e: Event) {
       const ids = (e as CustomEvent<string[] | null>).detail;
-      void fitView({ duration: 300, padding: 0.2, ...(ids ? { nodes: ids.map((id) => ({ id })) } : {}) });
+      void fitView({ duration: motionMs(300), padding: 0.2, ...(ids ? { nodes: ids.map((id) => ({ id })) } : {}) });
     }
     window.addEventListener(ZOOM_TO_EVENT, onZoomTo);
     return () => window.removeEventListener(ZOOM_TO_EVENT, onZoomTo);
