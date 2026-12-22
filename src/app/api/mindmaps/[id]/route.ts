@@ -9,6 +9,9 @@ import { updateMindmapSchema } from "@/lib/validations/mindmap";
 import { decodeContent, decodeErrorMessage, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
 import { applyMindmapUpdate } from "@/lib/mindmap/update-content";
 import { deleteMindmapForever } from "@/lib/mindmap/trash";
+import { getLiveblocksClient, isLiveblocksConfigured } from "@/lib/liveblocks/config";
+import { mindmapRoomId } from "@/lib/liveblocks/room-id";
+import { setRoomTitle } from "@/lib/liveblocks/room-title";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -63,6 +66,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         content: result.content,
         updatedAt: result.updatedAt,
       });
+    }
+
+    // A rename on its own (the dashboard's Rename; the editor always saves the canvas
+    // with it): the map's live room keeps its own copy of the title, which the next tab
+    // to open the map would otherwise take — and save back over this one.
+    const { title, content } = parsed.data;
+    if (title !== undefined && content === undefined && title !== mindmap.title && isLiveblocksConfigured()) {
+      await setRoomTitle(getLiveblocksClient(), mindmapRoomId(id), title);
     }
 
     return jsonOk({ updatedAt: result.updatedAt });

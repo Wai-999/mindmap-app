@@ -11,15 +11,17 @@ import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 
 type RoomStorageClient = Pick<Liveblocks, "initializeStorageDocument" | "getOrCreateRoom">;
 type StorageDocument = Parameters<Liveblocks["initializeStorageDocument"]>[1];
+/** What a room holds: the map's ideas, lines and title (liveblocks-store's storageMapping). */
+export type RoomContent = { nodes: MindmapNode[]; edges: MindmapEdge[]; title: string };
 
 /**
  * The room's storage exactly as @liveblocks/zustand builds it from these lists: the
  * same call it makes (reconcilePartially on the root), so every idea is the same tree
  * of LiveObjects and LiveLists the tabs would have made — later edits stay per idea.
  */
-export function roomDocument(content: { nodes: MindmapNode[]; edges: MindmapEdge[] }): StorageDocument {
+export function roomDocument(content: RoomContent): StorageDocument {
   const root = new LiveObject<LsonObject>({});
-  root.reconcilePartially({ nodes: content.nodes, edges: content.edges } as unknown as JsonObject);
+  root.reconcilePartially({ nodes: content.nodes, edges: content.edges, title: content.title } as unknown as JsonObject);
   return toPlainLson(root) as StorageDocument;
 }
 
@@ -54,7 +56,7 @@ export type FillResult = "filled" | "already" | "failed";
 export async function fillRoomOnce(
   client: RoomStorageClient,
   roomId: string,
-  content: { nodes: MindmapNode[]; edges: MindmapEdge[] },
+  content: RoomContent,
   { timeoutMs = 4000 }: { timeoutMs?: number } = {},
 ): Promise<FillResult> {
   if (filled.has(roomId)) return "already";

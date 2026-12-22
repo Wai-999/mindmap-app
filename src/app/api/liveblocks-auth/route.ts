@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
   // Content the editor can't open (saved by a newer version) is left to the tabs, which
   // won't open it either.
   const content = decodeOrNull(mindmap.content);
-  if (content) await fillRoomOnce(liveblocks, room, content);
+  if (content) await fillRoomOnce(liveblocks, room, { nodes: content.nodes, edges: content.edges, title: mindmap.title });
 
   const liveblocksSession = liveblocks.prepareSession(userId);
   liveblocksSession.allow(

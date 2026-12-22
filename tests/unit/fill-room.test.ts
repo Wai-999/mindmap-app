@@ -11,6 +11,7 @@ const nodes = [
   { id: "n1", type: "mindmapNode", position: { x: 300, y: -40 }, data: { label: "ဗီဇာ Visa", task: { done: false } } },
 ] as unknown as MindmapNode[];
 const edges = [{ id: "e1", type: "mindmapEdge", source: "root", target: "n1", data: { kind: "link", label: "needs" } }] as unknown as MindmapEdge[];
+const title = "ခရီးစဉ် Trip plan";
 
 type Plain = { liveblocksType?: string; data?: unknown } | unknown;
 /** Liveblocks' plain storage format back to JSON — what a tab's toJSON() would give. */
@@ -25,12 +26,14 @@ function toJson(value: Plain): unknown {
 
 describe("the room's storage, built as @liveblocks/zustand builds it", () => {
   it("every list a LiveList, every object a LiveObject — so later edits stay per idea", () => {
-    const doc = roomDocument({ nodes, edges }) as unknown as {
+    const doc = roomDocument({ nodes, edges, title }) as unknown as {
       liveblocksType: string;
       data: { nodes: { liveblocksType: string; data: { liveblocksType: string; data: Record<string, { liveblocksType?: string }> }[] }; edges: { liveblocksType: string } };
     };
     expect(doc.liveblocksType).toBe("LiveObject");
-    expect(Object.keys(doc.data)).toEqual(["nodes", "edges"]);
+    // The keys liveblocks-store keeps in the room (its storageMapping), the title a plain string.
+    expect(Object.keys(doc.data)).toEqual(["nodes", "edges", "title"]);
+    expect((doc.data as unknown as { title: unknown }).title).toBe(title);
     expect(doc.data.nodes.liveblocksType).toBe("LiveList");
     expect(doc.data.edges.liveblocksType).toBe("LiveList");
     const root = doc.data.nodes.data[0];
@@ -40,9 +43,9 @@ describe("the room's storage, built as @liveblocks/zustand builds it", () => {
     expect((root.data.data as unknown as { data: { tags: { liveblocksType: string } } }).data.tags.liveblocksType).toBe("LiveList");
   });
 
-  it("holds exactly the map — Burmese as written, nulls kept, missing fields left out", () => {
-    expect(toJson(roomDocument({ nodes, edges }))).toEqual(JSON.parse(JSON.stringify({ nodes, edges })));
-    expect(toJson(roomDocument({ nodes: [], edges: [] }))).toEqual({ nodes: [], edges: [] });
+  it("holds exactly the map and its title — Burmese as written, nulls kept, missing fields left out", () => {
+    expect(toJson(roomDocument({ nodes, edges, title }))).toEqual(JSON.parse(JSON.stringify({ nodes, edges, title })));
+    expect(toJson(roomDocument({ nodes: [], edges: [], title: "" }))).toEqual({ nodes: [], edges: [], title: "" });
   });
 });
 
@@ -60,7 +63,7 @@ function fakeClient() {
 }
 const ROOM = "mindmap:m1";
 const run = (client: ReturnType<typeof fakeClient>, room = ROOM, timeoutMs?: number) =>
-  fillRoomOnce(client as never, room, { nodes, edges }, timeoutMs ? { timeoutMs } : {});
+  fillRoomOnce(client as never, room, { nodes, edges, title }, timeoutMs ? { timeoutMs } : {});
 
 describe("fillRoomOnce", () => {
   let warn: ReturnType<typeof vi.spyOn>;
@@ -76,7 +79,7 @@ describe("fillRoomOnce", () => {
     expect(client.initializeStorageDocument).toHaveBeenCalledTimes(1);
     const [room, doc, opts] = client.initializeStorageDocument.mock.calls[0] as [string, unknown, { signal: AbortSignal }];
     expect(room).toBe(ROOM);
-    expect(doc).toEqual(roomDocument({ nodes, edges }));
+    expect(doc).toEqual(roomDocument({ nodes, edges, title }));
     expect(opts.signal).toBeInstanceOf(AbortSignal);
     expect(client.getOrCreateRoom).not.toHaveBeenCalled();
     expect(await run(client)).toBe("already");

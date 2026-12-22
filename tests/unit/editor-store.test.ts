@@ -185,10 +185,20 @@ describe("editor-store applyRemoteContent (Liveblocks bridge)", () => {
     expect(useEditorStore.getState().selectedNodeId).toBe("root");
   });
 
-  it("does nothing when read-only", () => {
+  // 3w-2: a view-only visitor used to keep the map as it was when they opened it.
+  it("a view-only visitor sees it live — but nothing of it is theirs to save or undo", () => {
     load([makeNode("root")], [], true);
-    useEditorStore.getState().applyRemoteContent([makeNode("root"), makeNode("a")], []);
-    expect(useEditorStore.getState().nodes).toHaveLength(1);
+    useEditorStore.getState().selectNode("root");
+    const before = useEditorStore.getState().revision;
+    useEditorStore.getState().applyRemoteContent([makeNode("root"), makeNode("a")], [makeEdge("root", "a")]);
+    const state = useEditorStore.getState();
+    expect(state.nodes.map((n) => n.id)).toEqual(["root", "a"]);
+    expect(state.edges).toHaveLength(1);
+    expect(state.dirty).toBe(false);
+    expect(state.revision).toBe(before);
+    expect(state.readOnly).toBe(true);
+    useEditorStore.getState().applyRemoteContent([makeNode("other")], []);
+    expect(useEditorStore.getState().selectedNodeId).toBeNull();
   });
 
   // Regression test for a real bug: every entry already in the undo stack predates
@@ -210,6 +220,52 @@ describe("editor-store applyRemoteContent (Liveblocks bridge)", () => {
     // point the peer's edit merged in and destroying "fromPeer".
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().nodes.map((n) => n.id)).toContain("fromPeer");
+  });
+});
+
+describe("editor-store applyRemoteTitle (a collaborator's rename, 3w-2)", () => {
+  beforeEach(() => {
+    load([makeNode("root")], []);
+    useHistoryStore.getState().reset();
+  });
+
+  it("shows it and saves it here (this tab may be the one that saves), without an undo step", () => {
+    const before = useEditorStore.getState().revision;
+    useEditorStore.getState().applyRemoteTitle("ခရီးစဉ် Trip");
+    const state = useEditorStore.getState();
+    expect(state.title).toBe("ခရီးစဉ် Trip");
+    expect(state.dirty).toBe(true);
+    expect(state.revision).toBe(before + 1);
+    expect(useHistoryStore.getState().past).toEqual([]);
+  });
+
+  it("clears this tab's undo — every entry would bring the old title back", () => {
+    useEditorStore.getState().addChildNode("root");
+    expect(useHistoryStore.getState().past.length).toBeGreaterThan(0);
+    useEditorStore.getState().applyRemoteTitle("Renamed there");
+    expect(useHistoryStore.getState().past).toEqual([]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().title).toBe("Renamed there");
+  });
+
+  it("the same title, or none: nothing happens", () => {
+    const { title, revision } = useEditorStore.getState();
+    useEditorStore.getState().addChildNode("root");
+    const past = useHistoryStore.getState().past.length;
+    useEditorStore.getState().applyRemoteTitle(title);
+    useEditorStore.getState().applyRemoteTitle("");
+    expect(useEditorStore.getState().title).toBe(title);
+    expect(useEditorStore.getState().revision).toBe(revision + 1);
+    expect(useHistoryStore.getState().past).toHaveLength(past);
+  });
+
+  it("a view-only visitor sees it, and saves nothing", () => {
+    load([makeNode("root")], [], true);
+    const before = useEditorStore.getState().revision;
+    useEditorStore.getState().applyRemoteTitle("Renamed there");
+    expect(useEditorStore.getState().title).toBe("Renamed there");
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(useEditorStore.getState().revision).toBe(before);
   });
 });
 

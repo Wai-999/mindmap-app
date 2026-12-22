@@ -5,6 +5,7 @@ import { mergeOnJoin, sameContent, type MapContent } from "@/lib/liveblocks/merg
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
 import { useEditorStore } from "@/store/editor-store";
 import { useLiveblocksStore } from "@/store/liveblocks-store";
+import { useHistoryStore } from "@/store/history-store";
 import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 
 // Joining a live room (found by the two-tab e2e, also on main): the room was seeded
@@ -13,7 +14,7 @@ import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 // copy as it arrived. Now the room waits for this map, and the room's copy is merged
 // with this tab's edits instead of replacing them.
 
-type Content = { nodes: unknown[]; edges: unknown[] };
+type Content = { nodes: unknown[]; edges: unknown[]; title?: string };
 
 // A stand-in for @liveblocks/zustand with one copy of each room's storage: enterRoom
 // starts loading; storageArrives() does what the middleware does when the room loads
@@ -32,6 +33,8 @@ vi.mock("@/store/liveblocks-store", async () => {
   const { subscribeWithSelector } = await import("zustand/middleware");
   type State = Content & {
     setContent: (nodes: unknown[], edges: unknown[]) => void;
+    title: string;
+    setTitle: (title: string) => void;
     setSelectedNodeId: (id: string | null) => void;
     name: string;
     color: string;
@@ -49,7 +52,12 @@ vi.mock("@/store/liveblocks-store", async () => {
         selectedNodeId: null,
         setContent: (nodes, edges) => {
           set({ nodes, edges });
-          if (rooms.loaded && rooms.current) rooms.storage[rooms.current] = { nodes, edges };
+          if (rooms.loaded && rooms.current) rooms.storage[rooms.current] = { ...rooms.storage[rooms.current], nodes, edges };
+        },
+        title: "",
+        setTitle: (title) => {
+          set({ title });
+          if (rooms.loaded && rooms.current) rooms.storage[rooms.current] = { ...rooms.storage[rooms.current]!, title };
         },
         setSelectedNodeId: (id) => set({ selectedNodeId: id }),
         liveblocks: {
@@ -79,17 +87,26 @@ function storageArrives() {
   act(() => {
     const id = rooms.current!;
     const s = useLiveblocksStore.getState();
-    if (!rooms.storage[id]) rooms.firstFill[id] = { nodes: s.nodes, edges: s.edges };
+    if (!rooms.storage[id]) rooms.firstFill[id] = { nodes: s.nodes, edges: s.edges, title: s.title };
+    // Like the middleware: each key the room lacks is filled from this tab (an older
+    // room may hold the map but no title yet).
     const stored = (rooms.storage[id] ??= { nodes: s.nodes, edges: s.edges });
+    if (stored.title === undefined && s.title !== "") stored.title = s.title;
     rooms.loaded = true;
-    useLiveblocksStore.setState({ nodes: stored.nodes as MindmapNode[], edges: stored.edges as MindmapEdge[] });
+    useLiveblocksStore.setState({ nodes: stored.nodes as MindmapNode[], edges: stored.edges as MindmapEdge[], title: stored.title ?? "" });
     useLiveblocksStore.setState({ liveblocks: { ...useLiveblocksStore.getState().liveblocks, isStorageLoading: false } });
   });
 }
 function someoneElseWrites(content: MapContent) {
   act(() => {
-    rooms.storage[rooms.current!] = content;
+    rooms.storage[rooms.current!] = { ...rooms.storage[rooms.current!], ...content };
     useLiveblocksStore.setState({ nodes: content.nodes, edges: content.edges });
+  });
+}
+function someoneRenames(title: string) {
+  act(() => {
+    rooms.storage[rooms.current!] = { ...rooms.storage[rooms.current!]!, title };
+    useLiveblocksStore.setState({ title });
   });
 }
 
@@ -121,8 +138,9 @@ beforeEach(() => {
   rooms.loaded = false;
   rooms.entered = [];
   rooms.left = 0;
-  useLiveblocksStore.setState({ nodes: [], edges: [] });
+  useLiveblocksStore.setState({ nodes: [], edges: [], title: "" });
   useEditorStore.setState({ mindmapId: null, nodes: [], edges: [], readOnly: false });
+  useHistoryStore.getState().reset();
 });
 afterEach(() => cleanup());
 
@@ -227,6 +245,101 @@ describe("joining a room that's already live", () => {
     storageArrives();
     expect(rooms.storage[ROOM]).toBe(before);
     expect(labels(rooms.storage[ROOM])).toEqual(["ခရီးစဉ် Trip plan", "Hotel"]);
+  });
+
+  // 3w-2: they used to keep the map as it was when they opened the link.
+  it("a view-only visitor sees the room's copy on joining, and every edit after — saving nothing", () => {
+    join({ nodes: [idea("root", "ခရီးစဉ် Trip plan"), idea("x", "Hotel")], edges: [] }, { canWrite: false, readOnly: true });
+    storageArrives();
+    expect(editorLabels()).toEqual(["ခရီးစဉ် Trip plan", "Hotel"]);
+    someoneElseWrites({ nodes: [idea("root", "ခရီးစဉ် Trip plan"), idea("x", "ဟိုတယ် Hotel"), idea("y", "Flights")], edges: [] });
+    expect(editorLabels()).toEqual(["ခရီးစဉ် Trip plan", "ဟိုတယ် Hotel", "Flights"]);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(labels(rooms.storage[ROOM])).toEqual(["ခရီးစဉ် Trip plan", "ဟိုတယ် Hotel", "Flights"]);
+  });
+});
+
+// 3w-2: the title is in the room too. Only one tab in a room saves, so a rename made in
+// another tab never reached the saved map — and the saving tab's next save put the old
+// title back.
+describe("the map's title in the room", () => {
+  const title = () => useEditorStore.getState().title;
+  function join(room: MapContent & { title?: string }, opts: { canWrite?: boolean; readOnly?: boolean } = {}) {
+    rooms.storage[ROOM] = room;
+    act(() => {
+      map("trip", trip());
+      if (opts.readOnly) useEditorStore.setState({ readOnly: true });
+    });
+    render(<LiveblocksRoomProvider mindmapId="trip" userName="A" canWrite={opts.canWrite}><div /></LiveblocksRoomProvider>);
+  }
+
+  it("a room this tab fills gets the map's title with it", () => {
+    render(<LiveblocksRoomProvider mindmapId="trip" userName="A"><div /></LiveblocksRoomProvider>);
+    act(() => map("trip", trip()));
+    storageArrives();
+    expect(rooms.firstFill[ROOM]?.title).toBe("trip");
+    expect(rooms.storage[ROOM]?.title).toBe("trip");
+  });
+
+  it("joining: the room's title is shown — renamed there, it's the live one", () => {
+    join({ nodes: trip(), edges: [], title: "ခရီးစဉ် Trip plan" });
+    storageArrives();
+    expect(title()).toBe("ခရီးစဉ် Trip plan");
+    expect(rooms.storage[ROOM]?.title).toBe("ခရီးစဉ် Trip plan");
+  });
+
+  it("renamed here while it loads: this tab's title is kept, and the room gets it", () => {
+    join({ nodes: trip(), edges: [], title: "ခရီးစဉ် Trip plan" });
+    act(() => useEditorStore.getState().setTitle("Mine"));
+    expect(rooms.storage[ROOM]?.title).toBe("ခရီးစဉ် Trip plan"); // nothing sent mid-load
+    storageArrives();
+    expect(title()).toBe("Mine");
+    expect(rooms.storage[ROOM]?.title).toBe("Mine");
+  });
+
+  it("an older room holding the map but no title yet gets this tab's", () => {
+    join({ nodes: trip(), edges: [] });
+    storageArrives();
+    expect(title()).toBe("trip");
+    expect(rooms.storage[ROOM]?.title).toBe("trip");
+  });
+
+  it("once loaded: a rename either way reaches the other — and isn't echoed back as theirs", () => {
+    join({ nodes: trip(), edges: [], title: "trip" });
+    storageArrives();
+    someoneRenames("ပွဲ Party");
+    expect(title()).toBe("ပွဲ Party");
+    expect(useEditorStore.getState().dirty).toBe(true); // saved here if this tab is the saver
+    act(() => useEditorStore.getState().setTitle("ပွဲ Party 2027"));
+    expect(rooms.storage[ROOM]?.title).toBe("ပွဲ Party 2027");
+    // This tab's own rename coming back from the room isn't a remote rename: Undo stays.
+    expect(useHistoryStore.getState().past.length).toBeGreaterThan(0);
+    act(() => useEditorStore.getState().undo());
+    expect(title()).toBe("ပွဲ Party");
+  });
+
+  it("a room holding a blank title gets this tab's (a title is never blank)", () => {
+    join({ nodes: trip(), edges: [], title: "" });
+    storageArrives();
+    expect(title()).toBe("trip");
+    expect(rooms.storage[ROOM]?.title).toBe("trip");
+  });
+
+  it("a view-only visitor sees the room's title and renames live, and never writes one", () => {
+    join({ nodes: trip(), edges: [], title: "ခရီးစဉ် Trip plan" }, { canWrite: false, readOnly: true });
+    storageArrives();
+    expect(title()).toBe("ခရီးစဉ် Trip plan");
+    someoneRenames("ပွဲ Party");
+    expect(title()).toBe("ပွဲ Party");
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(rooms.storage[ROOM]?.title).toBe("ပွဲ Party");
+  });
+
+  it("a view-only visitor in an older room without a title keeps the map's, and writes none", () => {
+    join({ nodes: trip(), edges: [] }, { canWrite: false, readOnly: true });
+    storageArrives();
+    expect(title()).toBe("trip");
+    expect(rooms.storage[ROOM]?.title).toBeUndefined();
   });
 });
 

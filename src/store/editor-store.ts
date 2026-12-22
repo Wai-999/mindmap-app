@@ -319,7 +319,13 @@ interface EditorState {
   // cleared outright rather than leaving stale entries that look undoable but aren't
   // actually safe to restore — the very next local edit commits a fresh baseline that
   // already includes this remote content, and undo works normally again from there.
+  // A view-only visitor gets collaborators' edits live too (3w-2) — shown, but never
+  // theirs to undo or save: no history, revision or dirty.
   applyRemoteContent: (nodes: MindmapNode[], edges: MindmapEdge[]) => void;
+  // A collaborator's rename (3w-2), same rules as applyRemoteContent: not undoable here,
+  // and it clears this tab's undo (every entry holds the old title); saved by whichever
+  // tab saves; for a view-only visitor, only shown.
+  applyRemoteTitle: (title: string) => void;
 
   undo: () => void;
   redo: () => void;
@@ -1895,11 +1901,11 @@ export const useEditorStore = create<EditorState>()(
 
     applyRemoteContent: (nodes, edges) => {
       const state = get();
-      if (state.readOnly) return;
 
       // See the interface comment above — every existing undo/redo entry predates
-      // this content and isn't safe to restore over it anymore.
-      useHistoryStore.getState().reset();
+      // this content and isn't safe to restore over it anymore. (A view-only visitor
+      // has none, and saves nothing.)
+      if (!state.readOnly) useHistoryStore.getState().reset();
 
       const stillExists = (id: string | null) => id !== null && nodes.some((n) => n.id === id);
       set((s) => {
@@ -1915,10 +1921,16 @@ export const useEditorStore = create<EditorState>()(
           editingNodeId: stillExists(s.editingNodeId) ? s.editingNodeId : null,
           inspectorNodeId: stillExists(s.inspectorNodeId) ? s.inspectorNodeId : null,
           focusedNodeId: stillExists(s.focusedNodeId) ? s.focusedNodeId : null,
-          dirty: true,
-          revision: s.revision + 1,
+          ...(s.readOnly ? {} : { dirty: true, revision: s.revision + 1 }),
         };
       });
+    },
+
+    applyRemoteTitle: (title) => {
+      const state = get();
+      if (!title || title === state.title) return;
+      if (!state.readOnly) useHistoryStore.getState().reset();
+      set((s) => ({ title, ...(s.readOnly ? {} : { dirty: true, revision: s.revision + 1 }) }));
     },
 
     undo: () => {

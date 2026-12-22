@@ -23,6 +23,10 @@ interface LiveblocksState {
   nodes: MindmapNode[];
   edges: MindmapEdge[];
   setContent: (nodes: MindmapNode[], edges: MindmapEdge[]) => void;
+  // The map's title, synced the same way (3w-2): a rename in one tab reaches the
+  // others — and whichever tab saves (only one tab in a room does). "" until known.
+  title: string;
+  setTitle: (title: string) => void;
 
   // Presence-synced (see presenceMapping below) — this client's own broadcast state,
   // used to render remote-collaborator selection rings and the avatar stack. Assigned
@@ -62,6 +66,8 @@ export const useLiveblocksStore = create<WithLiveblocks<LiveblocksState, Mindmap
         nodes: [],
         edges: [],
         setContent: (nodes, edges) => set({ nodes, edges }),
+        title: "",
+        setTitle: (title) => set({ title }),
 
         name: "",
         color: "",
@@ -70,7 +76,7 @@ export const useLiveblocksStore = create<WithLiveblocks<LiveblocksState, Mindmap
       }),
       {
         client,
-        storageMapping: { nodes: true, edges: true },
+        storageMapping: { nodes: true, edges: true, title: true },
         presenceMapping: { name: true, color: true, selectedNodeId: true },
       },
     ),

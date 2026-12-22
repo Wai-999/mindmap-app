@@ -147,7 +147,7 @@ describe("POST /api/liveblocks-auth", () => {
 
     it("before the owner's token is issued, with the map as the editor opens it", async () => {
       auth.mockResolvedValue({ user: { id: "u1" } });
-      getOwnedMindmap.mockResolvedValue({ id: "m1", ownerId: "u1", content: stored() });
+      getOwnedMindmap.mockResolvedValue({ id: "m1", ownerId: "u1", title: "ပွဲ Party", content: stored() });
       const res = await POST(makeRequest({ room: "mindmap:m1" }));
       expect(res.status).toBe(200);
       expect(fillRoomOnce).toHaveBeenCalledTimes(1);
@@ -156,6 +156,7 @@ describe("POST /api/liveblocks-auth", () => {
       expect(room).toBe("mindmap:m1");
       expect(filledWith.nodes.map((n: { data: { label: string } }) => n.data.label)).toEqual(["ခရီး Trip"]);
       expect(filledWith.edges).toEqual([]);
+      expect(filledWith.title).toBe("ပွဲ Party");
       expect(fillRoomOnce.mock.invocationCallOrder[0]).toBeLessThan(authorize.mock.invocationCallOrder[0]);
     });
 
