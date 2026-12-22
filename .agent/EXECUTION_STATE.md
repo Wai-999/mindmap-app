@@ -97,3 +97,35 @@ SHIP NOTE (2b-6): in the packed app, open a note with $$ maths and confirm KaTeX
 SHIP NOTE (2b-15): Word export is broken in the installed Wave 1 app (its docx chunk fails to parse: SWC rewrote `super` under Next's default browserslist). Fixed on this branch by package.json browserslist (#273). In the packed app, export a map to Word and open it.
 
 SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in tests. In the packed app on macOS: ⌘Z / ⇧⌘Z on the canvas undo/redo once; ⌘Z, ⌘C, ⌘V, ⌘A inside a label act on the text; ⌘N makes a new map; the close button shows the dot while a label is being typed and clears after “Saved”; File ▸ Back Up Now shows “Backed up”. On Windows: Ctrl+Z / Ctrl+Y on the canvas and in a label, and the menu bar shows File/Edit/View/Window/Help.
+
+# Execution state — Wave 3 + web follow-ups
+
+- Branch: `wave-3` (from `main` @ 2da6880, the Wave 2 release + records).
+- Approved by the user 2026-12-21 (end-of-Wave-2 questions): web build is in use → fix the
+  collaboration race (DECISION_LOG #321) and build W-1..W-3; add myanmar-tools (Apache-2.0, 1.2.0,
+  no dependencies) for the held Zawgyi detector; Wave 3 items Frames (C12-v1), Lock + layering
+  (C13-slim), Update check + Windows installer (C48), Vertical branches (C11b; D3 → up/down branches
+  from the main idea, first/last child kept reachable).
+- Same constraints as Waves 1–2 (no feature deleted; only optional fields; CONTENT_FORMAT_VERSION 1;
+  Prisma changes in both schemas with migrations in both folders; tidy-first; free; never read .env*;
+  never modify an open SQLite file; per slice tests + typecheck + lint + vitest + browser check
+  (light/dark, Burmese + English) + one commit). Release (merge / push main / reinstall / publishing
+  a GitHub release) needs the user's approval again.
+
+## Slices
+| Slice | Status | Commit |
+|---|---|---|
+| 3w-1 collaboration: the server fills each new room once (#321) | next | |
+| 3w-2 W-1a live view-only updates, title in the room, attachment refetch | | |
+| 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy” | | |
+| 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | | |
+| 3w-5 W-3 Prisma known errors → 409/404; rate limits on shared routes; sign-up email verification (optional SMTP) | | |
+| 3z Zawgyi detector on paste/import (myanmar-tools, lazy) | | |
+| 3-1 C13-slim Lock + Bring to Front / Send to Back | | |
+| 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | | |
+| 3-3 C12-v1 Frames | | |
+| 3-4 C11b vertical branches | | |
+
+## Next executable task (Wave 3)
+3w-1: seed each Liveblocks room from the saved map on the server (initializeStorageDocument; 409 =
+already seeded), before the client's token is issued, so no tab ever fills a room.
