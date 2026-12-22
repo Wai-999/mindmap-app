@@ -40,10 +40,10 @@ export function MindmapCard({
     <>
         <div className={`bg-muted flex aspect-4/3 items-center justify-center overflow-hidden ${deletedAt ? "opacity-60 grayscale" : ""}`}>
           {mindmap.thumbnail ? (
-            // Base64 data URL — next/image is for optimizing remote/static image
-            // URLs, not embedded data, so a plain <img> is the correct tool here.
+            // The map's own picture route (owner-checked, cached for good per version);
+            // loaded as the card scrolls into view. next/image would only resize it again.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={mindmap.thumbnail} alt="" className="size-full object-cover" />
+            <img src={mindmap.thumbnail} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
           ) : (
             <FileQuestion className="text-muted-foreground/40 size-10" />
           )}
@@ -55,6 +55,18 @@ export function MindmapCard({
               ? `Deleted ${relativeTime(deletedAt)} · ${daysLeft === 0 ? "goes today" : daysLeft === 1 ? "1 day left" : `${daysLeft} days left`}`
               : `Edited ${relativeTime(mindmap.updatedAt)}`}
           </p>
+          {mindmap.snippet && (
+            // Where the search found it, inside the map.
+            <p className="text-muted-foreground mt-1 line-clamp-2 text-xs break-words" data-testid="search-snippet">
+              {mindmap.snippet.before}
+              {mindmap.snippet.match && (
+                <mark className="text-foreground rounded-sm bg-yellow-200/70 px-0.5 dark:bg-yellow-400/30">
+                  {mindmap.snippet.match}
+                </mark>
+              )}
+              {mindmap.snippet.after}
+            </p>
+          )}
           {mindmap.tags.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {mindmap.tags.map((tag) => (

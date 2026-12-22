@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, FileText } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -36,6 +37,7 @@ export function CreateMindmapButton() {
       router.push(`/mindmap/${id}`);
     } catch {
       setCreatingId(null);
+      toast.error("Couldn't create the map. Please try again.");
     }
   }
 

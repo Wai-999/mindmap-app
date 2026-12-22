@@ -29,16 +29,22 @@ export interface MindmapSummary {
   tags: TagSummary[];
   /** Only in the Recently Deleted list: when it was deleted. */
   deletedAt?: string | null;
+  /** While searching: where an idea or note matched (absent when the title did). */
+  snippet?: { before: string; match: string; after: string } | null;
 }
 
 export interface FolderSummary {
   id: string;
   name: string;
+  /** Maps in it (not counting Recently deleted) — on the dashboard. */
+  count?: number;
 }
 
 export interface TagSummary {
   id: string;
   name: string;
+  /** Maps with it (not counting Recently deleted) — on the dashboard. */
+  count?: number;
 }
 
 export interface AttachmentRecord {

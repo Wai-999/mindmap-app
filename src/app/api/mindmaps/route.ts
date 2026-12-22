@@ -7,6 +7,7 @@ import { createMindmapSchema } from "@/lib/validations/mindmap";
 import { encodeContent } from "@/lib/mindmap/content-codec";
 import { createSeedContent } from "@/lib/mindmap/defaults";
 import { getTemplate } from "@/lib/mindmap/templates";
+import { thumbnailUrl } from "@/lib/mindmap/thumbnail-url";
 import type { MindmapSummary } from "@/types/mindmap";
 
 export async function GET() {
@@ -21,18 +22,26 @@ export async function GET() {
       title: true,
       updatedAt: true,
       createdAt: true,
-      thumbnail: true,
       folderId: true,
       tags: { select: { id: true, name: true } },
     },
   });
+  // Pictures are fetched from their own address (as on the dashboard), not sent here.
+  const pictured = new Set(
+    (
+      await prisma.mindmap.findMany({
+        where: { ownerId: session.user.id, deletedAt: null, thumbnail: { not: null } },
+        select: { id: true },
+      })
+    ).map((m) => m.id),
+  );
 
   const summaries: MindmapSummary[] = mindmaps.map((m) => ({
     id: m.id,
     title: m.title,
     updatedAt: m.updatedAt.toISOString(),
     createdAt: m.createdAt.toISOString(),
-    thumbnail: m.thumbnail,
+    thumbnail: pictured.has(m.id) ? thumbnailUrl(m.id, m.updatedAt) : null,
     folderId: m.folderId,
     tags: m.tags,
   }));

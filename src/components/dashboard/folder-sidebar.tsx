@@ -11,6 +11,7 @@ import {
   Pencil,
   PanelLeftClose,
   PanelLeft,
+  Settings2,
   Trash2,
 } from "lucide-react";
 
@@ -33,8 +34,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import type { FolderSummary } from "@/types/mindmap";
+import type { FolderSummary, TagSummary } from "@/types/mindmap";
 import { isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
+import { useTagFilter } from "@/components/dashboard/use-tag-filter";
 
 const COLLAPSED_STORAGE_KEY = "mindmap:folder-sidebar-collapsed";
 
@@ -42,11 +44,34 @@ interface FolderSidebarProps {
   folders: FolderSummary[];
   activeFolderId: string | null;
   onFoldersChange: (folders: FolderSummary[]) => void;
+  /** Maps in use, for "All mindmaps". */
+  totalCount?: number;
+  tags?: TagSummary[];
+  onManageTags?: () => void;
 }
 
-export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: FolderSidebarProps) {
+const mapCount = (n: number) => (n === 1 ? "1 map" : `${n} maps`);
+
+function Count({ n }: { n: number | undefined }) {
+  if (n === undefined) return null;
+  return (
+    <span className="text-muted-foreground ml-auto shrink-0 pl-1 text-xs tabular-nums" aria-label={mapCount(n)}>
+      {n}
+    </span>
+  );
+}
+
+export function FolderSidebar({
+  folders,
+  activeFolderId,
+  onFoldersChange,
+  totalCount,
+  tags = [],
+  onManageTags,
+}: FolderSidebarProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const tagFilter = useTagFilter();
   const [creating, setCreating] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -96,7 +121,7 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
     });
     if (res.ok) {
       const { folder } = (await res.json()) as { folder: FolderSummary };
-      onFoldersChange([...folders, folder].sort((a, b) => a.name.localeCompare(b.name)));
+      onFoldersChange([...folders, { ...folder, count: 0 }].sort((a, b) => a.name.localeCompare(b.name)));
     } else {
       toast.error("Couldn't create the folder.");
     }
@@ -213,11 +238,12 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
           type="button"
           onClick={() => navigateToFolder(null)}
           className={cn(
-            "hover:bg-accent flex-1 rounded-md px-2 py-1.5 text-left text-sm",
+            "hover:bg-accent flex flex-1 items-center rounded-md px-2 py-1.5 text-left text-sm",
             activeFolderId === null && !inTrash && "bg-accent font-medium",
           )}
         >
           All mindmaps
+          <Count n={totalCount} />
         </button>
         <Button
           variant="ghost"
@@ -257,6 +283,7 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
             >
               <FolderIcon className="size-3.5 shrink-0" />
               <span className="truncate">{folder.name}</span>
+              <Count n={folder.count} />
             </button>
           )}
           <DropdownMenu>
@@ -312,6 +339,47 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
         </button>
       )}
 
+      {tags.length > 0 && (
+        <div className="pt-3">
+          <div className="flex items-center justify-between gap-1 pl-2">
+            <span className="text-muted-foreground text-xs">Tags</span>
+            {onManageTags && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6"
+                onClick={onManageTags}
+                aria-label="Manage tags"
+                title="Manage tags"
+              >
+                <Settings2 className="size-3.5" />
+              </Button>
+            )}
+          </div>
+          {/* Each chip adds its tag to the filter or takes it away (maps with all chosen tags). */}
+          <div className="flex flex-wrap gap-1 px-2 pt-1">
+            {tags.map((tag) => {
+              const on = tagFilter.active.includes(tag.id);
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => tagFilter.toggle(tag.id)}
+                  title={tag.count !== undefined ? mapCount(tag.count) : undefined}
+                  className={cn(
+                    "max-w-full truncate rounded-full border px-2 py-0.5 text-xs transition-colors",
+                    on ? "bg-primary text-primary-foreground border-primary" : "hover:bg-accent text-foreground",
+                  )}
+                >
+                  {tag.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <button
         type="button"
         onClick={navigateToTrash}
@@ -329,7 +397,11 @@ export function FolderSidebar({ folders, activeFolderId, onFoldersChange }: Fold
           <AlertDialogHeader>
             <AlertDialogTitle>Delete the folder &ldquo;{confirmFolder?.name}&rdquo;?</AlertDialogTitle>
             <AlertDialogDescription>
-              Only the folder goes. The maps in it aren&apos;t deleted: they move to All mindmaps.
+              {confirmFolder?.count === 0
+                ? "It's empty."
+                : confirmFolder?.count !== undefined
+                  ? `Only the folder goes. Its ${mapCount(confirmFolder.count)} ${confirmFolder.count === 1 ? "isn't" : "aren't"} deleted: they move to All mindmaps.`
+                  : "Only the folder goes. The maps in it aren't deleted: they move to All mindmaps."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

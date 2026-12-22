@@ -35,7 +35,7 @@ describe("buildDashboardWhere", () => {
   });
 
   it("adds a tag filter when a tag is given", () => {
-    const where = buildDashboardWhere({ ownerId: "u1", tagId: "t1", isPostgres: false });
+    const where = buildDashboardWhere({ ownerId: "u1", tagIds: ["t1"], isPostgres: false });
     expect(where).toEqual({ ownerId: "u1", deletedAt: null, tags: { some: { id: "t1" } } });
   });
 
@@ -44,7 +44,7 @@ describe("buildDashboardWhere", () => {
       ownerId: "u1",
       folderId: "f1",
       query: "plan",
-      tagId: "t1",
+      tagIds: ["t1"],
       isPostgres: true,
     });
     expect(where).toEqual({
@@ -65,7 +65,7 @@ describe("buildDashboardWhere", () => {
       ownerId: "u1",
       deleted: true,
       folderId: "f1",
-      tagId: "t1",
+      tagIds: ["t1"],
       query: "ငွေ",
       isPostgres: true,
     });

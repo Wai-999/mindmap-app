@@ -10,16 +10,23 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { FolderSidebar } from "@/components/dashboard/folder-sidebar";
 import { SearchInput } from "@/components/dashboard/search-input";
 import { TagFilter } from "@/components/dashboard/tag-filter";
+import { SortMenu } from "@/components/dashboard/sort-menu";
+import { ManageTagsDialog } from "@/components/dashboard/manage-tags-dialog";
 import { TRASH_RETENTION_DAYS } from "@/lib/mindmap/trash-days";
+import { sortMindmaps, SORT_COOKIE, type DashboardSort } from "@/lib/mindmap/dashboard-search";
 import type { MindmapSummary, FolderSummary, TagSummary } from "@/types/mindmap";
 
 interface MindmapGridProps {
   initialMindmaps: MindmapSummary[];
   folders: FolderSummary[];
   tags: TagSummary[];
+  /** Maps in use (all folders), for the sidebar. */
+  totalCount?: number;
   activeFolderId: string | null;
-  activeTagId: string | null;
+  /** The tag filter (maps with all of them). */
+  activeTagIds?: string[];
   searchQuery: string;
+  sort?: DashboardSort;
   /** "deleted" = the Recently deleted list. */
   view?: "all" | "deleted";
 }
@@ -28,21 +35,36 @@ export function MindmapGrid({
   initialMindmaps,
   folders: initialFolders,
   tags,
+  totalCount,
   activeFolderId,
-  activeTagId,
+  activeTagIds = [],
   searchQuery,
+  sort: initialSort = "edited",
   view = "all",
 }: MindmapGridProps) {
   const inTrash = view === "deleted";
   const router = useRouter();
   const [mindmaps, setMindmaps] = useState(initialMindmaps);
   const [folders, setFolders] = useState(initialFolders);
+  const [sort, setSort] = useState(initialSort);
+  const [managingTags, setManagingTags] = useState(false);
+  const filtering = searchQuery.trim() !== "" || (!inTrash && activeTagIds.length > 0);
 
   // Resync when the server component re-fetches (router.refresh()/navigation) —
   // useState's initializer only runs once, so without this the grid would never pick
   // up server-side changes (a new duplicate, a folder/tag filter navigation, etc.).
   useEffect(() => setMindmaps(initialMindmaps), [initialMindmaps]);
   useEffect(() => setFolders(initialFolders), [initialFolders]);
+  useEffect(() => setSort(initialSort), [initialSort]);
+
+  // Remembered in a cookie, so the page (drawn on the server) comes sorted next time.
+  function handleSort(next: DashboardSort) {
+    document.cookie = `${SORT_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
+    setSort(next);
+    setMindmaps((prev) => sortMindmaps(prev, next));
+    router.refresh();
+  }
+
 
   async function handleRename(id: string, title: string) {
     const previous = mindmaps;
@@ -152,13 +174,18 @@ export function MindmapGrid({
         folders={folders}
         activeFolderId={activeFolderId}
         onFoldersChange={setFolders}
+        totalCount={totalCount}
+        tags={tags}
+        onManageTags={() => setManagingTags(true)}
       />
+      <ManageTagsDialog tags={tags} open={managingTags} onOpenChange={setManagingTags} />
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <SearchInput initialQuery={searchQuery} />
-            {!inTrash && <TagFilter tags={tags} activeTagId={activeTagId} />}
+            {!inTrash && <TagFilter tags={tags} onManageTags={() => setManagingTags(true)} />}
+            {!inTrash && <SortMenu sort={sort} onSortChange={handleSort} />}
           </div>
           {!inTrash && <CreateMindmapButton />}
         </div>
@@ -170,7 +197,7 @@ export function MindmapGrid({
 
         {mindmaps.length === 0 ? (
           <div className="mt-4">
-            <EmptyState variant={inTrash ? "deleted" : undefined} />
+            <EmptyState variant={filtering ? "nothing-found" : inTrash ? "deleted" : undefined} />
           </div>
         ) : (
           <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

@@ -77,11 +77,12 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-12 tick tasks on the canvas | done | a418d44 |
 | 2b-13 slide polish | done | 123ae2d |
 | 2b-14 exports | done | 4af6e5d |
-| 2b-15 import | done | (this commit) |
-| 2b-16 … 2b-20 | pending | |
+| 2b-15 import | done | f232740 |
+| 2b-16 dashboard + tags | done | (this commit) |
+| 2b-17 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-16 Dashboard + tags (C32-A + N15): sort menu (edited/created/title via Intl.Collator) stored in a cookie; GET /api/mindmaps/[id]/thumbnail (owner-checked, immutable cache, ?v=updatedAt) replacing base64 in the payload; content search over labels/notes (NFC, ZWSP stripped, router.replace, IME guard, snippet while searching); create-failure toast; folder counts + delete confirm; multi-tag filter (tag=id1,id2; old single id parses); "Manage tags" dialog (rename, delete, merge) with PATCH/DELETE /api/tags/[id]; NFC tag names; tag chips in sidebar. Tests: sort, search, filter, tag API ownership.
+2b-17 Desktop menu (C45-A): electron/preload.js (contextBridge), minimal Menu keeping default Edit/View/Window roles plus New Map, Keyboard Shortcuts, Open Data Folder, Back Up Now/Show Backups; Undo registerAccelerator:false; setDocumentEdited from dirty/saving. Test: menu template keeps roles.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 
