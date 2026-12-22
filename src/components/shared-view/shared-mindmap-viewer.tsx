@@ -18,6 +18,7 @@ import { CollabStatusBanner } from "@/components/editor/collab/collab-status-ban
 import { ConnectModeBanner } from "@/components/editor/connect-mode-banner";
 import { FindBar } from "@/components/editor/find/find-bar";
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
+import { useShareAccessWatch } from "@/components/shared-view/use-share-access-watch";
 import type { MindmapContent } from "@/types/mindmap";
 import type { SharePermission } from "@/types/share";
 import { SectionBoundary } from "@/components/error/section-boundary";
@@ -25,6 +26,8 @@ import { SectionBoundary } from "@/components/error/section-boundary";
 interface SharedMindmapViewerProps {
   token: string;
   permission: SharePermission;
+  // When the link stops working (null: never) — the open page follows it (3w-3).
+  expiresAt?: string | null;
   mindmap: {
     id: string;
     title: string;
@@ -37,6 +40,7 @@ interface SharedMindmapViewerProps {
 export function SharedMindmapViewer({
   token,
   permission,
+  expiresAt = null,
   mindmap,
   liveblocksEnabled,
 }: SharedMindmapViewerProps) {
@@ -74,6 +78,7 @@ export function SharedMindmapViewer({
     return () => window.removeEventListener("mindmap:conflict", handleConflict);
   }, []);
   useSaveBlockedNotice();
+  useShareAccessWatch(token, permission, expiresAt);
 
   useKeyboardShortcuts(endpoint);
   useClipboard(endpoint);

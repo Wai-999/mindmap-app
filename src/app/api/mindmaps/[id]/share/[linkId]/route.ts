@@ -6,6 +6,9 @@ import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { updateShareLinkSchema } from "@/lib/validations/share";
+import { getLiveblocksClient, isLiveblocksConfigured } from "@/lib/liveblocks/config";
+import { mindmapRoomId } from "@/lib/liveblocks/room-id";
+import { announceShareLinksChanged } from "@/lib/liveblocks/share-links-changed";
 
 interface RouteParams {
   params: Promise<{ id: string; linkId: string }>;
@@ -38,10 +41,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     where: { id: linkId },
     data: {
       ...(parsed.data.permission ? { permission: parsed.data.permission } : {}),
-      ...(parsed.data.revoke ? { revokedAt: new Date() } : {}),
+      // Turned off (soft: the row stays), or back on — the Share dialog's Undo (3w-3).
+      ...(parsed.data.revoke === true ? { revokedAt: new Date() } : {}),
+      ...(parsed.data.revoke === false ? { revokedAt: null } : {}),
     },
   });
 
+  await tellOpenTabs(id);
   return jsonOk({ id: updated.id });
 }
 
@@ -54,5 +60,11 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   if (!link) return jsonError("Share link not found", 404);
 
   await prisma.shareLink.delete({ where: { id: linkId } });
+  await tellOpenTabs(id);
   return jsonOk({ id: linkId });
+}
+
+// Visitors who have the map open check their link again (3w-3).
+async function tellOpenTabs(mindmapId: string) {
+  if (isLiveblocksConfigured()) await announceShareLinksChanged(getLiveblocksClient(), mindmapRoomId(mindmapId));
 }

@@ -9,6 +9,8 @@ import { roomActiveRef, isElectedSaverRef, shareTokenRef } from "@/lib/liveblock
 import { NODE_COLORS } from "@/lib/mindmap/defaults";
 import { LiveblocksBridge } from "@/components/editor/collab/liveblocks-bridge";
 import { mindmapRoomId } from "@/lib/liveblocks/room-id";
+import { isShareLinksChanged } from "@/lib/liveblocks/share-links-changed";
+import { saveHeldBackEdits } from "@/store/autosave";
 
 interface LiveblocksRoomProviderProps {
   mindmapId: string;
@@ -76,7 +78,21 @@ export function LiveblocksRoomProvider({
       return isElectedSaver(self.connectionId, writerConnectionIds(state.liveblocks.others));
     };
 
+    // Someone left (or lost the right to write): if that makes this tab the saving tab,
+    // it saves what it left to the one before (3w-3).
+    const unsubOthers = useLiveblocksStore.subscribe((state, prev) => {
+      if (state.liveblocks.others === prev.liveblocks.others) return;
+      if (isElectedSaverRef.current()) saveHeldBackEdits();
+    });
+    // The map's share links changed (sent by the server — share-links-changed.ts); a
+    // visitor's page checks its own link (use-share-access-watch.ts). Owners ignore it.
+    const unsubEvents = useLiveblocksStore.getState().liveblocks.room?.subscribe("event", ({ event }) => {
+      if (isShareLinksChanged(event)) window.dispatchEvent(new Event("mindmap:share-links-changed"));
+    });
+
     return () => {
+      unsubOthers();
+      unsubEvents?.();
       useLiveblocksStore.getState().liveblocks.leaveRoom();
       roomActiveRef.current = false;
       isElectedSaverRef.current = () => true;

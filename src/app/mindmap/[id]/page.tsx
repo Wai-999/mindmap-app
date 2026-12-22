@@ -41,6 +41,7 @@ export default async function MindmapPage({ params }: MindmapPageProps) {
       }}
       liveblocksEnabled={isLiveblocksConfigured()}
       userName={session.user.name ?? session.user.email ?? "Anonymous"}
+      localOnly={process.env.LOCAL_NO_AUTH === "true"}
     />
   );
 }

@@ -35,12 +35,15 @@ interface MindmapEditorShellProps {
   };
   liveblocksEnabled: boolean;
   userName: string;
+  // The desktop app's private local server (see EditorHeader).
+  localOnly?: boolean;
 }
 
 export function MindmapEditorShell({
   mindmap,
   liveblocksEnabled,
   userName,
+  localOnly = false,
 }: MindmapEditorShellProps) {
   const loadMindmap = useEditorStore((s) => s.loadMindmap);
 
@@ -88,6 +91,7 @@ export function MindmapEditorShell({
       <EditorHeader
         viewMode={viewMode}
         onToggleViewMode={() => setViewMode((v) => (v === "canvas" ? "outline" : "canvas"))}
+        localOnly={localOnly}
       />
       <ReactFlowProvider>
         <div className="relative flex-1">

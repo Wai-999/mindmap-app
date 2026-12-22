@@ -116,9 +116,9 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | Slice | Status | Commit |
 |---|---|---|
 | 3w-1 collaboration: the server fills each new room once (#321) | done | df982e5 |
-| 3w-2 W-1a live view-only updates, title in the room, attachment refetch | done | (this commit) |
-| 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy” | next | |
-| 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | | |
+| 3w-2 W-1a live view-only updates, title in the room, attachment refetch | done | f58d529 |
+| 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy”; open tabs follow their link; saving hand-over | done | (this commit) |
+| 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | next | |
 | 3w-5 W-3 Prisma known errors → 409/404; rate limits on shared routes; sign-up email verification (optional SMTP) | | |
 | 3z Zawgyi detector on paste/import (myanmar-tools, lazy) | | |
 | 3-1 C13-slim Lock + Bring to Front / Send to Back | | |
@@ -127,5 +127,6 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3-4 C11b vertical branches | | |
 
 ## Next executable task (Wave 3)
-3w-1: seed each Liveblocks room from the saved map on the server (initializeStorageDocument; 409 =
-already seeded), before the client's token is issued, so no tab ever fills a room.
+3w-4 (W-2, C38-A): each collaborator's colour from a hash of their user/guest id (same person, same
+colour, in every tab), initials by grapheme (Intl.Segmenter — Burmese stacks stay whole), avatars in
+the shared page's banner.

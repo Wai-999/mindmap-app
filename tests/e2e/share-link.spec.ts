@@ -24,17 +24,17 @@ test("a VIEW share link is read-only and an EDIT link is editable, both for a lo
 
   // Create the default VIEW link.
   await ownerPage.getByRole("button", { name: "Create link" }).click();
-  const viewRow = ownerPage.getByTestId("share-link-row").filter({ hasText: "View only" });
+  const viewRow = ownerPage.getByTestId("share-link-row").filter({ hasText: "Can view" });
   await expect(viewRow).toBeVisible();
-  const viewPath = await viewRow.getByTestId("share-link-path").textContent();
+  const viewPath = await viewRow.getByTestId("share-link-url").inputValue();
 
   // Switch the permission selector to EDIT and create a second link.
-  await ownerPage.getByRole("combobox").click();
+  await ownerPage.getByRole("combobox", { name: "What the new link allows" }).click();
   await ownerPage.getByRole("option", { name: "Can edit" }).click();
   await ownerPage.getByRole("button", { name: "Create link" }).click();
   const editRow = ownerPage.getByTestId("share-link-row").filter({ hasText: "Can edit" });
   await expect(editRow).toBeVisible();
-  const editPath = await editRow.getByTestId("share-link-path").textContent();
+  const editPath = await editRow.getByTestId("share-link-url").inputValue();
 
   await ownerContext.close();
 

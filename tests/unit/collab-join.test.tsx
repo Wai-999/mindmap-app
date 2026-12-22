@@ -27,6 +27,14 @@ const rooms = vi.hoisted(() => ({
   loaded: false,
   entered: [] as string[],
   left: 0,
+  // 3w-3: who this tab is, and what the room says to it.
+  self: null as { connectionId: number } | null,
+  listeners: [] as ((message: { event: unknown; connectionId: number }) => void)[],
+}));
+const heldBack = vi.hoisted(() => ({ saves: 0 }));
+vi.mock("@/store/autosave", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/store/autosave")>()),
+  saveHeldBackEdits: () => void heldBack.saves++,
 }));
 vi.mock("@/store/liveblocks-store", async () => {
   const { create } = await import("zustand");
@@ -68,7 +76,16 @@ vi.mock("@/store/liveblocks-store", async () => {
             rooms.entered.push(id);
             rooms.current = id;
             rooms.loaded = false;
-            context({ isStorageLoading: true, room: { getSelf: () => null } });
+            context({
+              isStorageLoading: true,
+              room: {
+                getSelf: () => rooms.self,
+                subscribe: (_type: "event", listener: (typeof rooms.listeners)[number]) => {
+                  rooms.listeners.push(listener);
+                  return () => void (rooms.listeners = rooms.listeners.filter((l) => l !== listener));
+                },
+              },
+            });
           },
           leaveRoom: () => {
             rooms.left++;
@@ -138,6 +155,9 @@ beforeEach(() => {
   rooms.loaded = false;
   rooms.entered = [];
   rooms.left = 0;
+  rooms.self = null;
+  rooms.listeners = [];
+  heldBack.saves = 0;
   useLiveblocksStore.setState({ nodes: [], edges: [], title: "" });
   useEditorStore.setState({ mindmapId: null, nodes: [], edges: [], readOnly: false });
   useHistoryStore.getState().reset();
@@ -425,5 +445,69 @@ describe("merging this tab's edits into the room's copy", () => {
     // Not mistaken for an edit here: their change to "a" wins over my (unchanged) copy.
     const theirsChanged = reorder({ ...mine, nodes: [rich("A theirs"), idea("b", "B"), idea("c", "C")] }) as MapContent;
     expect(labels(mergeOnJoin(mine, reorder(mine) as MapContent, theirsChanged))).toEqual(["A theirs", "B", "C"]);
+  });
+});
+
+// 3w-3, from a two-browser probe: turning a link off didn't reach anyone who had the map
+// open, and a visitor whose saves were all refused could stay the room's saving tab.
+describe("a share link changing, and handing saving over", () => {
+  function inRoom(canWrite = true) {
+    act(() => map("trip", trip()));
+    const view = render(<LiveblocksRoomProvider mindmapId="trip" userName="A" canWrite={canWrite}><div /></LiveblocksRoomProvider>);
+    storageArrives();
+    return view;
+  }
+  const others = (list: { connectionId: number; canWrite: boolean }[]) =>
+    act(() =>
+      useLiveblocksStore.setState({
+        // Only what electing the saving tab reads (the mock stands in for the rest).
+        liveblocks: { ...useLiveblocksStore.getState().liveblocks, others: list as never },
+      }),
+    );
+  const roomSays = (event: unknown) => act(() => rooms.listeners.forEach((l) => l({ event, connectionId: -1 })));
+
+  it("the server saying the map's links changed reaches the page; nothing else does", () => {
+    const heard = vi.fn();
+    window.addEventListener("mindmap:share-links-changed", heard);
+    inRoom(false);
+    roomSays({ type: "something-else" });
+    roomSays("share-links-changed");
+    expect(heard).not.toHaveBeenCalled();
+    roomSays({ type: "share-links-changed" });
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener("mindmap:share-links-changed", heard);
+  });
+
+  it("leaving the room stops listening", () => {
+    const view = inRoom();
+    expect(rooms.listeners).toHaveLength(1);
+    view.unmount();
+    expect(rooms.listeners).toHaveLength(0);
+  });
+
+  it("the saving tab leaves: this tab, now the saving tab, saves what it held back", () => {
+    rooms.self = { connectionId: 5 };
+    inRoom();
+    others([{ connectionId: 2, canWrite: true }]);
+    expect(heldBack.saves).toBe(0); // tab 2 saves
+    others([{ connectionId: 2, canWrite: true }, { connectionId: 9, canWrite: true }]);
+    expect(heldBack.saves).toBe(0);
+    others([{ connectionId: 9, canWrite: true }]);
+    expect(heldBack.saves).toBe(1);
+  });
+
+  it("a lower-numbered viewer doesn't stop this tab being the saving tab", () => {
+    rooms.self = { connectionId: 5 };
+    inRoom();
+    others([{ connectionId: 2, canWrite: false }]);
+    expect(heldBack.saves).toBe(1);
+  });
+
+  it("after leaving, others coming and going asks nothing", () => {
+    rooms.self = { connectionId: 5 };
+    const view = inRoom();
+    view.unmount();
+    others([]);
+    expect(heldBack.saves).toBe(0);
   });
 });
