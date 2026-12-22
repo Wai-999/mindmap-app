@@ -1,5 +1,6 @@
 import type { MindmapContent } from "@/types/mindmap";
 import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
+import { displayLabel } from "@/lib/mindmap/node-label";
 
 // The "Relationships" appendix (2b-3): link lines written out under the outline in
 // Markdown and Word exports, only when a map has any. One line per link, built so a
@@ -26,7 +27,8 @@ export interface Relationship {
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 export function listRelationships(content: MindmapContent): Relationship[] {
-  const labelOf = new Map(content.nodes.map((n) => [n.id, oneLine(n.data.label) || "Untitled"]));
+  // Named as in the outline above it (a picture-only idea is "Image").
+  const labelOf = new Map(content.nodes.map((n) => [n.id, displayLabel(n)]));
   const result: Relationship[] = [];
   for (const e of content.edges) {
     if (isHierarchyEdge(e) || e.source === e.target) continue;

@@ -84,6 +84,57 @@ describe("parseOutline", () => {
     expect(rows(md)).toEqual(["စာမေးပွဲ [main]", "  *bold* _x_", "    a`b"]);
   });
 
+  it('"> " lines under an idea are its note — blank lines, lists, code and spacing kept (2b-15)', () => {
+    const text = [
+      "- ငွေကြေး Money",
+      "  > ပထမ စာပိုဒ်",
+      "  >",
+      "  > - not an idea",
+      "  > # nor a heading",
+      "  > ```js",
+      "  >     code();  ",
+      "  > ```",
+      "  - Child",
+    ].join("\n");
+    const parsed = parseOutline(text);
+    expect(parsed.items).toEqual([
+      {
+        depth: 0,
+        label: "ငွေကြေး Money",
+        note: "ပထမ စာပိုဒ်\n\n- not an idea\n# nor a heading\n```js\n    code();  \n```",
+      },
+      { depth: 1, label: "Child" },
+    ]);
+    expect(parsed.skipped).toBe(0);
+  });
+
+  it("a quoted line belongs to the idea above it, whatever its indent; headings too", () => {
+    expect(parseOutline("- A\n  - B\n> about B").items[1]).toEqual({ depth: 1, label: "B", note: "about B" });
+    expect(parseOutline("# Topic\n> what it's about\n- item").items).toEqual([
+      { depth: 0, label: "Topic", note: "what it's about" },
+      { depth: 1, label: "item" },
+    ]);
+  });
+
+  it("a note doesn't start or end with blank lines; an all-blank note is none", () => {
+    expect(parseOutline("- A\n  >\n  > text\n  >\n  >").items[0].note).toBe("text");
+    expect(parseOutline("- A\n  >\n  >  ").items[0]).toEqual({ depth: 0, label: "A" });
+  });
+
+  it("quoted lines with no idea above them, or in a plain list, read as before", () => {
+    expect(rows("> just a quote\n> another")).toEqual(["> just a quote", "> another"]);
+    expect(rows("> first\n- then a list")).toEqual(["> first", "then a list"]);
+    // In a plain list a quoted line is a line like any other, its indent its depth.
+    expect(rows("Topic\n  > a quoted reply\n  plain reply")).toEqual(["Topic", "  > a quoted reply", "  plain reply"]);
+    expect(rows("Topic\n   > three\n      six")).toEqual(["Topic", "  > three", "    six"]);
+    expect(rows("> top\n  child")).toEqual(["> top", "  child"]);
+  });
+
+  it("<br> inside an item is a line break in the idea's text", () => {
+    const { items } = parseOutline("- ပထမ<br>ဒုတိယ\n- a<br/>b<BR />c\n- x<br><br>y\n- <br>edge<br>");
+    expect(items.map((i) => i.label)).toEqual(["ပထမ\nဒုတိယ", "a\nb\nc", "x\n\ny", "edge"]);
+  });
+
   it("long labels and notes are cut to what an idea can hold", () => {
     const { items } = parseOutline(`- ${"က".repeat(2500)}\n    ${"n".repeat(12_000)}`);
     expect(items[0].label).toHaveLength(2000);

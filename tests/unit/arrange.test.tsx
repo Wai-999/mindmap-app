@@ -10,6 +10,9 @@ import { CanvasContextMenu } from "@/components/editor/canvas-context-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useEditorStore } from "@/store/editor-store";
 import { useHistoryStore } from "@/store/history-store";
+
+// The dock's Import dialog opens a new map with Next's router.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));

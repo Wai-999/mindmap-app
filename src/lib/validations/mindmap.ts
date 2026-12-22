@@ -196,6 +196,9 @@ export const createMindmapSchema = z.object({
   // Optional starter template id (see lib/mindmap/templates.ts). An unknown id is
   // simply ignored by the create route, which falls back to the default seed.
   templateId: z.string().max(50).optional(),
+  // A new map's content from the Import dialog's "Open as a new map" (2b-15),
+  // accepted exactly as a save would accept it. Takes precedence over a template.
+  content: storedContentSchema.optional(),
 });
 
 export const updateMindmapSchema = z.object({

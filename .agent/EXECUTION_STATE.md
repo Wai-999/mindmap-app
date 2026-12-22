@@ -76,12 +76,15 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-11 Copy/Paste Style | done | 122a4c6 |
 | 2b-12 tick tasks on the canvas | done | a418d44 |
 | 2b-13 slide polish | done | 123ae2d |
-| 2b-14 exports | done | (this commit) |
-| 2b-15 … 2b-20 | pending | |
+| 2b-14 exports | done | 4af6e5d |
+| 2b-15 import | done | (this commit) |
+| 2b-16 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-15 Import (C30-trim): parseOutline() (headings, - * + • ◦, 1. 1), ၁။ ၁., [ ]/[x], indented note lines, plain lists; skipped-line count; NFC); importFromMarkdown keeps its signature; normalizeForest on import only; on open, if structure problems are found show a banner "Repair structure" (one undo); MD/DOCX export notes/tasks; import dialog auto-detect + preview + default "Open as a new map" (Replace one click away); createMindmapSchema.content optional; export menu grouped Image/Document/Backup. Tests incl. Burmese fixtures and round trips. (Keep the Relationships appendix parsing in step — 2b-3.)
+2b-16 Dashboard + tags (C32-A + N15): sort menu (edited/created/title via Intl.Collator) stored in a cookie; GET /api/mindmaps/[id]/thumbnail (owner-checked, immutable cache, ?v=updatedAt) replacing base64 in the payload; content search over labels/notes (NFC, ZWSP stripped, router.replace, IME guard, snippet while searching); create-failure toast; folder counts + delete confirm; multi-tag filter (tag=id1,id2; old single id parses); "Manage tags" dialog (rename, delete, merge) with PATCH/DELETE /api/tags/[id]; NFC tag names; tag chips in sidebar. Tests: sort, search, filter, tag API ownership.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 
 SHIP NOTE (2b-6): in the packed app, open a note with $$ maths and confirm KaTeX's fonts load (report C17: "verify KaTeX fonts resolve in the packaged build"); the dev build loads them (woff2 200).
+
+SHIP NOTE (2b-15): Word export is broken in the installed Wave 1 app (its docx chunk fails to parse: SWC rewrote `super` under Next's default browserslist). Fixed on this branch by package.json browserslist (#273). In the packed app, export a map to Word and open it.

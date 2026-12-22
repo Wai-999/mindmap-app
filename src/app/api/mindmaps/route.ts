@@ -48,11 +48,12 @@ export async function POST(request: NextRequest) {
   const parsed = createMindmapSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 
-  // A known template seeds its content and (unless the caller named one) its title;
-  // an unknown/absent template falls back to the plain single-node seed.
+  // Imported content (the Import dialog's "Open as a new map") is used as given. Else a
+  // known template seeds its content and (unless the caller named one) its title; an
+  // unknown/absent template falls back to the plain single-node seed.
   const template = parsed.data.templateId ? getTemplate(parsed.data.templateId) : undefined;
   const title = parsed.data.title ?? template?.name ?? "Untitled Mindmap";
-  const content = template ? template.build() : createSeedContent();
+  const content = parsed.data.content ?? (template ? template.build() : createSeedContent());
 
   const mindmap = await prisma.mindmap.create({
     data: {

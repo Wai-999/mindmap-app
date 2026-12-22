@@ -210,14 +210,15 @@ describe("Relationships appendix — Markdown", () => {
     ];
     const back = importFromMarkdown(exportToMarkdown({ nodes, edges }));
     const label = (id: string) => back.nodes.find((n) => n.id === id)?.data.label;
+    // Ideas' text comes back as written, unescaped (2b-15; it used to keep the \\*).
     expect(back.nodes.map((n) => n.data.label).sort()).toEqual(
-      ["Grammar", "Past papers", "စာမေးပွဲ Exams", "ဝေါဟာရ \\*Vocabulary\\*"].sort(),
+      ["Grammar", "Past papers", "စာမေးပွဲ Exams", "ဝေါဟာရ *Vocabulary*"].sort(),
     );
     const links = back.edges
       .filter((e) => e.data?.kind === "link")
       .map((e) => [label(e.source), label(e.target), e.data?.startMarker, e.data?.endMarker, e.data?.label]);
     expect(links).toEqual([
-      ["Grammar", "ဝေါဟာရ \\*Vocabulary\\*", undefined, "arrow", "a *b*"],
+      ["Grammar", "ဝေါဟာရ *Vocabulary*", undefined, "arrow", "a *b*"],
       ["Past papers", "စာမေးပွဲ Exams", "arrow", "arrow", undefined],
       ["Grammar", "Past papers", undefined, undefined, undefined],
     ]);
@@ -237,7 +238,8 @@ describe("Relationships appendix — Markdown", () => {
   it("someone's own notes under a Relationships heading stay part of the outline", () => {
     const md = "- Family\n\n## Relationships\n\n- Mum and Dad\n- Cousins";
     expect(splitRelationships(md).relationships).toEqual([]);
-    expect(importFromMarkdown(md).nodes.map((n) => n.data.label)).toEqual(["Family", "Mum and Dad", "Cousins"]);
+    // The heading is kept too now, with its lines under it (headings are levels — 2b-15).
+    expect(importFromMarkdown(md).nodes.map((n) => n.data.label)).toEqual(["Family", "Relationships", "Mum and Dad", "Cousins"]);
   });
 
   it("pasting an export leaves the relationship lines out and counts them as skipped", () => {

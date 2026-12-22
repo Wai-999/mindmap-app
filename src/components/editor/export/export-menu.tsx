@@ -6,7 +6,10 @@ import { Download, FileJson, FileText, Globe, Image as ImageIcon, FileType } fro
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -112,32 +115,46 @@ export function ExportMenuItems({ endpoint }: ExportMenuProps) {
     });
   }
 
+  // Grouped by what the file is for (2b-15): a picture of the map, a document of its
+  // ideas, or a full backup that imports back exactly.
+  const label = "text-muted-foreground px-2 py-1 text-xs font-normal";
   return (
     <>
-      <DropdownMenuItem onClick={() => handleExportImage("png")}>
-        <ImageIcon /> Export as PNG
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => handleExportImage("svg")}>
-        <ImageIcon /> Export as SVG
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportPdf}>
-        <FileType /> Export as PDF
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportJson}>
-        <FileJson /> Export as JSON
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportMarkdown}>
-        <FileText /> Export as Markdown
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportDocx}>
-        <FileText /> Export as Word (.docx)
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportPptx}>
-        <FileType /> Export as PowerPoint (.pptx)
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleExportWebPage}>
-        <Globe /> Export as web page (.html)
-      </DropdownMenuItem>
+      <DropdownMenuGroup aria-label="Image">
+        <DropdownMenuLabel className={label}>Image</DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => handleExportImage("png")}>
+          <ImageIcon /> Export as PNG
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => handleExportImage("svg")}>
+          <ImageIcon /> Export as SVG
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportPdf}>
+          <FileType /> Export as PDF
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup aria-label="Document">
+        <DropdownMenuLabel className={label}>Document</DropdownMenuLabel>
+        <DropdownMenuItem onClick={handleExportDocx}>
+          <FileText /> Export as Word (.docx)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportPptx}>
+          <FileType /> Export as PowerPoint (.pptx)
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportMarkdown}>
+          <FileText /> Export as Markdown
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleExportWebPage}>
+          <Globe /> Export as web page (.html)
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup aria-label="Backup">
+        <DropdownMenuLabel className={label}>Backup</DropdownMenuLabel>
+        <DropdownMenuItem onClick={handleExportJson}>
+          <FileJson /> Export as JSON
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
     </>
   );
 }

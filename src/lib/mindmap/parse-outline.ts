@@ -7,6 +7,9 @@
 //   1. 1)  ၁။ ၁. ၁)  numbers            → items (the number is dropped)
 //   - [ ] / - [x]  check boxes          → items with a to-do (done or not)
 //   a line indented under an item        → that item's note
+//   "> " lines under an item             → that item's note, blank lines and all
+//                                          (how our Markdown export writes notes)
+//   <br> inside an item                  → a line break in the idea's text
 //   plain lines (no markers anywhere)    → items, indentation = depth
 //
 // Lines that can't be an idea (rules, code fences, an empty bullet) are counted in
@@ -36,6 +39,8 @@ const CHECKBOX = /^\[( |x|X)\]\s+/;
 const BARE_MARKER = /^(?:[-*+•◦▪‣]|\d{1,4}[.)]|[\u1040-\u1049]{1,4}[\u104B.)])$/;
 const RULE = /^(?:[-*_]\s*){3,}$/;
 const FENCE = /^(?:```|~~~)/;
+const QUOTE = /^> ?/;
+const BREAK = /<br\s*\/?>/gi;
 
 function indentOf(line: string): number {
   return /^\s*/.exec(line)![0].length;
@@ -47,13 +52,15 @@ function unescape(text: string): string {
 }
 
 function cleanLabel(text: string): string {
-  return unescape(text.replace(/\s+/g, " ").trim()).slice(0, LABEL_MAX);
+  const lines = text.split(BREAK).map((line) => unescape(line.replace(/\s+/g, " ").trim()));
+  return lines.join("\n").trim().slice(0, LABEL_MAX);
 }
 
 type Line =
   | { type: "heading"; level: number; text: string }
   | { type: "item"; indent: number; text: string; task?: { done: boolean } }
   | { type: "plain"; indent: number; text: string }
+  | { type: "quote"; indent: number; text: string; quoted: string }
   | { type: "skip" };
 
 function classify(raw: string): Line {
@@ -73,6 +80,8 @@ function classify(raw: string): Line {
     }
     return { type: "item", indent, text, ...(task ? { task } : {}) };
   }
+  // A note line keeps its own spacing (code indentation, a hard break's two spaces).
+  if (QUOTE.test(trimmed)) return { type: "quote", indent, text: trimmed, quoted: raw.trimStart().replace(QUOTE, "") };
   return { type: "plain", indent, text: trimmed };
 }
 
@@ -104,11 +113,11 @@ export function parseOutline(text: string): ParsedOutline {
     else lines.push({ raw, line });
   }
 
-  const hasMarkers = lines.some((l) => l.line.type !== "plain");
+  const hasMarkers = lines.some((l) => l.line.type === "item" || l.line.type === "heading");
   const minHeading = Math.min(7, ...lines.map((l) => (l.line.type === "heading" ? l.line.level : 7)));
   // Indents of the lines that become items: a marker list's notes don't count.
   const itemIndents = lines
-    .filter((l) => l.line.type === "item" || (!hasMarkers && l.line.type === "plain"))
+    .filter((l) => l.line.type === "item" || (!hasMarkers && (l.line.type === "plain" || l.line.type === "quote")))
     .map((l) => (l.line as { indent: number }).indent);
   const baseIndent = itemIndents.length > 0 ? Math.min(...itemIndents) : 0;
   const unit = indentUnit(itemIndents.map((n) => n - baseIndent));
@@ -124,7 +133,18 @@ export function parseOutline(text: string): ParsedOutline {
     items.push({ depth: Math.max(0, Math.min(depth, previous + 1)), label, ...(task ? { task } : {}) });
   };
 
-  for (const { line } of lines) {
+  for (const { line: read } of lines) {
+    // In a list or under headings, a "> " line belongs to the idea above it: a line
+    // of its note, blank ones included (that's how paragraphs survive).
+    if (read.type === "quote" && hasMarkers && items.length > 0) {
+      const owner = items[items.length - 1];
+      const note = owner.note !== undefined ? `${owner.note}\n${read.quoted}` : read.quoted;
+      owner.note = note.slice(0, NOTE_MAX);
+      continue;
+    }
+    // Anywhere else it's read as before: plain text, ">" and all.
+    const line = read.type === "quote" ? { type: "plain" as const, indent: read.indent, text: read.text } : read;
+
     if (line.type === "heading") {
       const label = cleanLabel(line.text);
       if (!label) {
@@ -156,6 +176,14 @@ export function parseOutline(text: string): ParsedOutline {
     const level = Math.round(Math.max(0, line.indent - baseIndent) / unit);
     push(headingBase + level, label, line.type === "item" ? line.task : undefined);
     lastIndent = line.indent;
+  }
+
+  // A note doesn't start or end with empty lines.
+  for (const item of items) {
+    if (item.note === undefined) continue;
+    const note = item.note.replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
+    if (note.trim()) item.note = note;
+    else delete item.note;
   }
 
   return { items, skipped };

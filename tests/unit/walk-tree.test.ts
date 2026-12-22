@@ -46,4 +46,13 @@ describe("walkForestPreOrder", () => {
       { id: "c2", depth: 1 },
     ]);
   });
+
+  it("visits each idea once when branches loop back (2b-15) — no endless walk", () => {
+    // r → b → c, and c → b as well: b's second parent is its own child.
+    const nodes = [makeNode("r"), makeNode("b"), makeNode("c")];
+    const edges = [makeEdge("r", "b"), makeEdge("b", "c"), makeEdge("c", "b")];
+    const visited: string[] = [];
+    walkForestPreOrder(nodes, edges, (n, depth) => visited.push(`${depth}:${n.id}`));
+    expect(visited).toEqual(["0:r", "1:b", "2:c"]);
+  });
 });

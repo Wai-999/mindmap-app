@@ -81,4 +81,57 @@ describe("exportToDocx", () => {
     expect(xml).toContain("• ဝေါဟာရ Vocabulary → Past papers (“ပြီးရင် then”)");
     expect(xml.indexOf("Relationships")).toBeGreaterThan(xml.indexOf("Past papers"));
   });
+
+  // ─── 2b-15: tasks, notes, line breaks ───────────────────────────────────────
+  // Each paragraph as [style or indent, its text] — runs joined, a line break as \n.
+  // An empty paragraph is written <w:p/>: read as ["plain", ""].
+  function paragraphs(xml: string): [string, string][] {
+    return Array.from(xml.matchAll(/<w:p\b[^>]*\/>|<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g), ([, body = ""]) => {
+      const style = /w:pStyle w:val="([^"]+)"/.exec(body)?.[1];
+      const indent = /w:ind w:left="(\d+)"/.exec(body)?.[1];
+      const text = Array.from(body.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:br\/>/g), (m) => (m[0] === "<w:br/>" ? "\n" : m[1])).join("");
+      return [style ?? (indent ? `indent ${indent}` : "plain"), text] as [string, string];
+    });
+  }
+
+  it("a task's title starts with its check box; a note follows as paragraphs (2b-15)", async () => {
+    const nodes: MindmapNode[] = [
+      { ...makeNode("r", "ငွေကြေး Money"), data: { label: "ငွေကြေး Money", note: "ပထမ စာပိုဒ်\n\n  \nsecond paragraph" } },
+      { ...makeNode("a", "Open task"), data: { label: "Open task", task: { done: false } } },
+      { ...makeNode("b", "Done task"), data: { label: "Done task", task: { done: true }, note: "noted" } },
+    ];
+    const xml = await readDocumentXml(await exportToDocx("Test", { nodes, edges: [makeEdge("r", "a"), makeEdge("r", "b")] }));
+    expect(paragraphs(xml)).toEqual([
+      ["Heading1", "ငွေကြေး Money"],
+      ["plain", "ပထမ စာပိုဒ်"],
+      ["plain", "second paragraph"],
+      ["Heading2", "☐ Open task"],
+      ["Heading2", "☑ Done task"],
+      ["plain", "noted"],
+    ]);
+  });
+
+  it("deeper than the headings, a note is indented under its bullet", async () => {
+    const ids = ["d0", "d1", "d2", "d3", "d4", "d5", "d6"];
+    const nodes = ids.map((id) => makeNode(id, id));
+    nodes[6] = { ...nodes[6], data: { label: "d6", note: "deep note", task: { done: true } } };
+    const edges = ids.slice(1).map((id, i) => makeEdge(ids[i], id));
+    const xml = await readDocumentXml(await exportToDocx("Test", { nodes, edges }));
+    expect(paragraphs(xml).slice(-2)).toEqual([
+      ["indent 2160", "• ☑ d6"],
+      ["indent 2520", "deep note"],
+    ]);
+  });
+
+  it("a line break inside an idea stays a line break; an empty picture idea is \"Image\"", async () => {
+    const nodes: MindmapNode[] = [
+      makeNode("r", "ပထမ\nဒုတိယ"),
+      { ...makeNode("p", ""), data: { label: "", imageOnly: true } },
+    ];
+    const xml = await readDocumentXml(await exportToDocx("Test", { nodes, edges: [makeEdge("r", "p")] }));
+    expect(paragraphs(xml)).toEqual([
+      ["Heading1", "ပထမ\nဒုတိယ"],
+      ["Heading2", "Image"],
+    ]);
+  });
 });
