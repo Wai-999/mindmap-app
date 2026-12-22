@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
-import { OPEN_SHORTCUTS_EVENT } from "@/components/editor/keyboard/use-keyboard-shortcuts";
+import { OPEN_SHORTCUTS_EVENT } from "@/components/editor/keyboard/shortcut-events";
 
 interface Shortcut {
   keys: string[];
@@ -63,15 +63,20 @@ function KeyCap({ children }: { children: string }) {
 }
 
 // Opens from its own button, from "?" on the canvas, or — controlled through
-// `open`/`onOpenChange` with `showTrigger={false}` — from the dock's More menu.
+// `open`/`onOpenChange` with `showTrigger={false}` — from the dock's More menu or the
+// desktop app's Help menu. `openOnShortcutEvent={false}`: only through `open` (the
+// desktop menu's own copy outside the editor, which must not open along with the
+// editor's).
 export function KeyboardShortcutsDialog({
   open: openProp,
   onOpenChange,
   showTrigger = true,
+  openOnShortcutEvent = true,
 }: {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   showTrigger?: boolean;
+  openOnShortcutEvent?: boolean;
 } = {}) {
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
@@ -83,11 +88,16 @@ export function KeyboardShortcutsDialog({
   setOpenRef.current = setOpen;
 
   // "?" anywhere on the canvas (see use-keyboard-shortcuts.ts) opens this dialog.
+  // Cancelling the event tells the sender a dialog took it.
   useEffect(() => {
-    const openDialog = () => setOpenRef.current(true);
+    if (!openOnShortcutEvent) return;
+    const openDialog = (event: Event) => {
+      event.preventDefault();
+      setOpenRef.current(true);
+    };
     window.addEventListener(OPEN_SHORTCUTS_EVENT, openDialog);
     return () => window.removeEventListener(OPEN_SHORTCUTS_EVENT, openDialog);
-  }, []);
+  }, [openOnShortcutEvent]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

@@ -78,14 +78,17 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-13 slide polish | done | 123ae2d |
 | 2b-14 exports | done | 4af6e5d |
 | 2b-15 import | done | f232740 |
-| 2b-16 dashboard + tags | done | (this commit) |
-| 2b-17 … 2b-20 | pending | |
+| 2b-16 dashboard + tags | done | 05cb9a8 |
+| 2b-17 desktop menu | done | (this commit) |
+| 2b-18 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-17 Desktop menu (C45-A): electron/preload.js (contextBridge), minimal Menu keeping default Edit/View/Window roles plus New Map, Keyboard Shortcuts, Open Data Folder, Back Up Now/Show Backups; Undo registerAccelerator:false; setDocumentEdited from dirty/saving. Test: menu template keeps roles.
+2b-18 JSON content-type (N05-b): first confirm in Electron DevTools that the unload sendBeacon arrives as application/json; then add src/lib/read-json.ts readJsonBody() and use it in all request.json() call sites (leave the two beacon routes accepting text/plain if the check fails).
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 
 SHIP NOTE (2b-6): in the packed app, open a note with $$ maths and confirm KaTeX's fonts load (report C17: "verify KaTeX fonts resolve in the packaged build"); the dev build loads them (woff2 200).
 
 SHIP NOTE (2b-15): Word export is broken in the installed Wave 1 app (its docx chunk fails to parse: SWC rewrote `super` under Next's default browserslist). Fixed on this branch by package.json browserslist (#273). In the packed app, export a map to Word and open it.
+
+SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in tests. In the packed app on macOS: ⌘Z / ⇧⌘Z on the canvas undo/redo once; ⌘Z, ⌘C, ⌘V, ⌘A inside a label act on the text; ⌘N makes a new map; the close button shows the dot while a label is being typed and clears after “Saved”; File ▸ Back Up Now shows “Backed up”. On Windows: Ctrl+Z / Ctrl+Y on the canvas and in a label, and the menu bar shows File/Edit/View/Window/Help.

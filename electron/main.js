@@ -20,6 +20,8 @@ const {
   classifyNavigation,
   allowAgain,
   textMenuTemplate,
+  appMenuTemplate,
+  isAppSender,
 } = require("./desktop-utils");
 const { migrateDatabase, MigrationError } = require("./migrate");
 
@@ -426,18 +428,24 @@ async function setLaunchCookie(server) {
 
 // A running backup through the server (src/app/api/local/backup/route.ts): SQLite's
 // own VACUUM INTO, safe while the library is open. Same guard as the window's
-// requests: loopback Host, same Origin, and this launch's secret cookie.
+// requests: loopback Host, same Origin, and this launch's secret cookie. Resolves to
+// the route's answer ({ file, … }), or null if there was no backup.
 async function requestBackup(timeoutMs = 15_000) {
-  if (!appOrigin || !currentLaunchSecret || !serverProcess) return;
+  if (!appOrigin || !currentLaunchSecret || !serverProcess) return null;
   try {
     const res = await fetch(`${appOrigin}/api/local/backup`, {
       method: "POST",
       headers: { Origin: appOrigin, Cookie: `mm_launch=${currentLaunchSecret}` },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) console.error(`Backup failed: HTTP ${res.status}`);
+    if (!res.ok) {
+      console.error(`Backup failed: HTTP ${res.status}`);
+      return null;
+    }
+    return await res.json().catch(() => ({}));
   } catch (err) {
     console.error("Backup failed:", err);
+    return null;
   }
 }
 
@@ -484,6 +492,76 @@ async function restartServer(port, userDataDir) {
     console.error("Server restart failed:", err);
     if (!isQuitting) setTimeout(() => void restartServer(port, userDataDir), 1000);
   }
+}
+
+// ── Menu bar (2b-17; template in desktop-utils.js) ──────────────────────────────
+
+// New Map and Keyboard Shortcuts happen in the page (electron/preload.js passes them
+// on). With no window open (macOS), the menu opens one instead.
+function sendMenuCommand(command) {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) {
+    if (app.isReady()) void createWindow();
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  win.webContents.send("desktop:menu", command);
+}
+
+function backupsDir() {
+  const dir = path.join(app.getPath("userData"), "backups");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+async function openFolder(dir) {
+  const error = await shell.openPath(dir);
+  if (error) console.error(`Could not open ${dir}: ${error}`);
+}
+
+// File ▸ Back Up Now: save the open map, take a running backup, say how it went.
+let backingUp = false;
+async function backUpNow() {
+  if (backingUp) return;
+  backingUp = true;
+  try {
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    if (win) await requestFlush(win.webContents);
+    const result = await requestBackup();
+    const box = result
+      ? {
+          type: "info",
+          message: "Backed up",
+          detail:
+            (result.file ? `Saved in Backups as ${result.file}.` : "Saved in Backups.") +
+            " Mindmap also backs up every 6 hours and when it quits.",
+          buttons: ["OK", "Show Backups"],
+          defaultId: 0,
+          cancelId: 0,
+        }
+      : {
+          type: "warning",
+          message: "Couldn't back up",
+          detail: "Nothing was changed. Try again in a moment. Details are in server.log in the data folder.",
+          buttons: ["OK"],
+        };
+    const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box);
+    if (result && response === 1) await openFolder(backupsDir());
+  } finally {
+    backingUp = false;
+  }
+}
+
+function setAppMenu() {
+  const template = appMenuTemplate(process.platform, {
+    newMap: () => sendMenuCommand("new-map"),
+    keyboardShortcuts: () => sendMenuCommand("shortcuts"),
+    backUpNow: () => void backUpNow(),
+    showBackups: () => void openFolder(backupsDir()),
+    openDataFolder: () => void openFolder(app.getPath("userData")),
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 // Right-click on a text box: Undo/Redo, Cut/Copy/Paste, Select All (Electron shows no
@@ -561,6 +639,11 @@ async function createWindow() {
   const win = mainWindow;
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
+  });
+  // A new page (reload, crash recovery) starts with nothing unsaved; the editor says
+  // otherwise once it has changes (desktop:edited).
+  win.webContents.on("did-navigate", () => {
+    if (process.platform === "darwin" && !win.isDestroyed()) win.setDocumentEdited(false);
   });
 
   // Closing the window (not quitting — before-quit handles that) saves first, while
@@ -668,7 +751,18 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(createWindow);
+  // The editor's unsaved-changes state, for the dot in macOS's close button. Only the
+  // app's own page may set it.
+  ipcMain.on("desktop:edited", (event, edited) => {
+    if (process.platform !== "darwin" || !isAppSender(event.senderFrame?.url, appOrigin)) return;
+    const target = BrowserWindow.fromWebContents(event.sender);
+    if (target && !target.isDestroyed()) target.setDocumentEdited(edited === true);
+  });
+
+  app.whenReady().then(() => {
+    setAppMenu();
+    return createWindow();
+  });
 
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();

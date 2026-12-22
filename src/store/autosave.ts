@@ -385,6 +385,13 @@ export function initAutosave(endpoint: string): () => void {
 
   // Desktop app only (see electron/preload.js): it asks for this before quitting.
   window.mindmapDesktop?.setFlushHandler(flushNow);
+  // …and shows unsaved changes as the dot in macOS's close button (dirty stays set
+  // until the server has the save, so a save on its way counts).
+  const stopEditedDot = useEditorStore.subscribe(
+    (s) => s.dirty,
+    (edited) => window.mindmapDesktop?.setDocumentEdited?.(edited),
+    { fireImmediately: true },
+  );
 
   window.addEventListener("pagehide", handlePageLeave);
   window.addEventListener("beforeunload", handlePageLeave);
@@ -401,9 +408,11 @@ export function initAutosave(endpoint: string): () => void {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     window.removeEventListener("offline", handleOffline);
     window.removeEventListener("online", handleOnline);
+    stopEditedDot();
     if (activeSession === session) {
       activeSession = null;
       window.mindmapDesktop?.setFlushHandler(null);
+      window.mindmapDesktop?.setDocumentEdited?.(false);
     }
     unsubscribe();
   };

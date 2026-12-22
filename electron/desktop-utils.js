@@ -120,6 +120,69 @@ function textMenuTemplate(params) {
   return null;
 }
 
+/**
+ * The app's menu bar (2b-17). Electron's own menus — Edit, View and Window — keep
+ * every role they had (text boxes need Edit's Cut/Copy/Paste/Undo: on macOS those
+ * keys only reach a text box through the menu); Mindmap adds File ▸ New Map,
+ * the backup items and Help ▸ Keyboard Shortcuts. `actions` holds the click
+ * handlers: newMap, backUpNow, showBackups, openDataFolder, keyboardShortcuts.
+ */
+function appMenuTemplate(platform, actions) {
+  const mac = platform === "darwin";
+  return [
+    ...(mac ? [{ role: "appMenu" }] : []),
+    {
+      label: "File",
+      submenu: [
+        { label: "New Map", accelerator: "CmdOrCtrl+N", click: actions.newMap },
+        { type: "separator" },
+        { label: "Back Up Now", click: actions.backUpNow },
+        { label: "Show Backups", click: actions.showBackups },
+        { label: "Open Data Folder", click: actions.openDataFolder },
+        { type: "separator" },
+        mac ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        // The page undoes the canvas itself (⌘Z / Ctrl+Z, Ctrl+Y, ⇧⌘Z), and on Windows
+        // and Linux a text box undoes by itself too, so there the menu only shows these
+        // keys instead of catching them as well. (registerAccelerator is ignored on
+        // macOS, where a text box needs the menu's Undo.)
+        { role: "undo", registerAccelerator: false },
+        { role: "redo", registerAccelerator: false },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        ...(mac
+          ? [
+              { role: "pasteAndMatchStyle" },
+              { role: "delete" },
+              { role: "selectAll" },
+              { type: "separator" },
+              { label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
+            ]
+          : [{ role: "delete" }, { type: "separator" }, { role: "selectAll" }]),
+      ],
+    },
+    { role: "viewMenu" },
+    { role: "windowMenu" },
+    { role: "help", submenu: [{ label: "Keyboard Shortcuts", click: actions.keyboardShortcuts }] },
+  ];
+}
+
+/** True when an IPC message came from the app's own page (not another site in a frame). */
+function isAppSender(senderUrl, appOrigin) {
+  try {
+    const origin = new URL(senderUrl).origin;
+    return origin !== "null" && origin === appOrigin; // file: and data: pages have origin "null"
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   PORT_RANGE_START,
   PORT_RANGE_SIZE,
@@ -131,4 +194,6 @@ module.exports = {
   classifyNavigation,
   allowAgain,
   textMenuTemplate,
+  appMenuTemplate,
+  isAppSender,
 };

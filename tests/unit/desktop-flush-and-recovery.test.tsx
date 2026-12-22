@@ -271,3 +271,75 @@ describe("DesktopServerStatus", () => {
     vi.doUnmock("sonner");
   });
 });
+
+describe("edited dot (macOS close button, 2b-17)", () => {
+  let stopAutosave: (() => void) | null;
+  const edited = vi.fn();
+
+  beforeEach(() => {
+    localStorage.clear();
+    edited.mockClear();
+    window.mindmapDesktop = {
+      setFlushHandler: () => {},
+      onServerStatus: () => () => {},
+      setDocumentEdited: edited,
+    };
+    useEditorStore.getState().loadMindmap({
+      id: "m1",
+      title: "Test",
+      nodes: [makeNode("root", "Root")],
+      edges: [],
+      updatedAt: "2024-01-01T00:00:00.000Z",
+    });
+    roomActiveRef.current = false;
+    isElectedSaverRef.current = () => true;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse()));
+    stopAutosave = initAutosave(endpoint);
+  });
+
+  afterEach(() => {
+    stopAutosave?.();
+    delete window.mindmapDesktop;
+    vi.unstubAllGlobals();
+  });
+
+  const last = () => edited.mock.calls.at(-1)?.[0];
+
+  it("clear when the map opens; on with an edit; off once it's saved", async () => {
+    expect(edited.mock.calls).toEqual([[false]]);
+    useEditorStore.getState().updateNodeLabel("root", "ပြင်ပြီး edited");
+    expect(last()).toBe(true);
+    await flushNow();
+    expect(last()).toBe(false);
+    // Told only when it changes, not on every keystroke.
+    expect(edited.mock.calls).toEqual([[false], [true], [false]]);
+  });
+
+  it("stays on while the save is on its way, and if it fails", async () => {
+    let answer!: (r: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)));
+    useEditorStore.getState().updateNodeLabel("root", "Edited");
+    const saving = flushNow();
+    await vi.waitFor(() => expect(useEditorStore.getState().saveStatus).toBe("saving"));
+    expect(last()).toBe(true);
+    answer({ ok: false, status: 500, json: async () => ({}) } as Response);
+    await saving.catch(() => {});
+    expect(useEditorStore.getState().dirty).toBe(true);
+    expect(last()).toBe(true);
+  });
+
+  it("cleared when the map closes", () => {
+    useEditorStore.getState().updateNodeLabel("root", "Edited");
+    expect(last()).toBe(true);
+    stopAutosave!();
+    stopAutosave = null;
+    expect(last()).toBe(false);
+  });
+
+  it("an older desktop build without it: no error", () => {
+    stopAutosave!();
+    window.mindmapDesktop = { setFlushHandler: () => {}, onServerStatus: () => () => {} };
+    stopAutosave = initAutosave(endpoint);
+    expect(() => useEditorStore.getState().updateNodeLabel("root", "Edited")).not.toThrow();
+  });
+});

@@ -3,6 +3,7 @@
 export {};
 
 export type DesktopServerStatus = "restarting" | "ready" | "failed";
+export type DesktopMenuCommand = "new-map" | "shortcuts";
 
 declare global {
   interface Window {
@@ -11,6 +12,10 @@ declare global {
       setFlushHandler: (handler: (() => Promise<void>) | null) => void;
       /** The local server stopped and is being restarted on the same address. Returns an unsubscribe. */
       onServerStatus: (listener: (status: DesktopServerStatus) => void) => () => void;
+      /** File ▸ New Map / Help ▸ Keyboard Shortcuts from the menu bar. Returns an unsubscribe. Absent in older builds. */
+      onMenuCommand?: (listener: (command: DesktopMenuCommand) => void) => () => void;
+      /** Unsaved changes in the open map (the macOS close button's dot). Absent in older builds. */
+      setDocumentEdited?: (edited: boolean) => void;
     };
   }
 }

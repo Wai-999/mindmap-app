@@ -15,9 +15,9 @@ import { isCanvasScope, isComposingKey, isHelpKey, keyOf, shouldIgnoreShortcut }
 import { copyStyleWithToast, duplicateSelectionWithFiles, pasteStyleWithToast } from "./use-clipboard";
 import { EDIT_LINK_LABEL_EVENT } from "@/components/editor/edges/mindmap-edge";
 import { ZOOM_TO_EVENT } from "@/components/editor/use-canvas-view";
+import { OPEN_SHORTCUTS_EVENT } from "./shortcut-events";
 
-/** Fired by "?" — KeyboardShortcutsDialog listens and opens itself. */
-export const OPEN_SHORTCUTS_EVENT = "mindmap:open-shortcuts";
+export { OPEN_SHORTCUTS_EVENT };
 
 const ARROW_DIRECTIONS: Record<string, NavDirection> = {
   ArrowUp: "up",
