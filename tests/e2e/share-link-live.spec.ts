@@ -78,18 +78,23 @@ test("a visitor with the map open follows their link: turned off, made view-only
 
   await test.step("the visitor was the saving tab: once their saves are refused, the owner's tab saves", async () => {
     const { id, link } = await sharedMap(request, "စာရင်း List");
-    // Joins first (the lowest connection: the room's saving tab), and — so only a refused
-    // save can tell it the link changed — never hears back from its link check.
+    // So only a refused save can tell the visitor the link changed, their link check never
+    // gets an answer.
     const guestContext = await browser.newContext();
     await guestContext.route("**/api/shared/*/access", (route) => route.abort());
     const guest = await guestContext.newPage();
     await guest.goto(`/shared/${link.token}`);
     await expect(guest.getByText("Main Idea")).toBeVisible();
-    await guest.waitForTimeout(2000);
     const mine = await owner.newPage();
     await mine.goto(`/mindmap/${id}`);
     await expect(mine.locator('[title^="Guest"]').first()).toBeVisible({ timeout: 15_000 });
+    // The visitor is connected now; the owner's tab rejoining gets a later connection, so
+    // the visitor is the room's saving tab — and the test checks that it is.
+    await mine.reload();
+    await expect(mine.locator('[title^="Guest"]').first()).toBeVisible({ timeout: 15_000 });
+    const visitorSaves = guest.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith(`/api/shared/${link.token}`), { timeout: 15_000 });
     await addIdea(mine, "Owner before");
+    await visitorSaves;
     await expectSaved(request, id, "Owner before");
 
     expect((await request.patch(`/api/mindmaps/${id}/share/${link.id}`, { data: { revoke: true } })).status()).toBe(200);

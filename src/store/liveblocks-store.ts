@@ -5,6 +5,7 @@ import { liveblocks, type WithLiveblocks } from "@liveblocks/zustand";
 
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
 import { shareTokenRef } from "@/lib/liveblocks/collab-state";
+import { guestId } from "@/lib/liveblocks/guest-id";
 
 // The presence generic passed to WithLiveblocks below — gives `liveblocks.others[].presence`
 // proper types instead of falling back to a generic JSON-object shape. The index
@@ -37,12 +38,18 @@ interface LiveblocksState {
   setSelectedNodeId: (id: string | null) => void;
 }
 
+// What a tab sends to enter a room: a share-link visitor adds their link, and which
+// browser this is (3w-4 — guest-id.ts), so two visitors on one link are two people.
+export function roomSignInBody(room: string | undefined, shareToken: string | null) {
+  return shareToken ? { room, token: shareToken, guest: guestId() } : { room };
+}
+
 const client = createClient({
   authEndpoint: async (room) => {
     const res = await fetch("/api/liveblocks-auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room, token: shareTokenRef.current ?? undefined }),
+      body: JSON.stringify(roomSignInBody(room, shareTokenRef.current)),
     });
     if (!res.ok) throw new Error(`Liveblocks auth failed: ${res.status}`);
     return res.json();

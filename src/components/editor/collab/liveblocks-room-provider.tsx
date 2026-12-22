@@ -38,6 +38,8 @@ export function LiveblocksRoomProvider({
   canWrite = true,
   children,
 }: LiveblocksRoomProviderProps) {
+  // Shown only by tabs of an older version: each person's colour is now worked out from
+  // their id by whoever shows it (lib/liveblocks/collaborator.ts, 3w-4).
   const colorRef = useRef<string>(NODE_COLORS[Math.floor(Math.random() * NODE_COLORS.length)]);
   const roomId = mindmapRoomId(mindmapId);
   // The room is entered — and the bridge seeds it — only once the editor holds THIS map.

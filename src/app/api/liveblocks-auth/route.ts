@@ -10,6 +10,7 @@ import { isLiveblocksConfigured, getLiveblocksClient } from "@/lib/liveblocks/co
 import { fillRoomOnce } from "@/lib/liveblocks/fill-room";
 import { decodeContent } from "@/lib/mindmap/content-codec";
 import type { Mindmap } from "@prisma/client";
+import { GUEST_ID_PATTERN } from "@/lib/liveblocks/guest-id";
 
 const ROOM_PREFIX = "mindmap:";
 
@@ -22,6 +23,8 @@ const ROOM_PREFIX = "mindmap:";
 const bodySchema = z.object({
   room: z.string(),
   token: z.string().optional(),
+  // Which browser a share-link visitor is (3w-4) — a label only; access comes from the token.
+  guest: z.string().regex(GUEST_ID_PATTERN).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -66,7 +69,7 @@ export async function POST(request: NextRequest) {
     if (!result.ok || result.mindmap.id !== mindmapId) return jsonError("Not found", 404);
     // Prefixed and namespaced by token, not by any real account — logged-out share
     // visitors have no stable identity beyond the link they opened.
-    userId = `anon:${token}`;
+    userId = parsed.data.guest ? `anon:${token}:${parsed.data.guest}` : `anon:${token}`;
     isFullAccess = result.permission === "EDIT";
     mindmap = result.mindmap;
   } else {

@@ -113,6 +113,32 @@ describe("POST /api/liveblocks-auth", () => {
     expect(allow).toHaveBeenCalledWith("mindmap:m1", ["*:write"]);
   });
 
+  // 3w-4: two visitors on one link are two people — each browser says which it is.
+  it("a visitor's browser id goes into their room id; without one, as before", async () => {
+    auth.mockResolvedValue(null);
+    resolveShareAccess.mockResolvedValue({ ok: true, mindmap: { id: "m1" }, permission: "EDIT" });
+    expect((await POST(makeRequest({ room: "mindmap:m1", token: "tok", guest: "AbC_12-xyz" }))).status).toBe(200);
+    expect(prepareSession).toHaveBeenLastCalledWith("anon:tok:AbC_12-xyz");
+    await POST(makeRequest({ room: "mindmap:m1", token: "tok" }));
+    expect(prepareSession).toHaveBeenLastCalledWith("anon:tok");
+  });
+
+  it("a browser id that isn't one is refused", async () => {
+    auth.mockResolvedValue(null);
+    resolveShareAccess.mockResolvedValue({ ok: true, mindmap: { id: "m1" }, permission: "EDIT" });
+    for (const guest of ["a:b", "short", "x".repeat(65)]) {
+      expect((await POST(makeRequest({ room: "mindmap:m1", token: "tok", guest }))).status).toBe(400);
+    }
+    expect(prepareSession).not.toHaveBeenCalled();
+  });
+
+  it("an owner is their account, whatever browser id comes along", async () => {
+    auth.mockResolvedValue({ user: { id: "u1" } });
+    getOwnedMindmap.mockResolvedValue({ id: "m1", title: "t", content: "" });
+    await POST(makeRequest({ room: "mindmap:m1", guest: "AbC_12-xyz" }));
+    expect(prepareSession).toHaveBeenLastCalledWith("u1");
+  });
+
   it("returns 404 when the share token resolves to a different mindmap than the room", async () => {
     auth.mockResolvedValue(null);
     resolveShareAccess.mockResolvedValue({

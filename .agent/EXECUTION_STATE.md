@@ -117,9 +117,9 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 |---|---|---|
 | 3w-1 collaboration: the server fills each new room once (#321) | done | df982e5 |
 | 3w-2 W-1a live view-only updates, title in the room, attachment refetch | done | f58d529 |
-| 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy”; open tabs follow their link; saving hand-over | done | (this commit) |
-| 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | next | |
-| 3w-5 W-3 Prisma known errors → 409/404; rate limits on shared routes; sign-up email verification (optional SMTP) | | |
+| 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy”; open tabs follow their link; saving hand-over | done | 49d00e8 |
+| 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | done | (this commit) |
+| 3w-5 W-3 Prisma known errors → 409/404; rate limits on shared routes; sign-up email verification (optional SMTP) | next | |
 | 3z Zawgyi detector on paste/import (myanmar-tools, lazy) | | |
 | 3-1 C13-slim Lock + Bring to Front / Send to Back | | |
 | 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | | |
@@ -127,6 +127,7 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3-4 C11b vertical branches | | |
 
 ## Next executable task (Wave 3)
-3w-4 (W-2, C38-A): each collaborator's colour from a hash of their user/guest id (same person, same
-colour, in every tab), initials by grapheme (Intl.Segmenter — Burmese stacks stay whole), avatars in
-the shared page's banner.
+3w-5 (W-3, N18): Prisma's known errors as answers, not 500s (P2002 → 409, P2025 → 404, in
+lib/api-response.ts); a rate limit on /api/shared/[token] and its attachment routes — generous
+enough for /access, which open tabs call on link changes, expiry and coming back to the tab;
+email verification for web sign-up, only when SMTP is set up (none set: sign-up as today).

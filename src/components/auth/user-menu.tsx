@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { initialOf, isWideInitial } from "@/lib/liveblocks/collaborator";
 
 interface UserMenuProps {
   user: {
@@ -44,7 +45,7 @@ function exportAll() {
 }
 
 export function UserMenu({ user, hideSignOut }: UserMenuProps) {
-  const initial = (user.name ?? user.email ?? "?").charAt(0).toUpperCase();
+  const initial = initialOf(user.name ?? user.email ?? "?");
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -78,7 +79,7 @@ export function UserMenu({ user, hideSignOut }: UserMenuProps) {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="size-9 rounded-full">
           <Avatar className="size-8">
-            <AvatarFallback>{initial}</AvatarFallback>
+            <AvatarFallback className={isWideInitial(initial) ? "text-[10px]" : undefined}>{initial}</AvatarFallback>
           </Avatar>
         </Button>
       </DropdownMenuTrigger>

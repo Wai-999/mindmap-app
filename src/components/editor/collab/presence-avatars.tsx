@@ -2,6 +2,7 @@
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useLiveblocksStore } from "@/store/liveblocks-store";
+import { colorOf, initialOf, isWideInitial } from "@/lib/liveblocks/collaborator";
 
 const MAX_VISIBLE = 4;
 
@@ -13,11 +14,15 @@ export function PresenceAvatars() {
 
   const visible = others.slice(0, MAX_VISIBLE);
   const overflow = others.length - visible.length;
+  // Overlapping circles hide each one's right edge — nothing of a centred "G", but the end
+  // of a Burmese syllable (3w-4): with one of those, side by side.
+  const sideBySide = visible.some((other) => isWideInitial(initialOf(other.presence.name || "Guest")));
 
   return (
-    <div className="flex -space-x-2">
+    <div className={sideBySide ? "flex gap-0.5" : "flex -space-x-2"} data-testid="presence-avatars">
       {visible.map((other) => {
         const name = other.presence.name || "Guest";
+        const initial = initialOf(name);
         return (
           <Avatar
             key={other.connectionId}
@@ -25,10 +30,10 @@ export function PresenceAvatars() {
             title={name}
           >
             <AvatarFallback
-              className="text-[11px] text-white"
-              style={{ backgroundColor: other.presence.color || "var(--muted-foreground)" }}
+              className={`${isWideInitial(initial) ? "text-[9px]" : "text-[11px]"} text-white`}
+              style={{ backgroundColor: colorOf(other) }}
             >
-              {name.charAt(0).toUpperCase()}
+              {initial}
             </AvatarFallback>
           </Avatar>
         );

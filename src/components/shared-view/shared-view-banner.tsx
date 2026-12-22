@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { SaveStatusIndicator } from "@/components/editor/save-status-indicator";
 import { PresentButton } from "@/components/editor/presentation/present-button";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { PresenceAvatars } from "@/components/editor/collab/presence-avatars";
 import { useEditorStore } from "@/store/editor-store";
 import type { SharePermission } from "@/types/share";
 
@@ -30,6 +31,8 @@ export function SharedViewBanner({
         <span className="truncate text-sm font-medium">{liveTitle}</span>
       </div>
       <div className="flex shrink-0 items-center gap-3">
+        {/* Who else has the map open (3w-4) — nothing when no one does. */}
+        <PresenceAvatars />
         {permission === "EDIT" && <SaveStatusIndicator />}
         <PresentButton endpoint={endpoint} />
         <ThemeToggle />
