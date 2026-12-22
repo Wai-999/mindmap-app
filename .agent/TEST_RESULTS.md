@@ -264,3 +264,4 @@
 | 3-4 | mutations caught: 69/88 on the first run; of the 19 that lived, 17 → 5 new tests and 8 stronger ones (above), and 2 were equivalent (the fan's alignment offsets were always 0 — both layouts keep the main idea at 0,0) and were removed by simplifying the code; rerun of those 17 and every layout mutant on the new code 31/31 — 86/86 overall |
 | 3-4 | typecheck / lint / vitest | pass / pass (1 earlier warning) / 1834 pass (145 files) |
 | 3-4 | e2e: full web suite (11 specs, real Liveblocks) 11 passed; e2e-local 11 passed; prisma generate + postgresql (1). The desktop suite runs with the end-of-wave gate (no main-process change in this slice) |
+| Wave 3 end | gate on dc43728: npm run electron:prepare (exit 0) → desktop suite 6 passed; e2e-local 11 passed; full web suite (11 specs, real Liveblocks) 11 passed; vitest 1834 pass (145 files); typecheck pass; lint pass (1 earlier warning); prisma generate + postgresql (1) | pass |

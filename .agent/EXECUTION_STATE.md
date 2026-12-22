@@ -130,9 +130,10 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3-4 C11b vertical branches | done | (this commit) |
 
 ## Next executable task (Wave 3)
-Every approved Wave 3 item is built. End of wave: the full gate (e2e-local, the full web suite,
-the desktop suite after `npm run electron:prepare`, prisma generate + the postgresql check), then
-report to the user and ask for approval before any merge, push, reinstall or GitHub release.
+Every approved Wave 3 item is built and the end-of-wave gate passed (TEST_RESULTS "Wave 3 end").
+Waiting on the user: approval for merge to main / push / reinstall / a GitHub release, and the
+decisions listed in the end-of-wave report (#332, the hosted-database migration first — #353,
+the NSIS toolchain download — #369, the first GitHub Release — #370).
 
 The NSIS installer (3-2) is configured but not built: its first build downloads the NSIS
 toolchain — ask with the release (#369). No GitHub Release exists yet (#370).
