@@ -8,9 +8,10 @@ import { isElectedSaver, writerConnectionIds } from "@/lib/liveblocks/elect-save
 import { roomActiveRef, isElectedSaverRef, shareTokenRef } from "@/lib/liveblocks/collab-state";
 import { NODE_COLORS } from "@/lib/mindmap/defaults";
 import { LiveblocksBridge } from "@/components/editor/collab/liveblocks-bridge";
+import { mindmapRoomId } from "@/lib/liveblocks/room-id";
 
 interface LiveblocksRoomProviderProps {
-  roomId: string;
+  mindmapId: string;
   userName: string;
   // Present only for a logged-out share-link visitor — forwarded to /api/liveblocks-auth
   // alongside the room id, since that visitor has no session to derive identity from.
@@ -29,25 +30,35 @@ interface LiveblocksRoomProviderProps {
 // which is exactly how the app degrades to today's solo behavior when collaboration
 // isn't enabled: by simply never mounting this tree at all.
 export function LiveblocksRoomProvider({
-  roomId,
+  mindmapId,
   userName,
   shareToken,
   canWrite = true,
   children,
 }: LiveblocksRoomProviderProps) {
   const colorRef = useRef<string>(NODE_COLORS[Math.floor(Math.random() * NODE_COLORS.length)]);
+  const roomId = mindmapRoomId(mindmapId);
+  // The room is entered — and the bridge seeds it — only once the editor holds THIS map.
+  // The shell loads it in its own effect, which React runs after this component's and
+  // the bridge's (parent after child); entering earlier seeded a new room with whatever
+  // the editor held then — nothing on a fresh page, the previous map after moving
+  // between maps — and every other tab applied that and saved it: a map emptied, or
+  // overwritten with another map (found by the two-tab e2e, also on main).
+  const loaded = useEditorStore((s) => s.mindmapId === mindmapId);
 
   useEffect(() => {
+    if (!loaded) return;
     shareTokenRef.current = shareToken ?? null;
 
     // Presence fields must be set before enterRoom, since it captures `initialPresence`
     // from the store's state at that exact moment.
     useLiveblocksStore.setState({ name: userName, color: colorRef.current });
 
-    // LiveblocksBridge is rendered as this component's child below, so its own mount
-    // effect (which seeds liveblocks-store's nodes/edges from editor-store) runs before
-    // this one, per React's child-before-parent effect ordering — by the time enterRoom
-    // reconciles Storage, real content is already in place if the room is empty.
+    // LiveblocksBridge is rendered as this component's child below (only once `loaded`),
+    // so its own mount effect (which seeds liveblocks-store's nodes/edges from
+    // editor-store, now holding this map) runs before this one, per React's
+    // child-before-parent effect ordering — by the time enterRoom reconciles Storage,
+    // this map's content is in place if the room is empty.
     //
     // @liveblocks/zustand's own .d.ts claims enterRoom(roomId) returns a cleanup
     // function, but the actual shipped implementation (verified by reading the
@@ -71,7 +82,7 @@ export function LiveblocksRoomProvider({
       isElectedSaverRef.current = () => true;
       shareTokenRef.current = null;
     };
-  }, [roomId, userName, shareToken]);
+  }, [roomId, userName, shareToken, loaded]);
 
   // One-directional: broadcast this tab's local selection as presence. Remote
   // selections are read back via liveblocks.others, not written here.
@@ -84,7 +95,7 @@ export function LiveblocksRoomProvider({
 
   return (
     <>
-      <LiveblocksBridge canWrite={canWrite} />
+      {loaded && <LiveblocksBridge canWrite={canWrite} />}
       {children}
     </>
   );

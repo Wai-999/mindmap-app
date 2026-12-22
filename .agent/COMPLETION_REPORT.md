@@ -1,3 +1,115 @@
+# Completion report — Wave 2 (power features)
+
+**Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS — not released.** Nothing has been merged, pushed,
+deployed or reinstalled. The installed desktop app is still Wave 1.
+
+- Branch `wave-2-power`, from `main` @ 7a1f463 (the Wave 1 release + records).
+- Spec: `docs/research/freeform-power-upgrade-report.md` §4 Wave 2 (2a-1…2a-13, 2b-1…2b-20), with
+  the report's defaults D1–D8.
+- 33 slices, one commit each, plus 2 record commits and 1 end-of-wave fix (36 commits). Each slice
+  has its own tests and a mutation check. Each also got a browser check on a throwaway desktop
+  database (light and dark, a Burmese + English map).
+
+## What changed, in plain words
+**Safety and data (2a)**
+- The desktop app updates an older library before opening it, with a backup first (2a-1).
+- Quitting or closing the window saves first. A crash restarts the local server or reloads the
+  page without losing edits. Errors in one panel no longer blank the whole editor (2a-2).
+- Undo brings back deleted pictures; files are only cleaned up once nothing (no map, no kept
+  version) uses them. Duplicate keeps the folder, tags and files (2a-3).
+- Backups run every 6 hours and on quit (7 daily + 4 weekly). Version history is leaner but keeps
+  more history. All maps can be exported to, and imported from, one file (2a-4).
+- Version history is grouped by day, with Preview (what changed) before Restore (2a-5).
+- Undo covers renames and shows what changed (2a-6).
+- Tidy knows each card's real size and leaves free items where they are (2a-7).
+- Dragging an idea brings its branch. Drop an idea onto another to move it there.
+  "Delete, keep its ideas" (2a-8).
+- Turn a link into a branch, or detach an idea from its parent (2a-9).
+- Outline keyboard: Enter, Tab, Shift+Tab, Alt+arrows, Backspace (2a-10).
+- Copy, cut, paste, select all and duplicate anything (2a-11). Paste or drop pictures, files,
+  links and lists in. Export a map as a web page (2a-12).
+- Recently deleted: a deleted map can be restored for 30 days (2a-13).
+
+**Power features (2b)**
+- Links: labels, arrows, colours, solid or dashed (2b-1). Connect mode: press L, then click (2b-2).
+  A connections list in the details panel, and Relationships in exports (2b-3).
+- Right-click menus everywhere on the canvas (2b-4). Find (⌘F), safe for Burmese (2b-5).
+- Notes: tables, task lists, maths ($$ … $$) and a small formatting bar (2b-6).
+- Bold and alignment (2b-7). Resizing scales the text; Fit to text (2b-8).
+- ⇧1 / ⇧2 zoom, Space to pan, Expand/Collapse all; each map opens where you left it (2b-9).
+- Snap to grid; Arrange (align and space out) (2b-10). Copy Style / Paste Style (2b-11).
+- Tick tasks on the canvas; done/total on folded branches (2b-12).
+- Slides: a colour accent, titles sized to fit, a gentle fade (2b-13).
+- Exports are drawn off-screen in the light theme; the screen never jumps. PowerPoint slides are
+  tidier (2b-14).
+- One Import dialog, with a preview, that opens the import as a new map and repairs broken
+  branches (2b-15).
+- Dashboard: search inside maps, sort, filter by tag, Manage tags, folder counts (2b-16).
+- Desktop menu bar: New Map, Back Up Now, Show Backups, shortcuts, the unsaved-changes dot (2b-17).
+- Every write route except file uploads accepts only JSON, so another website can't forge those writes (2b-18).
+- Big maps are faster (2000 ideas: card reads 138 → 1 ms). The dashboard thumbnail no longer
+  freezes the editor (2b-19).
+- Screen readers name each idea. Less motion when the system asks for it. Esc steps out one thing
+  at a time (2b-20).
+
+## Bugs fixed along the way (they existed before Wave 2)
+- **Live collaboration could empty a map, or undo edits made while joining** (web only; on `main`
+  too). Found by the end-of-wave web tests (DECISION_LOG #315–#318). The room was filled before the map had loaded, so
+  a second tab could receive an empty map and save it. Also, an edit made while the room was still
+  loading was overwritten. Now the room waits for the map, and edits made while it loads are
+  merged in. The desktop app has no live collaboration and was never affected.
+- Shapes (diamond, ellipse…) exported, and appeared on thumbnails, solid black (#308).
+- Word export failed in the installed Wave 1 app (#273, fixed by a browser target list).
+- Focus mode could be entered on a view-only map but Esc couldn't leave it (#311). Esc on a focused
+  idea dropped the selection as well (#312).
+- Others found in browser checks are logged in DECISION_LOG (e.g. #164 the black delete button in
+  light mode, #182 Undo closing the details panel).
+
+## Data safety
+- Saved map format: `CONTENT_FORMAT_VERSION` is still 1; only optional fields were added.
+- Database: one additive change, in both schemas with a migration in each folder — `mindmaps.deletedAt`
+  + an index (2a-13). The desktop app applies it itself on first start (2a-1, backup first).
+- No feature was removed.
+- Your real library was only ever opened read-only (`sqlite3 -readonly`). Every check used a
+  throwaway database. The hosted database (Neon) was never touched.
+- New dependencies, all free/MIT: remark-gfm, remark-math, rehype-katex, katex (allowed by the
+  plan). jszip moved to dependencies. No other packages.
+
+## Verification (at the end-of-wave fix commit)
+| Check | Result |
+|---|---|
+| Baseline (end of Wave 1) | 594 unit tests |
+| typecheck / lint | ✓ / ✓ (1 old warning: version-preview.ts unused import) |
+| unit (`vitest run`) | **1400 passed / 111 files** |
+| e2e desktop-mode (`test:e2e:local`) | **11 passed** |
+| e2e web (`test:e2e`, test SQLite + a real Liveblocks room) | **10 passed** (3 failed before the end-of-wave fix). collaboration.spec still fails about 1 run in 5–15: limitation 2 |
+| e2e real Electron 43 (`test:e2e:desktop`, bundle rebuilt) | **5 passed** |
+| Prisma client restored to Postgres / Electron syntax | ✓ / ✓ |
+| Collaboration | two-tab probe 10/10; after the final code, collaboration.spec 4/5 and share-link 5/5 in repeated runs |
+| Mutation checks | every slice; see TEST_RESULTS.md |
+
+## Known limitations (none block use)
+1. **Held: Zawgyi detection** (convert old-encoding Burmese on paste/import). It needs
+   `myanmar-tools` (Apache-2.0, free), which wasn't on Wave 2's allowed list. Waiting for your yes.
+2. **Live collaboration, still open (web only, also on `main`; DECISION_LOG #321):** when two tabs
+   open a never-before-opened map at nearly the same instant, both fill the new room, and the
+   first edit made in one of them can be lost (it shows up as the collaboration test's remaining
+   ~1-in-5–15 failure). Proposed fix: fill each room once, from the server. Waiting for your yes.
+   Also: the whole map is synced, so if two people edit the same idea at once, the last one wins.
+   Edits made while joining are now merged by idea.
+3. Screen readers hear React Flow's own name for a line ("Edge from <id> to <id>").
+4. Committing a label on a map of ~800 ideas still takes ~150 ms (one re-render).
+5. No CI in the repo, so only the local runs above have checked this branch.
+
+## Before release (needs your approval)
+- **Hosted database first:** `npx prisma migrate deploy` against Neon (adds `deletedAt`). Without
+  it, the deployed web app's map queries fail. Pushing `main` deploys to Vercel straight away.
+- Desktop: wait for "Saved", quit, back up the userData folder, pack mac + win, smoke test. The
+  smoke test should cover the library migration, KaTeX fonts in a note, Word export, and the menu
+  keystrokes (⌘Z, ⌘N, the unsaved-changes dot, Back Up Now).
+
+---
+
 # Completion report — Wave 1 (Freeform-style tidy pass)
 
 **Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS**

@@ -82,10 +82,13 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-17 desktop menu | done | dd36620 |
 | 2b-18 JSON-only bodies | done | 50beb7f |
 | 2b-19 performance (+ thumbnail sketch, shape export fix) | done | fdb87fe |
-| 2b-20 a11y (reduced motion, idea labels, Esc order) — Zawgyi HELD | done | (this commit) |
+| 2b-20 a11y (reduced motion, idea labels, Esc order) — Zawgyi HELD | done | c6395e4 |
+| W2 end: live collaboration no longer empties a map or undoes edits made while joining (pre-existing; #321 still open); connections e2e fixed for remembered view | done | (this commit) |
 
 ## Next executable task (Wave 2)
-End of Wave 2: full e2e (e2e-local + e2e-desktop after `npm run electron:prepare`, then `npx prisma generate` and the postgresql check), COMPLETION_REPORT, then STOP and ask the user: (1) merge / push / reinstall — needs the Neon `prisma migrate deploy` first (SHIP NOTE 2a-13), userData backup, mac + win pack, smoke test incl. the migration and the SHIP NOTES below; (2) add myanmar-tools (Apache-2.0) for the held Zawgyi detector (2b-20, C35-B); (3) which Wave 3 items; (4) whether the web build is in use (W-1..W-3).
+Wave 2 COMPLETE on branch (full e2e green: e2e-local 11, web 10, desktop 5; COMPLETION_REPORT written). STOP and ask the user: (1) merge / push / reinstall — needs the Neon `prisma migrate deploy` first (SHIP NOTE 2a-13), userData backup, mac + win pack, smoke test incl. the migration and the SHIP NOTES below; (2) add myanmar-tools (Apache-2.0) for the held Zawgyi detector (2b-20, C35-B); (3) which Wave 3 items; (4) whether the web build is in use (W-1..W-3).
+
+SHIP NOTE (W2 end): the collaboration fix (#315–#318) matters for the web deploy: the deployed web app with Liveblocks can empty or revert a map today (also on main). The desktop app has no Liveblocks and is unaffected. Still open: #321 (two tabs first-opening a brand-new room at the same instant can lose the first edit); proposed server-side seeding needs approval.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 

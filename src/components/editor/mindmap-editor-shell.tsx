@@ -22,7 +22,6 @@ import { CollabStatusBanner } from "@/components/editor/collab/collab-status-ban
 import { NodeInspectorPanel } from "@/components/editor/inspector/node-inspector-panel";
 import { OutlineView } from "@/components/editor/outline/outline-view";
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
-import { mindmapRoomId } from "@/lib/liveblocks/room-id";
 import type { MindmapContent } from "@/types/mindmap";
 import { SectionBoundary } from "@/components/error/section-boundary";
 import { DesktopServerStatus } from "@/components/editor/desktop-server-status";
@@ -122,7 +121,7 @@ export function MindmapEditorShell({
   if (!liveblocksEnabled) return body;
 
   return (
-    <LiveblocksRoomProvider roomId={mindmapRoomId(mindmap.id)} userName={userName}>
+    <LiveblocksRoomProvider mindmapId={mindmap.id} userName={userName}>
       {body}
     </LiveblocksRoomProvider>
   );

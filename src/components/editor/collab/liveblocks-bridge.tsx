@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { useEditorStore } from "@/store/editor-store";
 import { useLiveblocksStore } from "@/store/liveblocks-store";
 import { shouldApplyRemoteChange } from "@/lib/liveblocks/should-apply-remote-change";
+import { mergeOnJoin, sameContent, type MapContent } from "@/lib/liveblocks/merge-on-join";
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
 
 function contentKey(nodes: MindmapNode[], edges: MindmapEdge[]): string {
@@ -29,13 +30,22 @@ export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
   const lastSyncedKey = useRef<string | null>(null);
 
   useEffect(() => {
+    // What this tab and the room last agreed on: the starting point for edits made here
+    // while the room was still loading (see the isStorageLoading subscription below).
+    let base: MapContent = { nodes: [], edges: [] };
+    const synced = (content: MapContent) => {
+      base = content;
+      lastSyncedKey.current = contentKey(content.nodes, content.edges);
+    };
+    const roomLoading = () => useLiveblocksStore.getState().liveblocks.isStorageLoading;
+
     if (canWrite) {
       // Seed liveblocks-store with whatever editor-store already has before either
       // subscription fires, so a first-to-join client seeds Storage with real content
       // instead of an empty canvas (see @liveblocks/zustand's reconcilePartially,
       // which only fills in keys Storage doesn't have yet).
       const initial = useEditorStore.getState();
-      lastSyncedKey.current = contentKey(initial.nodes, initial.edges);
+      synced({ nodes: initial.nodes, edges: initial.edges });
       useLiveblocksStore.getState().setContent(initial.nodes, initial.edges);
     }
 
@@ -51,10 +61,13 @@ export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
       ? useEditorStore.subscribe(
           (s) => s.revision,
           () => {
+            // While the room is still loading, an edit pushed now would be overwritten by
+            // the room's copy the moment it arrives; it's merged in then instead.
+            if (roomLoading()) return;
             const { nodes, edges } = useEditorStore.getState();
             const key = contentKey(nodes, edges);
             if (!shouldApplyRemoteChange(key, lastSyncedKey.current)) return;
-            lastSyncedKey.current = key;
+            synced({ nodes, edges });
             useLiveblocksStore.getState().setContent(nodes, edges);
           },
         )
@@ -63,16 +76,37 @@ export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
     const unsubLiveblocks = useLiveblocksStore.subscribe(
       (s) => contentKey(s.nodes, s.edges),
       (key) => {
+        // The room's first copy, arriving as it loads: merged once it has (below), not
+        // applied over this tab's edits.
+        if (roomLoading()) return;
         if (!shouldApplyRemoteChange(key, lastSyncedKey.current)) return;
-        lastSyncedKey.current = key;
         const { nodes, edges } = useLiveblocksStore.getState();
+        synced({ nodes, edges });
         useEditorStore.getState().applyRemoteContent(nodes, edges);
+      },
+    );
+
+    // The room has loaded (or was left): what it holds, with this tab's own edits since
+    // `base` laid on top — then both sides get the result.
+    const unsubLoaded = useLiveblocksStore.subscribe(
+      (s) => s.liveblocks.isStorageLoading,
+      (loading, wasLoading) => {
+        if (loading || !wasLoading) return;
+        const room = useLiveblocksStore.getState();
+        const editor = useEditorStore.getState();
+        const theirs = { nodes: room.nodes, edges: room.edges };
+        const merged = canWrite ? mergeOnJoin(base, { nodes: editor.nodes, edges: editor.edges }, theirs) : theirs;
+        synced(merged);
+        if (!sameContent(merged, editor)) editor.applyRemoteContent(merged.nodes, merged.edges);
+        // (A view-only visitor's `merged` is the room's own copy: never written back.)
+        if (!sameContent(merged, theirs)) room.setContent(merged.nodes, merged.edges);
       },
     );
 
     return () => {
       unsubEditor?.();
       unsubLiveblocks();
+      unsubLoaded();
     };
   }, [canWrite]);
 

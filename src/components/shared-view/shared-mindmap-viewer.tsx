@@ -18,7 +18,6 @@ import { CollabStatusBanner } from "@/components/editor/collab/collab-status-ban
 import { ConnectModeBanner } from "@/components/editor/connect-mode-banner";
 import { FindBar } from "@/components/editor/find/find-bar";
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
-import { mindmapRoomId } from "@/lib/liveblocks/room-id";
 import type { MindmapContent } from "@/types/mindmap";
 import type { SharePermission } from "@/types/share";
 import { SectionBoundary } from "@/components/error/section-boundary";
@@ -108,7 +107,7 @@ export function SharedMindmapViewer({
 
   return (
     <LiveblocksRoomProvider
-      roomId={mindmapRoomId(mindmap.id)}
+      mindmapId={mindmap.id}
       userName={guestName}
       shareToken={token}
       canWrite={isEditable}
