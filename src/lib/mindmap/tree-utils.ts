@@ -17,22 +17,39 @@ export function getChildIds(edges: MindmapEdge[], nodeId: string): string[] {
   return edges.filter((e) => isHierarchyEdge(e) && e.source === nodeId).map((e) => e.target);
 }
 
+// Every idea's children, in line order — built once per call so a walk down a branch
+// doesn't scan every line again for each idea it visits (2b-19). Deliberately not
+// cached: these helpers are also handed arrays that are still being built.
+function childLists(edges: MindmapEdge[]): Map<string, string[]> {
+  const children = new Map<string, string[]>();
+  for (const e of edges) {
+    if (!isHierarchyEdge(e)) continue;
+    const list = children.get(e.source);
+    if (list) list.push(e.target);
+    else children.set(e.source, [e.target]);
+  }
+  return children;
+}
+
+function walkDown(children: Map<string, string[]>, nodeId: string, visit: (id: string) => void): void {
+  const seen = new Set<string>([nodeId]);
+  const stack = [...(children.get(nodeId) ?? [])];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    visit(id);
+    const next = children.get(id);
+    if (next) for (const c of next) stack.push(c);
+  }
+}
+
 // The hierarchy is meant to be a forest, but content arrives from imports, old saves
 // and collaborators — a single bad edge forming a cycle (A→B→A) must not hang the tab.
 // Both walks below track what they've seen and stop at a repeat.
 export function getDescendantIds(edges: MindmapEdge[], nodeId: string): string[] {
   const result: string[] = [];
-  const seen = new Set<string>([nodeId]);
-  const stack = getChildIds(edges, nodeId);
-
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    result.push(id);
-    stack.push(...getChildIds(edges, id));
-  }
-
+  walkDown(childLists(edges), nodeId, (id) => result.push(id));
   return result;
 }
 
@@ -41,18 +58,27 @@ export function getSubtreeIds(edges: MindmapEdge[], nodeId: string): string[] {
   return [nodeId, ...getDescendantIds(edges, nodeId)];
 }
 
+// Ids that some branch line points to, i.e. ideas with a parent.
+function childIdSet(edges: MindmapEdge[]): Set<string> {
+  const targets = new Set<string>();
+  for (const e of edges) if (isHierarchyEdge(e)) targets.add(e.target);
+  return targets;
+}
+
 export function getRootNode(
   nodes: MindmapNode[],
   edges: MindmapEdge[],
 ): MindmapNode | null {
-  return nodes.find((n) => !edges.some((e) => isHierarchyEdge(e) && e.target === n.id)) ?? null;
+  const hasParent = childIdSet(edges);
+  return nodes.find((n) => !hasParent.has(n.id)) ?? null;
 }
 
 // A mindmap can hold several independent primary ideas — a forest of trees, not a
 // single tree. This returns all of them (parentless nodes), in `nodes` array order. A
 // node linked to (but not hierarchically parented by) another node is still a root.
 export function getRootNodes(nodes: MindmapNode[], edges: MindmapEdge[]): MindmapNode[] {
-  return nodes.filter((n) => !edges.some((e) => isHierarchyEdge(e) && e.target === n.id));
+  const hasParent = childIdSet(edges);
+  return nodes.filter((n) => !hasParent.has(n.id));
 }
 
 export function isRootNode(edges: MindmapEdge[], nodeId: string): boolean {
@@ -93,12 +119,23 @@ export function filterVisible(
 
 // All descendant ids of collapsed nodes — i.e. everything filterVisible should hide.
 export function getHiddenIds(nodes: MindmapNode[], edges: MindmapEdge[]): Set<string> {
+  return getHiddenIdsUnder(collapsedIds(nodes), edges);
+}
+
+/** The ideas that are folded, in map order. */
+export function collapsedIds(nodes: MindmapNode[]): string[] {
+  const ids: string[] = [];
+  for (const n of nodes) if (n.data.collapsed) ids.push(n.id);
+  return ids;
+}
+
+// getHiddenIds from just the folded ideas' ids, so the canvas can keep the result while
+// only positions change (a drag) — see mindmap-canvas.tsx.
+export function getHiddenIdsUnder(collapsed: readonly string[], edges: MindmapEdge[]): Set<string> {
   const hidden = new Set<string>();
-  for (const node of nodes) {
-    if (node.data.collapsed) {
-      for (const id of getDescendantIds(edges, node.id)) hidden.add(id);
-    }
-  }
+  if (collapsed.length === 0) return hidden;
+  const children = childLists(edges);
+  for (const id of collapsed) walkDown(children, id, (d) => hidden.add(d));
   return hidden;
 }
 

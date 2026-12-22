@@ -29,7 +29,7 @@ import { EDIT_LINK_LABEL_EVENT, MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/comp
 import { CanvasContextMenu } from "@/components/editor/canvas-context-menu";
 import { connectToWithToast } from "@/lib/mindmap/connect-selected";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
-import { getHiddenIds, filterVisible, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
+import { collapsedIds, getHiddenIdsUnder, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { withSelectionAndDim } from "@/lib/mindmap/dim";
 import { activeFindQuery, findMatchSet, useFindStore } from "@/store/find-store";
@@ -71,6 +71,12 @@ const edgeTypes = { mindmapEdge: MindmapEdge };
 
 // endpoint: the map's API base — files dropped on the canvas are uploaded there.
 // Without it (or on a view-only map) nothing can be dropped.
+// One function for the life of the app (2b-19): a new one each render made the
+// overview map redraw every idea's dot on every change.
+function miniMapNodeColor(n: MindmapNodeType): string {
+  return n.data.color ?? "#94a3b8";
+}
+
 export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const nodes = useEditorStore((s) => s.nodes);
   const edges = useEditorStore((s) => s.edges);
@@ -246,9 +252,21 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
     [connecting, connectAt, readOnly, addRootNode, screenToFlowPosition, selectNode, setFocusedNode],
   );
 
-  const { nodes: baseNodes, edges: baseEdges } = useMemo(() => {
-    const hidden = getHiddenIds(nodes, edges);
-    const { nodes: vn, edges: ve } = filterVisible(nodes, edges, hidden);
+  // What folding hides, split from the rest (2b-19) so a drag — which only changes
+  // positions — keeps it: the folded ideas' ids are compared as one string, and the
+  // walk below them only re-runs when that or the lines change.
+  const collapsedKey = useMemo(() => JSON.stringify(collapsedIds(nodes)), [nodes]);
+  const hidden = useMemo(
+    () => getHiddenIdsUnder(JSON.parse(collapsedKey) as string[], edges),
+    [collapsedKey, edges],
+  );
+  const baseNodes = useMemo(
+    () => (hidden.size === 0 ? nodes : nodes.filter((n) => !hidden.has(n.id))),
+    [nodes, hidden],
+  );
+  // The lines handed to React Flow keep their identity through a drag too.
+  const baseEdges = useMemo(() => {
+    const ve = hidden.size === 0 ? edges : edges.filter((e) => !hidden.has(e.source) && !hidden.has(e.target));
     // Hierarchy edges saved before free-form links existed have no handle id at all
     // (there was only ever one source/one target handle per node back then) — default
     // them to the "right"/"left" handles that now have those explicit ids, so old
@@ -274,8 +292,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
         reconnectable: true,
       };
     });
-    return { nodes: vn, edges: normalizedEdges };
-  }, [nodes, edges]);
+    return normalizedEdges;
+  }, [edges, hidden]);
 
   // Cheap second pass (kept out of the normalization memo above so it doesn't re-run
   // on every selection change): mirror the store's selection onto React Flow's
@@ -529,7 +547,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       <MiniMap
         pannable
         zoomable
-        nodeColor={(n) => (n.data as { color?: string }).color ?? "#94a3b8"}
+        nodeColor={miniMapNodeColor}
         // Its fill/mask colours come from the theme tokens (.react-flow in
         // globals.css), so it follows dark mode on its own.
         className="shadow-elev-2"

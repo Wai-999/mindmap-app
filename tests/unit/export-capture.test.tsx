@@ -414,6 +414,49 @@ describe("taking the picture", () => {
   });
 });
 
+describe("shapes drawn by SVG keep their paint", () => {
+  // html-to-image copies an <svg> whole without restyling inside it, so paint from a
+  // class (fill-card) or a variable came out SVG's default: a solid black diamond.
+  it("each SVG element's computed paint is written onto it before drawing; the page's own canvas is untouched", async () => {
+    const sheet = document.createElement("style");
+    sheet.textContent =
+      ".fill-card { fill: #ffffff; fill-opacity: 0.9; } .soft { stroke: #e2e8f0; stroke-width: 2px; stroke-dasharray: 4 2; stroke-opacity: 0.8; stroke-linecap: round; stroke-linejoin: bevel; opacity: 0.5; }";
+    document.head.appendChild(sheet);
+    const { viewport } = fakeCanvas([{ x: 0, y: 0, w: 200, h: 100 }]);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.innerHTML = '<polygon class="fill-card soft" points="50,3 97,50 50,97 3,50" /><g><ellipse class="fill-card" cx="50" cy="50" rx="40" ry="40" /></g>';
+    viewport.querySelector(".react-flow__node")!.appendChild(svg);
+    try {
+      await captureMap({ format: "png" });
+      const drawnFrame = drawn.toPng.mock.calls[0][0];
+      const polygon = drawnFrame.querySelector("polygon")!;
+      const paint = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "opacity"];
+      expect(paint.map((name) => polygon.style.getPropertyValue(name))).toEqual(["#ffffff", "0.9", "#e2e8f0", "2px", "4 2", "0.8", "round", "bevel", "0.5"]);
+      expect(drawnFrame.querySelector("ellipse")!.style.fill).toBe("#ffffff");
+      expect(svg.querySelector("polygon")!.getAttribute("style")).toBeNull();
+    } finally {
+      sheet.remove();
+    }
+  });
+
+  it("a sketched thumbnail skips that work: nothing is restyled", async () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = ".fill-card { fill: #ffffff; }";
+    document.head.appendChild(sheet);
+    const { viewport } = fakeCanvas([{ x: 0, y: 0, w: 200, h: 100 }]);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.innerHTML = '<polygon class="fill-card" points="50,3 97,50 50,97 3,50" />';
+    viewport.querySelector(".react-flow__node")!.appendChild(svg);
+    let copied: Element | null = null;
+    try {
+      await captureMap({ format: "jpeg", fit: { width: 480, height: 360 }, quickDraw: (_live, copy) => ((copied = copy), "data:image/jpeg;quick") });
+      expect(copied!.querySelector("polygon")!.getAttribute("style")).toBeNull();
+    } finally {
+      sheet.remove();
+    }
+  });
+});
+
 describe("dashboard thumbnails", () => {
   it("the whole map fitted into the 4:3 card, as a light JPEG", async () => {
     fakeCanvas([{ x: 0, y: 0, w: 2000, h: 300 }]);

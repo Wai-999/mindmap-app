@@ -5,7 +5,10 @@ import { ChevronRight, Plus } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useEditorStore } from "@/store/editor-store";
-import { getRootNodes, getChildIds } from "@/lib/mindmap/tree-utils";
+import { getRootNodes } from "@/lib/mindmap/tree-utils";
+import { hierarchyIndex, nodeById } from "@/lib/mindmap/graph-index";
+
+const NO_CHILDREN: readonly string[] = [];
 import { visibleOutlineIds } from "@/lib/mindmap/outline-ops";
 import { deleteNodesOnlyWithUndo } from "@/lib/mindmap/delete-with-undo";
 import { cn } from "@/lib/utils";
@@ -21,12 +24,12 @@ const OutlineFocus = createContext<{ request: FocusRequest | null; focus: (id: s
 });
 
 function OutlineRow({ nodeId, depth }: { nodeId: string; depth: number }) {
-  const storedLabel = useEditorStore((s) => s.nodes.find((n) => n.id === nodeId)?.data.label ?? "");
-  const collapsed = useEditorStore((s) => s.nodes.find((n) => n.id === nodeId)?.data.collapsed ?? false);
-  // getChildIds returns a new array every call — useShallow avoids React's
-  // useSyncExternalStore "getSnapshot should be cached" infinite-loop guard tripping
-  // on a selector that never reference-equals its previous result.
-  const childIds = useEditorStore(useShallow((s) => getChildIds(s.edges, nodeId)));
+  const storedLabel = useEditorStore((s) => nodeById(s.nodes).get(nodeId)?.data.label ?? "");
+  const collapsed = useEditorStore((s) => nodeById(s.nodes).get(nodeId)?.data.collapsed ?? false);
+  // The index's list is new whenever the lines change at all — useShallow keeps the row
+  // from re-rendering (and React's "getSnapshot should be cached" guard quiet) unless
+  // this idea's own children did.
+  const childIds = useEditorStore(useShallow((s) => hierarchyIndex(s.edges).childrenOf.get(nodeId) ?? NO_CHILDREN));
   const selected = useEditorStore((s) => s.selectedNodeId === nodeId);
   const readOnly = useEditorStore((s) => s.readOnly);
   const selectNode = useEditorStore((s) => s.selectNode);

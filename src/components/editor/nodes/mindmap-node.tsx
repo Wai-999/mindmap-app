@@ -6,7 +6,7 @@ import { StickyNote, ImageIcon, File as FileIcon } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
-import { getChildIds, getDescendantIds } from "@/lib/mindmap/tree-utils";
+import { attachmentsByNode, descendantCount, hierarchyIndex, nodeById } from "@/lib/mindmap/graph-index";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
 import {
@@ -236,6 +236,12 @@ const SIZE_PAD: Record<NodeSize, string> = { small: "px-3 py-1.5", medium: "px-4
 // Rendered display width (px) of a standalone image node at each size — height is
 // derived from the image's own aspect ratio (object-contain, capped max-height).
 
+// This idea's own record, from the map's shared index (2b-19): every idea reads ~20 of
+// its details on each change to the map, so each read must not search the whole map.
+function ownNode(s: { nodes: MindmapNodeType[] }, id: string): MindmapNodeType | undefined {
+  return nodeById(s.nodes).get(id);
+}
+
 function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // Selection is driven entirely by our own store (selectedNodeId), not React Flow's
   // internal node.selected flag — store actions like addChildNode change selection
@@ -245,34 +251,34 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   // "selected" if it's anywhere in it. `.includes` returns a primitive boolean, so no
   // useShallow guard is needed.
   const selected = useEditorStore((s) => s.selectedNodeIds.includes(id));
-  const label = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.label ?? "");
+  const label = useEditorStore((s) => ownNode(s, id)?.data.label ?? "");
   const myanmar = myanmarTextProps(label);
-  const color = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.color);
-  const collapsed = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.collapsed ?? false);
+  const color = useEditorStore((s) => ownNode(s, id)?.data.color);
+  const collapsed = useEditorStore((s) => ownNode(s, id)?.data.collapsed ?? false);
   // An unknown shape (from a newer version) draws as rounded but stays in the data.
-  const shape = toKnownShape(useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.shape));
-  const size = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.size ?? "medium");
+  const shape = toKnownShape(useEditorStore((s) => ownNode(s, id)?.data.shape));
+  const size = useEditorStore((s) => ownNode(s, id)?.data.size ?? "medium");
   // Set only once the user adjusts it via NodeTextSizePicker — takes priority over
   // both the size preset and dynamicFontSize's box-driven calc below, in every
   // render branch that shows the label as real (scalable) text.
-  const explicitFontSize = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fontSize);
+  const explicitFontSize = useEditorStore((s) => ownNode(s, id)?.data.fontSize);
   // A text box's own text colour (absent = the theme's); see textColor in the schema.
-  const textColorOverride = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.textColor);
-  const icon = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.icon);
-  const imageOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.imageOnly ?? false);
-  const fileOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.fileOnly ?? false);
-  const textOnly = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.textOnly ?? false);
-  const sticky = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.sticky ?? false);
+  const textColorOverride = useEditorStore((s) => ownNode(s, id)?.data.textColor);
+  const icon = useEditorStore((s) => ownNode(s, id)?.data.icon);
+  const imageOnly = useEditorStore((s) => ownNode(s, id)?.data.imageOnly ?? false);
+  const fileOnly = useEditorStore((s) => ownNode(s, id)?.data.fileOnly ?? false);
+  const textOnly = useEditorStore((s) => ownNode(s, id)?.data.textOnly ?? false);
+  const sticky = useEditorStore((s) => ownNode(s, id)?.data.sticky ?? false);
   // Bold and alignment (2b-7): absent keeps each kind's own look.
-  const bold = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.bold);
-  const align = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.align);
+  const bold = useEditorStore((s) => ownNode(s, id)?.data.bold);
+  const align = useEditorStore((s) => ownNode(s, id)?.data.align);
   const weightClass = labelWeightClass({ bold });
   // Explicit dimensions once an image node has been manually resized (the corner
   // handles below write these top-level props via onNodesChange). Undefined until
   // first resize — the node is content-sized (image at its preset width) up to
   // that point.
-  const explicitWidth = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.width);
-  const explicitHeight = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.height);
+  const explicitWidth = useEditorStore((s) => ownNode(s, id)?.width);
+  const explicitHeight = useEditorStore((s) => ownNode(s, id)?.height);
   // What labelFontSize needs: the one rule for "what size is this label drawn at",
   // shared with the text-size control (W1.14).
   const sizeInput = {
@@ -280,20 +286,20 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     width: explicitWidth,
     height: explicitHeight,
   };
-  const note = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.note);
-  const task = useEditorStore((s) => s.nodes.find((n) => n.id === id)?.data.task);
+  const note = useEditorStore((s) => ownNode(s, id)?.data.note);
+  const task = useEditorStore((s) => ownNode(s, id)?.data.task);
   // First image attachment only — a small cover thumbnail, not a gallery, matching
   // the note/task indicators' "presence, not full content" treatment. The full list
   // (with the rest, if any) stays in the inspector panel.
   const imageUrl = useEditorStore(
-    (s) => s.attachments.find((a) => a.nodeId === id && a.mimeType.startsWith("image/"))?.url,
+    (s) => attachmentsByNode(s.attachments).firstImage.get(id)?.url,
   );
   // A fileOnly node's own (non-image) upload — just its size, to show alongside
   // the filename already carried in the node's label.
-  const fileSize = useEditorStore((s) => s.attachments.find((a) => a.nodeId === id)?.size);
-  const childCount = useEditorStore((s) => getChildIds(s.edges, id).length);
+  const fileSize = useEditorStore((s) => attachmentsByNode(s.attachments).first.get(id)?.size);
+  const childCount = useEditorStore((s) => hierarchyIndex(s.edges).childrenOf.get(id)?.length ?? 0);
   const hiddenDescendantCount = useEditorStore((s) =>
-    collapsed ? getDescendantIds(s.edges, id).length : 0,
+    collapsed ? descendantCount(hierarchyIndex(s.edges), id) : 0,
   );
   // A folded branch's tasks, done/total/overdue, from one pass over the map (2b-12) —
   // as a string so the node only re-renders when its own numbers change.
@@ -846,6 +852,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         // presence (fixed by the drop-shadow filter below, which follows this
         // exact silhouette instead of that rectangle).
         <svg
+          data-shape-outline=""
           className="pointer-events-none absolute inset-0 -z-10 size-full"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"

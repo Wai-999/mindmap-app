@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
+import { nodeById } from "@/lib/mindmap/graph-index";
 import { dockAvoiding, getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
 import { getBranchSideMap, getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
@@ -41,8 +42,8 @@ export function MindmapEdge({
   // Parent's colour, or the child's under a pastel note (see branchStrokeColor).
   const color = useEditorStore((s) =>
     branchStrokeColor(
-      s.nodes.find((n) => n.id === source)?.data,
-      s.nodes.find((n) => n.id === target)?.data,
+      nodeById(s.nodes).get(source)?.data,
+      nodeById(s.nodes).get(target)?.data,
     ),
   );
   // Fades with either end in focus mode or Find (lib/mindmap/dim.ts). The selector

@@ -80,11 +80,12 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-15 import | done | f232740 |
 | 2b-16 dashboard + tags | done | 05cb9a8 |
 | 2b-17 desktop menu | done | dd36620 |
-| 2b-18 JSON-only bodies | done | (this commit) |
-| 2b-19 … 2b-20 | pending | |
+| 2b-18 JSON-only bodies | done | 50beb7f |
+| 2b-19 performance (+ thumbnail sketch, shape export fix) | done | (this commit) |
+| 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-19 Performance (C40-A): lib/mindmap/graph-index.ts (WeakMap on nodes/edges arrays: nodeById, parentOf, childrenOf, attachment maps); narrow node/edge selectors (keep selectedNodeIds.includes); split hiddenIds memo so drags don't recompute; hoist MiniMap nodeColor; vitest bench 200/1000/2000 (dev-only generate-map helper).
+2b-20 A11y + Zawgyi (C37-A, C35-B): global prefers-reduced-motion block; computed ariaLabel per node in displayNodes (keep node identity stable — 2b-19); Esc closes the inspector first. HELD for approval: the Zawgyi detector needs myanmar-tools (Apache-2.0), which is not on Wave 2's allowed-dependency list — ask at the end of Wave 2.
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 

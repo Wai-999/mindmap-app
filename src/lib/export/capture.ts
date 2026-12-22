@@ -18,6 +18,11 @@ export interface CaptureOptions {
   pixelRatio?: number;
   /** JPEG quality, 0–1. */
   quality?: number;
+  /**
+   * Draws the picture another, quicker way (the thumbnail's sketch of a big map, 2b-19),
+   * from the live viewport and its light-theme copy; null → drawn in full as usual.
+   */
+  quickDraw?: (live: HTMLElement, copy: HTMLElement, plan: CapturePlan) => string | null;
 }
 
 export interface Capture {
@@ -179,6 +184,33 @@ function lightCopy(live: HTMLElement, viewport: HTMLElement, plan: CapturePlan) 
   return { frame, viewport: copy, remove: () => stage.remove() };
 }
 
+// html-to-image copies an <svg> whole and never restyles what is inside it, and the
+// picture carries no stylesheet: a shape painted by a class or a CSS variable (a
+// diamond's fill-card, its var(--border) outline) fell back to SVG's own default —
+// solid black — in every PNG/SVG/PDF export and thumbnail. So each SVG element gets
+// its computed paint written onto it first (read in the light copy, so light colours).
+const SVG_PAINT = [
+  "fill",
+  "fill-opacity",
+  "stroke",
+  "stroke-width",
+  "stroke-dasharray",
+  "stroke-opacity",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "opacity",
+] as const;
+
+export function inlineSvgPaint(root: Element): void {
+  const inside = Array.from(root.querySelectorAll<SVGElement>("svg *"));
+  // Read everything, then write: a write between reads would re-run styles each time.
+  const paints = inside.map((el) => {
+    const style = getComputedStyle(el);
+    return SVG_PAINT.map((name) => style.getPropertyValue(name));
+  });
+  inside.forEach((el, i) => SVG_PAINT.forEach((name, j) => el.style.setProperty(name, paints[i][j])));
+}
+
 /** The longest an export waits for the copy's pictures before drawing anyway. */
 export const IMAGE_WAIT_MS = 5000;
 
@@ -216,6 +248,9 @@ export async function captureMap(options: CaptureOptions): Promise<Capture | nul
   const plan = planCapture(bounds, options);
   const stage = lightCopy(live, viewport, plan);
   try {
+    const quick = options.quickDraw?.(viewport, stage.viewport, plan);
+    if (quick) return { dataUrl: quick, width: plan.width, height: plan.height, scale: plan.scale };
+    inlineSvgPaint(stage.viewport);
     await imagesLoaded(stage.viewport);
     const draw = options.format === "png" ? toPng : options.format === "jpeg" ? toJpeg : toSvg;
     const dataUrl = await draw(stage.frame, {
