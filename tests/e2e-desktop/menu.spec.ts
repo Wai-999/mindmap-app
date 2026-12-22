@@ -83,9 +83,20 @@ test("menu bar: Electron's menus kept, New Map saves first, edited dot, shortcut
   expect(edit.filter((i) => i.role === "undo" || i.role === "redo").map((i) => i.reg)).toEqual([false, false]);
   expect(bar.find((m) => m.label === "Help")!.items.map((i) => i.label)).toEqual(["Keyboard Shortcuts"]);
 
-  // File ▸ New Map from the dashboard opens a new, empty map.
-  await page.goto(`${origin}/dashboard`);
+  // File ▸ New Map from the dashboard opens a new, empty map — even chosen while the
+  // page is still starting: its scripts are held back here for a second, so the bridge
+  // isn't listening yet and the preload must hold the command for it.
+  const slowScripts = async (route: import("@playwright/test").Route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.continue().catch(() => {}); // unroute below may already have let it through
+  };
+  await page.route("**/_next/static/chunks/**", slowScripts);
+  await page.goto(`${origin}/dashboard`, { waitUntil: "commit" });
+  await page.waitForFunction(() => typeof window.mindmapDesktop?.onMenuCommand === "function", undefined, {
+    polling: 5,
+  });
   await clickMenu(app, "File", "New Map");
+  await page.unroute("**/_next/static/chunks/**", slowScripts);
   await page.waitForURL(/\/mindmap\/[^/]+$/, { timeout: 20_000 });
   const firstId = new URL(page.url()).pathname.split("/").pop()!;
   await expect(page.locator(".react-flow__node").first()).toBeVisible();

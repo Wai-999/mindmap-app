@@ -4,11 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { resetPasswordSchema } from "@/lib/validations/auth";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { rateLimit } from "@/lib/rate-limit";
 import { consumePasswordResetToken } from "@/lib/password-reset";
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const parsed = resetPasswordSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 

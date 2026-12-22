@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { registerSchema } from "@/lib/validations/auth";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { rateLimit } from "@/lib/rate-limit";
 import { encodeContent } from "@/lib/mindmap/content-codec";
 import { buildWelcomeContent, WELCOME_MAP_TITLE } from "@/lib/mindmap/templates";
@@ -14,7 +15,9 @@ export async function POST(request: NextRequest) {
     return jsonError("Too many attempts. Please try again later.", 429);
   }
 
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const parsed = registerSchema.safeParse(body);
   if (!parsed.success) {
     return jsonValidationError(parsed.error);

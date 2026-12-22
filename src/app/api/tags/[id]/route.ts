@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { updateTagSchema } from "@/lib/validations/organization";
 
 interface RouteParams {
@@ -29,7 +30,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const tag = await ownedTag(ownerId, id);
   if (!tag) return jsonError("Tag not found", 404);
 
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const parsed = updateTagSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 

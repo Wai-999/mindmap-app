@@ -6,8 +6,19 @@ const { contextBridge, ipcRenderer } = require("electron");
 let flushHandler = null;
 
 // Menu bar commands the page acts on (electron/main.js sends them); anything else is
-// dropped here.
+// dropped here. One listener: the page's DesktopMenuBridge. A command that arrives
+// before it is listening (⌘N while the page is still starting up) is held and handed
+// over when it subscribes, if it's recent.
 const MENU_COMMANDS = new Set(["new-map", "shortcuts"]);
+const HOLD_MENU_MS = 10_000;
+let menuListener = null;
+let heldMenu = null;
+
+ipcRenderer.on("desktop:menu", (_event, command) => {
+  if (!MENU_COMMANDS.has(command)) return;
+  if (menuListener) menuListener(command);
+  else heldMenu = { command, at: Date.now() };
+});
 
 // The main process asks before quitting/closing the window. Always answer, even with
 // no handler (e.g. on the dashboard) or if the save fails, so it never has to wait
@@ -33,11 +44,17 @@ contextBridge.exposeInMainWorld("mindmapDesktop", {
   },
   // File ▸ New Map, Help ▸ Keyboard Shortcuts. Returns an unsubscribe.
   onMenuCommand(listener) {
-    const wrapped = (_event, command) => {
-      if (MENU_COMMANDS.has(command)) listener(command);
+    menuListener = listener;
+    const held = heldMenu;
+    heldMenu = null;
+    if (held && Date.now() - held.at < HOLD_MENU_MS) {
+      setTimeout(() => {
+        if (menuListener === listener) listener(held.command);
+      }, 0);
+    }
+    return () => {
+      if (menuListener === listener) menuListener = null;
     };
-    ipcRenderer.on("desktop:menu", wrapped);
-    return () => ipcRenderer.removeListener("desktop:menu", wrapped);
   },
   // The open map has changes not saved yet: macOS shows the dot in the close button.
   setDocumentEdited(edited) {

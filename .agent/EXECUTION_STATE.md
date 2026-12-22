@@ -79,11 +79,12 @@ Wave 1 RELEASED (user approved 2026-12-20): merged to main (232619f, --no-ff), p
 | 2b-14 exports | done | 4af6e5d |
 | 2b-15 import | done | f232740 |
 | 2b-16 dashboard + tags | done | 05cb9a8 |
-| 2b-17 desktop menu | done | (this commit) |
-| 2b-18 … 2b-20 | pending | |
+| 2b-17 desktop menu | done | dd36620 |
+| 2b-18 JSON-only bodies | done | (this commit) |
+| 2b-19 … 2b-20 | pending | |
 
 ## Next executable task (Wave 2)
-2b-18 JSON content-type (N05-b): first confirm in Electron DevTools that the unload sendBeacon arrives as application/json; then add src/lib/read-json.ts readJsonBody() and use it in all request.json() call sites (leave the two beacon routes accepting text/plain if the check fails).
+2b-19 Performance (C40-A): lib/mindmap/graph-index.ts (WeakMap on nodes/edges arrays: nodeById, parentOf, childrenOf, attachment maps); narrow node/edge selectors (keep selectedNodeIds.includes); split hiddenIds memo so drags don't recompute; hoist MiniMap nodeColor; vitest bench 200/1000/2000 (dev-only generate-map helper).
 
 SHIP NOTE (2a-13): the hosted Postgres (Neon) is not migrated by the Vercel build. Before main is pushed, `npx prisma migrate deploy` must run against it (adds mindmaps.deletedAt + index; additive). Needs the user's approval; otherwise the deployed web app's map queries fail.
 

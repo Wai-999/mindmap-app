@@ -4,6 +4,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { getOwnedMindmap, resolveShareAccess } from "@/lib/permissions";
 import { jsonError, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { rateLimit } from "@/lib/rate-limit";
 import { isLiveblocksConfigured, getLiveblocksClient } from "@/lib/liveblocks/config";
 
@@ -35,7 +36,9 @@ export async function POST(request: NextRequest) {
     return jsonError("Too many requests. Please try again later.", 429);
   }
 
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 

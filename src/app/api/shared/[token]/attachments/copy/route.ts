@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { resolveShareAccess } from "@/lib/permissions";
 import { jsonOk, jsonError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { copyAttachmentsInto, copyAttachmentsSchema } from "@/lib/mindmap/attachments";
 
 interface RouteParams {
@@ -20,7 +21,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   }
   if (result.permission !== "EDIT") return jsonError("This link is view-only", 403);
 
-  const parsed = copyAttachmentsSchema.safeParse(await request.json().catch(() => null));
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const parsed = copyAttachmentsSchema.safeParse(read.body);
   if (!parsed.success) return jsonError("Invalid request", 400);
 
   const attachments = await copyAttachmentsInto(result.mindmap.id, [result.mindmap.id], parsed.data.items);

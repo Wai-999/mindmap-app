@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { setMindmapTagsSchema } from "@/lib/validations/organization";
 
 interface RouteParams {
@@ -21,7 +22,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   const mindmap = await getOwnedMindmap(session.user.id, id);
   if (!mindmap) return jsonError("Mindmap not found", 404);
 
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const parsed = setMindmapTagsSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 

@@ -39,7 +39,12 @@ const tags: Record<string, { id: string; name: string; ownerId: string }> = {
   t2: { id: "t2", name: "ခရီး", ownerId: "u1" },
   theirs: { id: "theirs", name: "Theirs", ownerId: "u2" },
 };
-const patch = (body: unknown) => ({ json: async () => body }) as unknown as NextRequest;
+const patch = (body: unknown, type = "application/json") =>
+  new Request("http://localhost/api/tags/t1", {
+    method: "PATCH",
+    headers: { "Content-Type": type },
+    body: JSON.stringify(body),
+  }) as unknown as NextRequest;
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
@@ -197,5 +202,17 @@ describe("GET /api/mindmaps/[id]/thumbnail", () => {
       mindmapFindUnique.mockResolvedValueOnce(found);
       expect((await THUMBNAIL(patch(null), params("m1"))).status).toBe(404);
     }
+  });
+});
+
+describe("PATCH /api/tags/[id] — JSON only (2b-18)", () => {
+  it("a form-style body is refused and nothing changes", async () => {
+    auth.mockResolvedValue({ user: { id: "u1" } });
+    tagFindUnique.mockResolvedValue({ id: "t1", name: "Work", ownerId: "u1" });
+    const res = await PATCH(patch({ name: "x" }, "text/plain"), params("t1"));
+    expect(res.status).toBe(415);
+    expect(tagUpdate).not.toHaveBeenCalled();
+    expect(tagDelete).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
 });

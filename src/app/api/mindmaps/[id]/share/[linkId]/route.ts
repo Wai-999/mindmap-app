@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { updateShareLinkSchema } from "@/lib/validations/share";
 
 interface RouteParams {
@@ -27,7 +28,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const link = await assertLinkOwnership(session.user.id, id, linkId);
   if (!link) return jsonError("Share link not found", 404);
 
-  const body = await request.json().catch(() => ({}));
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body ?? {};
   const parsed = updateShareLinkSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 

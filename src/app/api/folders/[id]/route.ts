@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { renameFolderSchema } from "@/lib/validations/organization";
 
 interface RouteParams {
@@ -17,7 +18,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const folder = await prisma.folder.findUnique({ where: { id } });
   if (!folder || folder.ownerId !== session.user.id) return jsonError("Folder not found", 404);
 
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const parsed = renameFolderSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 

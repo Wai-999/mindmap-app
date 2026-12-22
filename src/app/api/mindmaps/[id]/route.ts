@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
 import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-response";
+import { readJsonBody } from "@/lib/read-json";
 import { updateMindmapSchema } from "@/lib/validations/mindmap";
 import { decodeContent, decodeErrorMessage, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
 import { applyMindmapUpdate } from "@/lib/mindmap/update-content";
@@ -49,7 +50,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return jsonError("Payload too large", 413);
   }
 
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
+  const body = read.body;
   const parsed = updateMindmapSchema.safeParse(body);
   if (!parsed.success) return jsonValidationError(parsed.error);
 
@@ -90,7 +93,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     return new Response(null, { status: 413 });
   }
 
-  const body = await request.json().catch(() => null);
+  const read = await readJsonBody(request);
+  if (!read.ok) return new Response(null, { status: 415 });
+  const body = read.body;
   const parsed = updateMindmapSchema.safeParse(body);
   if (!parsed.success) return new Response(null, { status: 400 });
 
