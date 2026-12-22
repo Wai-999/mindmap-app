@@ -83,6 +83,18 @@ export const nodeDataSchema = z.object({
   // its branch lines leave from (see lib/mindmap/edge-docking.ts). Absent on maps
   // tidied before this existed; those infer it from where the children sit.
   layout: z.enum(["LR", "TB", "radial"]).optional(),
+  // Locked (3-1): stays where it is, at its size — it can't be dragged, resized or
+  // deleted, but can still be selected, edited and styled. Copies arrive unlocked.
+  locked: z.boolean().optional(),
+  // A frame (3-3): a titled, tinted region behind ideas (title in `label`, tint in
+  // `color`, size in width/height); never part of the tree. See lib/mindmap/frames.ts.
+  // Older builds keep it (data passes through) and draw a large card.
+  frame: z.boolean().optional(),
+  // A vertical branch (3-4): on a main idea's direct child, it grows up or down from
+  // the main idea, org-chart style, instead of to a side. Read only under a main idea
+  // whose tree reads left-right (see lib/mindmap/edge-docking.ts readTrees). Older
+  // builds keep it (data passes through) and treat the idea as a side branch.
+  branch: z.enum(["up", "down"]).optional(),
 });
 
 export const mindmapNodeSchema = z.object({
@@ -97,6 +109,10 @@ export const mindmapNodeSchema = z.object({
   // are. Absent = content-sized (every text node, and an image node until first resize).
   width: z.number().positive().max(10_000).optional(),
   height: z.number().positive().max(10_000).optional(),
+  // Layer (3-1): Bring to front / Send to back. React Flow's own top-level prop —
+  // higher draws above, absent = 0, ties in map order. Set only on the ideas moved,
+  // so nodes[] (the outline and export order) never changes.
+  zIndex: z.number().int().min(-1_000_000).max(1_000_000).optional(),
   data: nodeDataSchema,
 });
 

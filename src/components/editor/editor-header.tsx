@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SaveStatusIndicator } from "@/components/editor/save-status-indicator";
 import { ShareDialog } from "@/components/editor/share/share-dialog";
+import { SendCopyMenu } from "@/components/editor/share/send-copy-menu";
 import { PresenceAvatars } from "@/components/editor/collab/presence-avatars";
 import { PresentButton } from "@/components/editor/presentation/present-button";
 import { VersionHistoryPanel } from "@/components/editor/versions/version-history-panel";
@@ -18,9 +19,12 @@ import { isComposingKey } from "@/components/editor/keyboard/shortcut-scope";
 interface EditorHeaderProps {
   viewMode: "canvas" | "outline";
   onToggleViewMode: () => void;
+  // The desktop app (a private server on this computer): Share sends a copy instead of
+  // making links nobody else could open (3w-3).
+  localOnly?: boolean;
 }
 
-export function EditorHeader({ viewMode, onToggleViewMode }: EditorHeaderProps) {
+export function EditorHeader({ viewMode, onToggleViewMode, localOnly = false }: EditorHeaderProps) {
   const mindmapId = useEditorStore((s) => s.mindmapId);
   const title = useEditorStore((s) => s.title);
   const setTitle = useEditorStore((s) => s.setTitle);
@@ -88,7 +92,8 @@ export function EditorHeader({ viewMode, onToggleViewMode }: EditorHeaderProps) 
         {mindmapId && <VersionHistoryPanel mindmapId={mindmapId} />}
         <SaveStatusIndicator />
         <ThemeToggle />
-        {mindmapId && <ShareDialog mindmapId={mindmapId} />}
+        {mindmapId &&
+          (localOnly ? <SendCopyMenu endpoint={`/api/mindmaps/${mindmapId}`} /> : <ShareDialog mindmapId={mindmapId} />)}
       </div>
     </header>
   );

@@ -9,6 +9,8 @@ import { roomActiveRef, isElectedSaverRef, shareTokenRef } from "@/lib/liveblock
 import { NODE_COLORS } from "@/lib/mindmap/defaults";
 import { LiveblocksBridge } from "@/components/editor/collab/liveblocks-bridge";
 import { mindmapRoomId } from "@/lib/liveblocks/room-id";
+import { isShareLinksChanged } from "@/lib/liveblocks/share-links-changed";
+import { saveHeldBackEdits } from "@/store/autosave";
 
 interface LiveblocksRoomProviderProps {
   mindmapId: string;
@@ -36,6 +38,8 @@ export function LiveblocksRoomProvider({
   canWrite = true,
   children,
 }: LiveblocksRoomProviderProps) {
+  // Shown only by tabs of an older version: each person's colour is now worked out from
+  // their id by whoever shows it (lib/liveblocks/collaborator.ts, 3w-4).
   const colorRef = useRef<string>(NODE_COLORS[Math.floor(Math.random() * NODE_COLORS.length)]);
   const roomId = mindmapRoomId(mindmapId);
   // The room is entered — and the bridge seeds it — only once the editor holds THIS map.
@@ -53,6 +57,9 @@ export function LiveblocksRoomProvider({
     // Presence fields must be set before enterRoom, since it captures `initialPresence`
     // from the store's state at that exact moment.
     useLiveblocksStore.setState({ name: userName, color: colorRef.current });
+    // Not carried from the previous room: a room without a stamp is filled with "unknown",
+    // never with another map's (3w-1b).
+    useLiveblocksStore.setState({ savedAt: null });
 
     // LiveblocksBridge is rendered as this component's child below (only once `loaded`),
     // so its own mount effect (which seeds liveblocks-store's nodes/edges from
@@ -76,7 +83,21 @@ export function LiveblocksRoomProvider({
       return isElectedSaver(self.connectionId, writerConnectionIds(state.liveblocks.others));
     };
 
+    // Someone left (or lost the right to write): if that makes this tab the saving tab,
+    // it saves what it left to the one before (3w-3).
+    const unsubOthers = useLiveblocksStore.subscribe((state, prev) => {
+      if (state.liveblocks.others === prev.liveblocks.others) return;
+      if (isElectedSaverRef.current()) saveHeldBackEdits();
+    });
+    // The map's share links changed (sent by the server — share-links-changed.ts); a
+    // visitor's page checks its own link (use-share-access-watch.ts). Owners ignore it.
+    const unsubEvents = useLiveblocksStore.getState().liveblocks.room?.subscribe("event", ({ event }) => {
+      if (isShareLinksChanged(event)) window.dispatchEvent(new Event("mindmap:share-links-changed"));
+    });
+
     return () => {
+      unsubOthers();
+      unsubEvents?.();
       useLiveblocksStore.getState().liveblocks.leaveRoom();
       roomActiveRef.current = false;
       isElectedSaverRef.current = () => true;

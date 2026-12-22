@@ -21,9 +21,16 @@ export interface MapContent {
 // edit: two copies that differ only there are the same.
 const RUNTIME_FIELDS = new Set(["measured", "dragging", "selected", "resizing"]);
 
+// Fields in a fixed order at every level: a room filled on the server hands its copy
+// back in Liveblocks' own key order, and the same idea in another order is no edit.
 function itemKey(item: object): string {
-  return JSON.stringify(item, function (this: unknown, key: string, value: unknown) {
-    return this === item && RUNTIME_FIELDS.has(key) ? undefined : value;
+  const top: Record<string, unknown> = {};
+  for (const k of Object.keys(item).sort()) if (!RUNTIME_FIELDS.has(k)) top[k] = (item as Record<string, unknown>)[k];
+  return JSON.stringify(top, (_key, value: unknown) => {
+    if (value === top || value === null || typeof value !== "object" || Array.isArray(value)) return value;
+    const sorted: Record<string, unknown> = {};
+    for (const k of Object.keys(value).sort()) sorted[k] = (value as Record<string, unknown>)[k];
+    return sorted;
   });
 }
 

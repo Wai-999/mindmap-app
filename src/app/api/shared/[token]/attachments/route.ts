@@ -2,8 +2,9 @@ import type { NextRequest } from "next/server";
 
 import { prisma } from "@/lib/prisma";
 import { resolveShareAccess } from "@/lib/permissions";
-import { jsonOk, jsonError } from "@/lib/api-response";
+import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 import { uploadAttachment, MAX_ATTACHMENT_BYTES } from "@/lib/mindmap/attachments";
+import { limitSharedRequest } from "@/lib/share/shared-rate-limit";
 
 interface RouteParams {
   params: Promise<{ token: string }>;
@@ -16,6 +17,8 @@ function accessErrorResponse(reason: "not_found" | "expired") {
 }
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "read");
+  if (limited) return limited;
   const { token } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) return accessErrorResponse(result.reason);
@@ -28,7 +31,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   return jsonOk({ attachments });
 }
 
-export async function POST(request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Link not found" };
+
+export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "upload");
+  if (limited) return limited;
   const { token } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) return accessErrorResponse(result.reason);
@@ -50,4 +58,4 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const uploadResult = await uploadAttachment({ mindmapId: result.mindmap.id, nodeId, file });
   if (!uploadResult.ok) return jsonError(uploadResult.error, uploadResult.status);
   return jsonOk({ attachment: uploadResult.attachment }, 201);
-}
+}, known);

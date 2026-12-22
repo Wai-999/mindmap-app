@@ -2,9 +2,9 @@ import { tree as d3Tree, stratify } from "d3-hierarchy";
 
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
 import { getParentId, getChildIds, getSubtreeIds, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
-import { getNodeBranchSide, sideOf } from "@/lib/mindmap/branch-side";
+import { getNodeBranchSide, stackKey } from "@/lib/mindmap/branch-side";
 import { getNodeSize } from "@/lib/mindmap/node-size";
-import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
+import { getTreeLayoutModes, getVerticalBranches } from "@/lib/mindmap/edge-docking";
 import {
   classifyRoots,
   placeSatellites,
@@ -123,6 +123,91 @@ function layoutOneTree(
 // `forcedLeft` (the balanced layout) overrides which direct children go left.
 function layoutOneTreeLR(
   rootId: string,
+  allNodes: MindmapNode[],
+  allEdges: MindmapEdge[],
+  forcedLeft?: Set<string>,
+): NodePositions {
+  // Vertical branches (3-4) are laid out on their own below; the sides are laid out
+  // exactly as before from the main idea and its side branches alone (a map without
+  // vertical branches takes the very same path).
+  const { up, down } = verticalChildren(rootId, allNodes, allEdges);
+  if (up.length === 0 && down.length === 0) return layoutSidesLR(rootId, allNodes, allEdges, forcedLeft);
+  const sideIds = new Set(getSubtreeIds(allEdges, rootId));
+  for (const id of [...up, ...down]) for (const d of getSubtreeIds(allEdges, id)) sideIds.delete(d);
+  const sides = layoutSidesLR(
+    rootId,
+    allNodes.filter((n) => sideIds.has(n.id)),
+    allEdges.filter((e) => sideIds.has(e.source) && sideIds.has(e.target)),
+    forcedLeft,
+  );
+  return {
+    ...sides,
+    ...layoutVerticalFan(rootId, up, "up", allNodes, allEdges, sides),
+    ...layoutVerticalFan(rootId, down, "down", allNodes, allEdges, sides),
+  };
+}
+
+/** A main idea's direct children that grow up and down (3-4), in map order. */
+function verticalChildren(rootId: string, nodes: MindmapNode[], edges: MindmapEdge[]) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const ids = getChildIds(edges, rootId);
+  return {
+    up: ids.filter((id) => byId.get(id)?.data.branch === "up"),
+    down: ids.filter((id) => byId.get(id)?.data.branch === "down"),
+  };
+}
+
+// One fan of vertical branches (3-4): the main idea with just these children, laid
+// out top-to-bottom (mirrored for "up": each generation bottom-aligned facing its
+// parent, so every line enters at the same height), sitting on the main idea. So the
+// fan's lines stay short, it sits right above/below
+// the main idea — moved further out only as far as it must to clear every side card
+// it would otherwise overlap (a wide fan over tall side stacks goes past their ends).
+function layoutVerticalFan(
+  rootId: string,
+  headIds: string[],
+  side: "up" | "down",
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  sides: NodePositions,
+): NodePositions {
+  if (headIds.length === 0) return {};
+  const ids = new Set([rootId, ...headIds.flatMap((id) => getSubtreeIds(edges, id))]);
+  const fan = layoutOneTree(
+    nodes.filter((n) => ids.has(n.id)),
+    edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+    "TB",
+    side === "up",
+  );
+  const sizes = new Map(nodes.map((n) => [n.id, getNodeSize(n)]));
+  const box = (id: string, p: { x: number; y: number }) => ({ ...p, ...(sizes.get(id) ?? { width: 0, height: 0 }) });
+  // Every layout here keeps the main idea at (0, 0) — this fan and the side layout
+  // alike — so the fan already sits on it.
+  const cards = [...ids].filter((id) => id !== rootId).map((id) => box(id, fan[id]));
+
+  const left = Math.min(...cards.map((c) => c.x));
+  const right = Math.max(...cards.map((c) => c.x + c.width));
+  const inTheWay = Object.entries(sides)
+    .filter(([id]) => id !== rootId)
+    .map(([id, p]) => box(id, p))
+    .filter((c) => c.x < right && c.x + c.width > left);
+  let clear = 0;
+  if (inTheWay.length > 0 && side === "up") {
+    const limit = Math.min(...inTheWay.map((c) => c.y)) - COUSIN_GAP;
+    clear = Math.min(0, limit - Math.max(...cards.map((c) => c.y + c.height)));
+  } else if (inTheWay.length > 0) {
+    const limit = Math.max(...inTheWay.map((c) => c.y + c.height)) + COUSIN_GAP;
+    clear = Math.max(0, limit - Math.min(...cards.map((c) => c.y)));
+  }
+
+  const out: NodePositions = {};
+  for (const id of ids) if (id !== rootId) out[id] = { x: fan[id].x, y: fan[id].y + clear };
+  return out;
+}
+
+// The side half of layoutOneTreeLR: see its comment above.
+function layoutSidesLR(
+  rootId: string,
   subNodes: MindmapNode[],
   subEdges: MindmapEdge[],
   forcedLeft?: Set<string>,
@@ -171,8 +256,10 @@ function leafCount(edges: MindmapEdge[], id: string): number {
  * about the same number of end ideas — biggest branches first, each onto the lighter
  * side (right on a tie). Within a side, branches keep their on-screen order.
  */
-export function balancedLeftIds(rootId: string, edges: MindmapEdge[]): Set<string> {
-  const children = getChildIds(edges, rootId).map((id, index) => ({ id, index, leaves: leafCount(edges, id) }));
+export function balancedLeftIds(rootId: string, edges: MindmapEdge[], skip?: Set<string>): Set<string> {
+  const children = getChildIds(edges, rootId)
+    .filter((id) => !skip?.has(id))
+    .map((id, index) => ({ id, index, leaves: leafCount(edges, id) }));
   children.sort((a, b) => b.leaves - a.leaves || a.index - b.index);
   const left = new Set<string>();
   let right = 0;
@@ -215,9 +302,16 @@ export function computeTreeLayout(
 
   const laidOut = trees.map((root) => {
     const { subNodes, subEdges } = subtree(nodes, edges, root.id);
+    // Balanced splits only the side branches; vertical ones (3-4) keep growing up/down.
+    const { up, down } = verticalChildren(root.id, subNodes, subEdges);
     const relative =
       direction === "LR"
-        ? layoutOneTreeLR(root.id, subNodes, subEdges, options.balanced ? balancedLeftIds(root.id, subEdges) : undefined)
+        ? layoutOneTreeLR(
+            root.id,
+            subNodes,
+            subEdges,
+            options.balanced ? balancedLeftIds(root.id, subEdges, new Set([...up, ...down])) : undefined,
+          )
         : layoutOneTree(subNodes, subEdges, direction);
     const at = relative[root.id];
     return { rootId: root.id, positions: translate(relative, root.position.x - at.x, root.position.y - at.y) };
@@ -263,7 +357,11 @@ export function computeSubtreeLayout(
   }
 
   const { subNodes, subEdges } = subtree(nodes, edges, nodeId);
-  const mirrored = mode === "LR" && getNodeBranchSide(nodes, edges, nodeId) === "left";
+  // A left branch grows left; inside a vertical branch going up (3-4), it grows up.
+  const mirrored =
+    mode === "LR"
+      ? getNodeBranchSide(nodes, edges, nodeId) === "left"
+      : getVerticalBranches(nodes, edges).get(nodeId) === "up";
   const relative = layoutOneTree(subNodes, subEdges, mode, mirrored);
   const at = relative[nodeId];
   const branch = translate(relative, node.position.x - at.x, node.position.y - at.y);
@@ -292,6 +390,7 @@ function clearNeighbours(
       max: Math.max(...ids.map((id) => pos[id][axis] + extent(id))),
     };
   };
+  const vertical = getVerticalBranches(nodes, edges);
   const moved = new Set<string>();
   const move = (ids: string[], by: number) => {
     for (const id of ids) {
@@ -302,11 +401,13 @@ function clearNeighbours(
 
   let current = branchId;
   for (let parent = getParentId(edges, current); parent; parent = getParentId(edges, current)) {
-    const parentNode = { position: pos[parent], id: parent } as MindmapNode;
-    const side = (id: string) => sideOf({ position: pos[id], id } as MindmapNode, parentNode);
+    const parentAt = { position: pos[parent] };
+    // Under a main idea only its own stack moves aside: that side, or (3-4) that row
+    // of vertical branches.
+    const stack = (id: string) => stackKey(vertical, { id, position: pos[id] }, parentAt, axis);
     const isRootLevel = getParentId(edges, parent) === null;
     const siblings = getChildIds(edges, parent).filter(
-      (id) => id !== current && (axis === "x" || !isRootLevel || side(id) === side(current)),
+      (id) => id !== current && (!isRootLevel || stack(id) === stack(current)),
     );
     const at = pos[current][axis];
     const own = range(current);

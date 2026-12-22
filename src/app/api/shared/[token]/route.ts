@@ -1,11 +1,12 @@
 import type { NextRequest } from "next/server";
 
 import { resolveShareAccess } from "@/lib/permissions";
-import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonConflict, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { decodeContent, decodeErrorMessage, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
 import { updateMindmapSchema } from "@/lib/validations/mindmap";
 import { applyMindmapUpdate } from "@/lib/mindmap/update-content";
+import { limitSharedRequest } from "@/lib/share/shared-rate-limit";
 
 interface RouteParams {
   params: Promise<{ token: string }>;
@@ -19,7 +20,9 @@ function accessErrorResponse(reason: "not_found" | "expired") {
 
 // No auth required — anyone with the token gets the permission it grants. Never
 // returns owner/account info to the anonymous caller.
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "read");
+  if (limited) return limited;
   const { token } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) return accessErrorResponse(result.reason);
@@ -42,7 +45,12 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Link not found" };
+
+export const PATCH = withKnownErrors(async function PATCH(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "save");
+  if (limited) return limited;
   const { token } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) return accessErrorResponse(result.reason);
@@ -76,7 +84,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   }
 
   return jsonOk({ updatedAt: updateResult.updatedAt });
-}
+}, known);
 
 // Used only by navigator.sendBeacon on page unload/visibility-hidden (see
 // store/autosave.ts's flushOnUnload) — sendBeacon can only send POST and can't
@@ -84,7 +92,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 // conflict-retry dance (nothing could act on the result anyway) and always
 // answers with a bare 202. The client's own pending-save queue, not this
 // response, is what actually guarantees a failed beacon gets retried later.
-export async function POST(request: NextRequest, { params }: RouteParams) {
+export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
+  const limited = limitSharedRequest(request, "save");
+  if (limited) return limited;
   const { token } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) return new Response(null, { status: result.reason === "expired" ? 410 : 404 });
@@ -107,4 +117,4 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // See the owner route's POST handler — not actionable from a beacon.
   }
   return new Response(null, { status: 202 });
-}
+}, known);

@@ -41,6 +41,8 @@ import { setLastCanvasPoint, clearLastCanvasPoint, setEditClickPoint } from "@/l
 import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolbar";
 import { revealCenter } from "@/lib/mindmap/reveal";
 import { dragFollowers, findDropTarget } from "@/lib/mindmap/structure";
+import { frameContents, isFrame } from "@/lib/mindmap/frames";
+import { rootRegions, type RootRegion } from "@/lib/mindmap/branch-side";
 import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from "@/lib/mindmap/viewport-memory";
@@ -50,7 +52,8 @@ import { cn } from "@/lib/utils";
 import { motionMs } from "@/lib/motion";
 
 // What a drag in progress carries along (2a-8): the dragged idea's unselected
-// descendants and where everything started, so each frame sets them to start + delta.
+// descendants — and a dragged frame's contents with their branches (3-3) — and where
+// everything started, so each animation frame sets them to start + delta.
 type DragSession = {
   anchorId: string;
   anchorStart: { x: number; y: number };
@@ -61,6 +64,8 @@ type DragSession = {
   single: boolean;
   frame: number | null;
   lastDelta: { x: number; y: number };
+  // Where each dragged child of a main idea started around it (3-4: settleBranches).
+  regions: Record<string, RootRegion>;
 };
 
 export const CONNECTION_DRAG_THRESHOLD_PX = 6;
@@ -76,6 +81,8 @@ const edgeTypes = { mindmapEdge: MindmapEdge };
 // One function for the life of the app (2b-19): a new one each render made the
 // overview map redraw every idea's dot on every change.
 function miniMapNodeColor(n: MindmapNodeType): string {
+  // A frame (3-3) is a faint region, so the ideas in it still show.
+  if (n.data.frame) return "rgba(148, 163, 184, 0.18)";
   return n.data.color ?? "#94a3b8";
 }
 
@@ -110,6 +117,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const moveNodesBy = useEditorStore((s) => s.moveNodesBy);
   const setDropTarget = useEditorStore((s) => s.setDropTarget);
   const reparentNode = useEditorStore((s) => s.reparentNode);
+  const settleBranches = useEditorStore((s) => s.settleBranches);
   const revealRequest = useEditorStore((s) => s.revealRequest);
   const { screenToFlowPosition, getInternalNode, getViewport, setCenter } = useReactFlow();
   const flowStore = useStoreApi();
@@ -158,23 +166,33 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       commitBeforeDrag(); // the drag's one undo step (followers + any re-parent ride on it)
       if (readOnly) return;
       const { nodes: all, edges: allEdges } = useEditorStore.getState();
-      // Alt/Option-drag moves just the idea, leaving its branch where it is.
-      const followerIds = event.altKey ? [] : dragFollowers(allEdges, dragged.map((n) => n.id));
+      // Alt/Option-drag moves just the idea (or the frame), leaving its branch (or what's
+      // in it) where it is. A dragged frame carries what's in it, each with its branch;
+      // each rides along once, whichever way it's reached.
+      const draggedIds = dragged.map((n) => n.id);
+      const shown = flowStore.getState().nodeLookup;
+      let followerIds: string[] = [];
+      if (!event.altKey) {
+        // Only what shows: a folded idea rides along with the idea it's folded into.
+        const carried = frameContents(all.filter((n) => shown.has(n.id)), draggedIds);
+        followerIds = [...new Set([...carried, ...dragFollowers(allEdges, [...draggedIds, ...carried])])];
+      }
       const byId = new Map(all.map((n) => [n.id, n]));
       const followerStart: DragSession["followerStart"] = {};
       for (const id of followerIds) {
         const n = byId.get(id);
         if (n) followerStart[id] = { ...n.position };
       }
-      const shown = flowStore.getState().nodeLookup;
       dragRef.current = {
         anchorId: node.id,
         anchorStart: { ...node.position },
         followerStart,
         hidden: new Set(all.filter((n) => !shown.has(n.id)).map((n) => n.id)),
-        single: dragged.length === 1,
+        // A frame is never dropped "under" an idea.
+        single: dragged.length === 1 && !isFrame(node),
         frame: null,
         lastDelta: { x: 0, y: 0 },
+        regions: rootRegions(all, allEdges, draggedIds),
       };
     },
     [commitBeforeDrag, readOnly, flowStore],
@@ -208,6 +226,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       if (session.frame !== null) cancelAnimationFrame(session.frame);
       const delta = { x: node.position.x - session.anchorStart.x, y: node.position.y - session.anchorStart.y };
       if (Object.keys(session.followerStart).length > 0) moveNodesBy(session.followerStart, delta);
+      // Dragged above or below its main idea, or out to a side: that kind of branch now.
+      settleBranches(session.regions);
       const targetId = useEditorStore.getState().dropTargetId;
       setDropTarget(null);
       if (!targetId || !session.single) return;
@@ -218,7 +238,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
         });
       }
     },
-    [moveNodesBy, setDropTarget, reparentNode],
+    [moveNodesBy, setDropTarget, reparentNode, settleBranches],
   );
 
   // Track where the cursor is over the canvas (in flow coordinates) so addRootNode
@@ -501,6 +521,11 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       isValidConnection={isValidConnection}
       connectionMode={ConnectionMode.Loose}
       deleteKeyCode={null}
+      // Layers are the person's (3-1): React Flow's lift on select would put a
+      // selected idea above every layer, so Send to back wouldn't show until it was
+      // let go. withSelectionAndDim stacks instead (stackedZ): selected above its own
+      // layer only, and the idea being dragged above all.
+      elevateNodesOnSelect={false}
       // While Space is held, a drag over an idea pans instead of moving it (a
       // draggable idea is "nopan" to React Flow).
       nodesDraggable={!readOnly && !spacePan}

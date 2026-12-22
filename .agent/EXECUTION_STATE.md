@@ -97,3 +97,46 @@ SHIP NOTE (2b-6): in the packed app, open a note with $$ maths and confirm KaTeX
 SHIP NOTE (2b-15): Word export is broken in the installed Wave 1 app (its docx chunk fails to parse: SWC rewrote `super` under Next's default browserslist). Fixed on this branch by package.json browserslist (#273). In the packed app, export a map to Word and open it.
 
 SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in tests. In the packed app on macOS: ⌘Z / ⇧⌘Z on the canvas undo/redo once; ⌘Z, ⌘C, ⌘V, ⌘A inside a label act on the text; ⌘N makes a new map; the close button shows the dot while a label is being typed and clears after “Saved”; File ▸ Back Up Now shows “Backed up”. On Windows: Ctrl+Z / Ctrl+Y on the canvas and in a label, and the menu bar shows File/Edit/View/Window/Help.
+
+# Execution state — Wave 3 + web follow-ups
+
+- Branch: `wave-3` (from `main` @ 2da6880, the Wave 2 release + records).
+- Approved by the user 2026-12-21 (end-of-Wave-2 questions): web build is in use → fix the
+  collaboration race (DECISION_LOG #321) and build W-1..W-3; add myanmar-tools (Apache-2.0, 1.2.0,
+  no dependencies) for the held Zawgyi detector; Wave 3 items Frames (C12-v1), Lock + layering
+  (C13-slim), Update check + Windows installer (C48), Vertical branches (C11b; D3 → up/down branches
+  from the main idea, first/last child kept reachable).
+- Same constraints as Waves 1–2 (no feature deleted; only optional fields; CONTENT_FORMAT_VERSION 1;
+  Prisma changes in both schemas with migrations in both folders; tidy-first; free; never read .env*;
+  never modify an open SQLite file; per slice tests + typecheck + lint + vitest + browser check
+  (light/dark, Burmese + English) + one commit). Release (merge / push main / reinstall / publishing
+  a GitHub release) needs the user's approval again.
+
+## Slices
+| Slice | Status | Commit |
+|---|---|---|
+| 3w-1 collaboration: the server fills each new room once (#321) | done | df982e5 |
+| 3w-2 W-1a live view-only updates, title in the room, attachment refetch | done | f58d529 |
+| 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy”; open tabs follow their link; saving hand-over | done | 49d00e8 |
+| 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | done | 432514d |
+| 3w-5a W-3 Prisma known errors → 409/404 on every write route | done | d5b6a7f |
+| 3w-1b a room behind the saved map no longer undoes it (found by the full web e2e) | done | b73d24d |
+| 3w-5b W-3 rate limits on the shared routes | done | 47760db |
+| 3w-5c W-3 sign-up email verification (only with SMTP set up) | done | 5887a77 |
+| 3z Zawgyi detector on paste/import (myanmar-tools 1.1.3, lazy) | done | fe77732 |
+| 3-1 C13-slim Lock + Bring to Front / Send to Back | done | bb98952 |
+| 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | done | 427034e |
+| 3-3 C12-v1 Frames | done | 522503c |
+| 3-4 C11b vertical branches | done | (this commit) |
+
+## Next executable task (Wave 3)
+Every approved Wave 3 item is built and the end-of-wave gate passed (TEST_RESULTS "Wave 3 end").
+Waiting on the user: approval for merge to main / push / reinstall / a GitHub release, and the
+decisions listed in the end-of-wave report (#332, the hosted-database migration first — #353,
+the NSIS toolchain download — #369, the first GitHub Release — #370).
+
+The NSIS installer (3-2) is configured but not built: its first build downloads the NSIS
+toolchain — ask with the release (#369). No GitHub Release exists yet (#370).
+
+Release note for Wave 3 (DECISION_LOG #353): the hosted Postgres needs
+20261222000000_add_email_verified (with its backfill) BEFORE main is pushed.

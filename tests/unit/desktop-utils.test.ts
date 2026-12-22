@@ -130,11 +130,16 @@ describe("menu bar (2b-17)", () => {
     type?: string;
     accelerator?: string;
     registerAccelerator?: boolean;
-    click?: () => void;
+    checked?: boolean;
+    click?: (item?: { checked: boolean }) => void;
     submenu?: Item[];
   };
   const { appMenuTemplate, isAppSender } = require("../../electron/desktop-utils.js") as {
-    appMenuTemplate: (platform: string, actions: Record<string, () => void>) => Item[];
+    appMenuTemplate: (
+      platform: string,
+      actions: Record<string, (...args: never[]) => void>,
+      state?: { automaticUpdates?: boolean },
+    ) => Item[];
     isAppSender: (url: unknown, origin: string | null) => boolean;
   };
   const actions = () => ({
@@ -143,6 +148,8 @@ describe("menu bar (2b-17)", () => {
     showBackups: vi.fn(),
     openDataFolder: vi.fn(),
     keyboardShortcuts: vi.fn(),
+    checkForUpdates: vi.fn(),
+    setAutomaticUpdates: vi.fn(),
   });
   const top = (menu: Item[]) => menu.map((m) => m.role ?? m.label);
   const sub = (menu: Item[], name: string) => menu.find((m) => (m.role ?? m.label) === name)!.submenu!;
@@ -193,9 +200,20 @@ describe("menu bar (2b-17)", () => {
     pick("Back Up Now").click!();
     pick("Show Backups").click!();
     pick("Open Data Folder").click!();
-    sub(menu, "help")[0].click!();
-    expect(sub(menu, "help").map((i) => i.label)).toEqual(["Keyboard Shortcuts"]);
+    const help = sub(menu, "help");
+    expect(roles(help)).toEqual(["Keyboard Shortcuts", "separator", "Check for Updates…", "Check for Updates Automatically"]);
+    help[0].click!();
+    help[2].click!();
+    help[3].click!({ checked: false });
     for (const fn of Object.values(a)) expect(fn).toHaveBeenCalledTimes(1);
+    expect(a.setAutomaticUpdates).toHaveBeenCalledWith(false);
+  });
+
+  it("Help ▸ Check for Updates Automatically: a tick box showing whether it's on (on unless turned off) — 3-2", () => {
+    const box = (state?: { automaticUpdates?: boolean }) => sub(appMenuTemplate("win32", actions(), state), "help")[3];
+    expect(box()).toMatchObject({ type: "checkbox", checked: true });
+    expect(box({ automaticUpdates: false }).checked).toBe(false);
+    expect(box({ automaticUpdates: true }).checked).toBe(true);
   });
 
   it("IPC is believed only from the app's own page", () => {

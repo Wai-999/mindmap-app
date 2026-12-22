@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { Handle, Position, useNodeId, useUpdateNodeInternals } from "@xyflow/react";
-import { ChevronRight, Info, Plus } from "lucide-react";
+import { ChevronRight, Info, Lock, Plus } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { PLUS_HANDLE_PREFIX } from "@/lib/mindmap/connections";
@@ -183,6 +183,41 @@ export function InfoButton({
       }}
     >
       <Info className="size-3" />
+    </button>
+  );
+}
+
+/**
+ * A locked idea (3-1) shows a lock where (i) is on the other side — when selected or
+ * hovered, like (i), so a drag that doesn't move it explains itself. A click unlocks.
+ */
+export function LockBadge({
+  visible,
+  atBottom,
+  onUnlock,
+}: {
+  visible: boolean;
+  atBottom: boolean;
+  onUnlock: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-node-chrome="lock"
+      data-export-hide
+      aria-label="Locked — click to unlock"
+      title="Locked — click to unlock"
+      className={cn(
+        "nodrag nopan absolute left-4 z-30 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-elev-1 transition-opacity hover:text-foreground focus-visible:opacity-100",
+        atBottom ? "-bottom-2.5" : "-top-2.5",
+        visible ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+      )}
+      onClick={(e) => {
+        e.stopPropagation();
+        onUnlock();
+      }}
+    >
+      <Lock className="size-3" />
     </button>
   );
 }

@@ -60,10 +60,10 @@ function exporting(kind: string, run: () => Promise<Capture | null | void>) {
   });
 }
 
-// The 8 export formats as menu items, shared by the Export menu and the dock's
-// More ▸ Export submenu. Pictures are drawn off-screen in the light theme, so the
+// What each of the 8 formats does — shared by the menus below and the desktop app's
+// Share ▸ Send a copy (3w-3). Pictures are drawn off-screen in the light theme, so the
 // view on screen never moves (lib/export/capture.ts).
-export function ExportMenuItems({ endpoint }: ExportMenuProps) {
+export function useExportActions(endpoint: string) {
   const title = useEditorStore((s) => s.title);
   const nodes = useEditorStore((s) => s.nodes);
   const edges = useEditorStore((s) => s.edges);
@@ -115,6 +115,23 @@ export function ExportMenuItems({ endpoint }: ExportMenuProps) {
     });
   }
 
+  return {
+    png: () => handleExportImage("png"),
+    svg: () => handleExportImage("svg"),
+    pdf: handleExportPdf,
+    docx: handleExportDocx,
+    pptx: handleExportPptx,
+    markdown: handleExportMarkdown,
+    webPage: handleExportWebPage,
+    json: handleExportJson,
+  };
+}
+
+// The 8 export formats as menu items, shared by the Export menu and the dock's
+// More ▸ Export submenu.
+export function ExportMenuItems({ endpoint }: ExportMenuProps) {
+  const run = useExportActions(endpoint);
+
   // Grouped by what the file is for (2b-15): a picture of the map, a document of its
   // ideas, or a full backup that imports back exactly.
   const label = "text-muted-foreground px-2 py-1 text-xs font-normal";
@@ -122,36 +139,36 @@ export function ExportMenuItems({ endpoint }: ExportMenuProps) {
     <>
       <DropdownMenuGroup aria-label="Image">
         <DropdownMenuLabel className={label}>Image</DropdownMenuLabel>
-        <DropdownMenuItem onClick={() => handleExportImage("png")}>
+        <DropdownMenuItem onClick={run.png}>
           <ImageIcon /> Export as PNG
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => handleExportImage("svg")}>
+        <DropdownMenuItem onClick={run.svg}>
           <ImageIcon /> Export as SVG
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportPdf}>
+        <DropdownMenuItem onClick={run.pdf}>
           <FileType /> Export as PDF
         </DropdownMenuItem>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup aria-label="Document">
         <DropdownMenuLabel className={label}>Document</DropdownMenuLabel>
-        <DropdownMenuItem onClick={handleExportDocx}>
+        <DropdownMenuItem onClick={run.docx}>
           <FileText /> Export as Word (.docx)
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportPptx}>
+        <DropdownMenuItem onClick={run.pptx}>
           <FileType /> Export as PowerPoint (.pptx)
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportMarkdown}>
+        <DropdownMenuItem onClick={run.markdown}>
           <FileText /> Export as Markdown
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleExportWebPage}>
+        <DropdownMenuItem onClick={run.webPage}>
           <Globe /> Export as web page (.html)
         </DropdownMenuItem>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup aria-label="Backup">
         <DropdownMenuLabel className={label}>Backup</DropdownMenuLabel>
-        <DropdownMenuItem onClick={handleExportJson}>
+        <DropdownMenuItem onClick={run.json}>
           <FileJson /> Export as JSON
         </DropdownMenuItem>
       </DropdownMenuGroup>

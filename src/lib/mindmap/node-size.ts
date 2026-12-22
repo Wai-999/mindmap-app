@@ -3,11 +3,15 @@ import { DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH, NOTE_DEFAULT_SIZE } from "@/li
 import { SIZE_IMAGE_WIDTH } from "@/lib/mindmap/node-style";
 import { POLYGON_SHAPES, SHAPE_ASPECT, SHAPE_DEFAULT_WIDTH } from "@/lib/mindmap/shapes";
 
+// A frame always has its own size; this is only for one that somehow lacks it.
+const FRAME_FALLBACK = { width: 480, height: 320 };
+
 // What a node of each kind measures before React Flow has measured it (an import, the
 // outline view, tests): images at their S/M/L preset width (4:3 until the picture
 // loads), file chips, bare text, sticky notes, drawn shapes, then ordinary cards.
 function defaultSize(node: MindmapNode): { width: number; height: number } {
   const size = node.data.size ?? "medium";
+  if (node.data.frame) return FRAME_FALLBACK;
   if (node.data.imageOnly) {
     const width = SIZE_IMAGE_WIDTH[size];
     return { width, height: Math.round((width * 3) / 4) };

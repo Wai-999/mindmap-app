@@ -40,7 +40,9 @@ export default async function MindmapPage({ params }: MindmapPageProps) {
         updatedAt: mindmap.updatedAt.toISOString(),
       }}
       liveblocksEnabled={isLiveblocksConfigured()}
-      userName={session.user.name ?? session.user.email ?? "Anonymous"}
+      // Shown to everyone in the map's room — share-link visitors too — so never the email (3w-4).
+      userName={session.user.name?.trim() || "Owner"}
+      localOnly={process.env.LOCAL_NO_AUTH === "true"}
     />
   );
 }

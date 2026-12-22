@@ -81,7 +81,12 @@ test("menu bar: Electron's menus kept, New Map saves first, edited dot, shortcut
     expect(edit.map((i) => i.role)).toContain(role);
   }
   expect(edit.filter((i) => i.role === "undo" || i.role === "redo").map((i) => i.reg)).toEqual([false, false]);
-  expect(bar.find((m) => m.label === "Help")!.items.map((i) => i.label)).toEqual(["Keyboard Shortcuts"]);
+  expect(bar.find((m) => m.label === "Help")!.items.map((i) => i.label)).toEqual([
+    "Keyboard Shortcuts",
+    "",
+    "Check for Updates…",
+    "Check for Updates Automatically",
+  ]);
 
   // File ▸ New Map from the dashboard opens a new, empty map — even chosen while the
   // page is still starting: its scripts are held back here for a second, so the bridge
@@ -202,4 +207,146 @@ test("menu bar: Electron's menus kept, New Map saves first, edited dot, shortcut
   }
 
   await quit(app);
+});
+
+// 3-2: the update check, through the real main process. GitHub, the message boxes and
+// "open in the browser" are replaced inside the test app, so nothing leaves the
+// computer. (An unpackaged run never checks by itself; only the menu asks here.)
+test("Help ▸ updates: asks GitHub, offers a newer version, Download opens only its link, Skip and the switch are kept", async () => {
+  const { app, page } = await launch();
+  const BASE = "https://github.com/Wai-999/mindmap-app/releases";
+  const config = () => JSON.parse(fs.readFileSync(path.join(userData, "config.json"), "utf8"));
+  // What the app keeps there besides updates (its port, its own secret, …), before any update setting.
+  const before = config();
+
+  const helpItem = (label: string) =>
+    app.evaluate(({ Menu }, l) => {
+      const item = Menu.getApplicationMenu()!.items.find((i) => i.label === "Help")!.submenu!.items.find((i) => i.label === l)!;
+      return { type: item.type, checked: item.checked };
+    }, label);
+  expect(await helpItem("Check for Updates Automatically")).toEqual({ type: "checkbox", checked: true });
+
+  await app.evaluate(({ net, dialog, shell }, base) => {
+    type G = { mode: string; answer: number; asked: [string, RequestInit][]; boxes: { message: string; buttons: string[] }[]; external: string[] };
+    const g = globalThis as unknown as G;
+    Object.assign(g, { mode: "offline", answer: 1, asked: [], boxes: [], external: [] });
+    net.fetch = (async (url: string, init: RequestInit) => {
+      g.asked.push([url, { method: init?.method, body: init?.body } as RequestInit]);
+      if (g.mode === "offline") throw new Error("offline");
+      if (g.mode === "none") return new Response("{}", { status: 404 });
+      const asset = (name: string) => ({ name, browser_download_url: `${base}/download/v9.9.9/${name}` });
+      return new Response(
+        JSON.stringify({
+          tag_name: "v9.9.9",
+          html_url: `${base}/tag/v9.9.9`,
+          draft: false,
+          prerelease: false,
+          assets: [asset("Mindmap-9.9.9-arm64.dmg"), asset("Mindmap-9.9.9-x64.dmg"), asset("Mindmap-Setup-9.9.9.exe")],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof net.fetch;
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      g.boxes.push(args[args.length - 1] as G["boxes"][number]);
+      return { response: g.answer, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+    shell.openExternal = async (url: string) => {
+      g.external.push(url);
+    };
+  }, BASE);
+  type State = { asked: [string, { method?: string; body?: unknown }][]; boxes: { message: string; buttons: string[] }[]; external: string[] };
+  const state = () => app.evaluate(() => globalThis as unknown as State);
+  const setMode = (mode: string, answer = 1) =>
+    app.evaluate((_e, [m, a]) => Object.assign(globalThis, { mode: m, answer: a }), [mode, answer] as const);
+  const boxesAfter = async (n: number) => {
+    await expect.poll(async () => (await state()).boxes.length).toBe(n);
+    return (await state()).boxes;
+  };
+
+  // Offline: says so. Nothing remembered as checked.
+  await clickMenu(app, "Help", "Check for Updates…");
+  expect((await boxesAfter(1))[0].message).toBe("Couldn't check for updates");
+  expect(fs.existsSync(path.join(userData, "config.json")) ? config().updates?.lastCheckedAt : undefined).toBeUndefined();
+
+  // No release yet: up to date.
+  await setMode("none");
+  await clickMenu(app, "Help", "Check for Updates…");
+  expect((await boxesAfter(2))[1].message).toBe("Mindmap is up to date");
+  expect(typeof config().updates.lastCheckedAt).toBe("number");
+
+  // A newer one: Download opens this computer's download, and only that.
+  await setMode("newer", 0);
+  await clickMenu(app, "Help", "Check for Updates…");
+  const offer = (await boxesAfter(3))[2];
+  expect(offer.message).toBe("Mindmap 9.9.9 is available");
+  expect(offer.buttons).toEqual(["Download", "Later", "Skip This Version"]);
+  const download = `${BASE}/download/v9.9.9/Mindmap-9.9.9-${process.platform === "win32" ? "Setup" : process.arch}`;
+  await expect.poll(async () => (await state()).external).toHaveLength(1);
+  expect((await state()).external[0].startsWith(download)).toBe(true);
+  // Every request was a plain GET of the public releases API: no body, nothing about the person.
+  for (const [url, init] of (await state()).asked) {
+    expect(url).toBe("https://api.github.com/repos/Wai-999/mindmap-app/releases/latest");
+    expect(init.method).toBeUndefined();
+    expect(init.body).toBeUndefined();
+  }
+
+  // The page's toast: shows the version only; its Download opens the link the main
+  // process checked — not one sent along with the message.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].webContents.send("desktop:update", { version: "9.9.9", url: "https://evil.example/" });
+  });
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Mindmap 9.9.9 is available" });
+  await expect(toast).toBeVisible();
+  await toast.getByRole("button", { name: "Download" }).click();
+  await expect.poll(async () => (await state()).external).toHaveLength(2);
+  expect((await state()).external[1]).toBe((await state()).external[0]);
+  await expect(toast).toHaveCount(0); // Download closes it
+
+  // Skip this version: remembered, and the toast goes.
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].webContents.send("desktop:update", { version: "9.9.9" });
+  });
+  await page.locator("[data-sonner-toast]").filter({ hasText: "Mindmap 9.9.9 is available" }).getByRole("button", { name: "Skip this version" }).click();
+  await expect.poll(() => config().updates?.skippedVersion).toBe("9.9.9");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Mindmap 9.9.9 is available" })).toHaveCount(0);
+
+  // Asking by hand still shows a skipped version (Later: nothing opened, still skipped).
+  await setMode("newer", 1);
+  await clickMenu(app, "Help", "Check for Updates…");
+  expect((await boxesAfter(4))[3].message).toBe("Mindmap 9.9.9 is available");
+  expect((await state()).external).toHaveLength(2);
+  expect(config().updates.skippedVersion).toBe("9.9.9");
+
+  // Check for Updates Automatically: off is kept, and the rest of the settings with it.
+  await clickMenu(app, "Help", "Check for Updates Automatically");
+  await expect.poll(() => config().updates?.automatic).toBe(false);
+  expect(await helpItem("Check for Updates Automatically")).toEqual({ type: "checkbox", checked: false });
+  expect(config().updates.skippedVersion).toBe("9.9.9");
+  const after = config();
+  const others = (c: Record<string, unknown>) => Object.keys(c).filter((k) => k !== "updates").sort();
+  expect(others(after)).toEqual(others(before));
+  expect(typeof before.port).toBe("number");
+  expect(after.port).toBe(before.port);
+  expect(after.nextAuthSecret === before.nextAuthSecret).toBe(true); // compared, never printed
+
+  // Only the app's own page can ask for the download.
+  const foreign = await app.evaluate(async ({ BrowserWindow }, preload) => {
+    const w = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, preload } });
+    await w.loadURL("data:text/html,<script>window.mindmapDesktop.downloadUpdate();window.mindmapDesktop.skipUpdate()</script>");
+    await new Promise((r) => setTimeout(r, 500));
+    w.destroy();
+    return (globalThis as unknown as State).external.length;
+  }, path.join(ROOT, "electron/preload.js"));
+  expect(foreign).toBe(2);
+
+  await quit(app);
+
+  // The switch holds after a restart.
+  const again = await launch();
+  expect(
+    await again.app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items.find((i) => i.label === "Help")!.submenu!.items.find((i) => i.label === "Check for Updates Automatically")!.checked,
+    ),
+  ).toBe(false);
+  await quit(again.app);
 });

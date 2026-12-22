@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError } from "@/lib/api-response";
+import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 import { uploadAttachment, MAX_ATTACHMENT_BYTES } from "@/lib/mindmap/attachments";
 
 interface RouteParams {
@@ -26,7 +26,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   return jsonOk({ attachments });
 }
 
-export async function POST(request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Mindmap not found" };
+
+export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -50,4 +53,4 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const result = await uploadAttachment({ mindmapId: id, nodeId, file });
   if (!result.ok) return jsonError(result.error, result.status);
   return jsonOk({ attachment: result.attachment }, 201);
-}
+}, known);

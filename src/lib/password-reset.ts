@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { prisma } from "@/lib/prisma";
+import { isConfirmIdentifier } from "@/lib/email-verification";
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 
@@ -26,6 +27,8 @@ export async function createPasswordResetToken(email: string): Promise<string> {
 export async function consumePasswordResetToken(token: string): Promise<string | null> {
   const record = await prisma.verificationToken.findUnique({ where: { token } });
   if (!record) return null;
+  // A sign-up confirmation link (3w-5c) can't set a password — nor is it used up by trying.
+  if (isConfirmIdentifier(record.identifier)) return null;
 
   await prisma.verificationToken.delete({ where: { token } }).catch(() => {});
 

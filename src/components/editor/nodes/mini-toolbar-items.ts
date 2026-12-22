@@ -38,6 +38,10 @@ export function toolbarItemsFor(kind: NodeKind): { items: ToolbarItem[]; more: M
     case "image":
     case "file":
       return { items: ["lineColor", "details"], more: [...STRUCTURE, "delete"] };
+    case "frame":
+      // A frame (3-3) is a region, not an idea: its tint, and Delete (its ideas stay).
+      // Renamed with a double-click on its title, F2 or Enter.
+      return { items: ["color"], more: ["delete"] };
   }
 }
 

@@ -102,17 +102,17 @@ describe("structure rules", () => {
 
   it("the next child slot sits past the siblings' whole branches, or beside a childless parent", () => {
     // a's children are on its right; a1 has a child, so the slot is below a2 (the lowest).
-    const slot = nextChildSlot(NODES, EDGES, "a", "b1", "right", false);
+    const slot = nextChildSlot(NODES, EDGES, "a", "b1", "right", "side");
     expect(slot.x).toBe(520);
     expect(slot.y).toBe(-50 + 40 + 46);
     // A childless idea: one generation gap to its right, centred on it.
-    const first = nextChildSlot(NODES, EDGES, "a2", "b1", "right", false);
+    const first = nextChildSlot(NODES, EDGES, "a2", "b1", "right", "side");
     expect(first).toEqual({ x: 520 + 120 + 80, y: -50 });
     // Left side mirrors.
-    const left = nextChildSlot(NODES, EDGES, "a2", "b1", "left", false);
+    const left = nextChildSlot(NODES, EDGES, "a2", "b1", "left", "side");
     expect(left.x).toBe(520 - 80 - 120);
     // Top-to-bottom: to the right of the siblings, at their top.
-    const tb = nextChildSlot(NODES, EDGES, "r", "a1x", "right", true);
+    const tb = nextChildSlot(NODES, EDGES, "r", "a1x", "right", "down");
     expect(tb.x).toBe(780 + 120 + 46);
   });
 

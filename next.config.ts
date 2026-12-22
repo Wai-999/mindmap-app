@@ -20,8 +20,16 @@ const nextConfig: NextConfig = {
   // ~80MB bundle into multiple GB. This alone wasn't reliably enough under a
   // Turbopack build to stop it recurring, though — the actual guarantee is
   // `electron:prepare` (package.json) removing release/ before every build.
+  // The packed desktop app ships this bundle (and a public release hands it to
+  // anyone), so nothing private may ride along: tracing also swept up the local dev
+  // database (prisma/dev.db — test accounts and maps). The desktop server never
+  // reads a database from its own bundle (electron/main.js copies template.db from
+  // the app's resources). As with release/ above, a Turbopack build doesn't honour
+  // these excludes, and `.env` isn't traced at all (`next build` copies it in by
+  // itself) — so electron:prepare deletes both, and scripts/standalone-check.mjs
+  // fails the build if anything of the kind turns up in the archive again.
   outputFileTracingExcludes: {
-    "*": ["release/**", "test-results/**", ".git/**"],
+    "*": ["release/**", "test-results/**", ".git/**", "prisma/**/*.db", "prisma/**/*.db-journal"],
   },
   // No other site may frame the app (clickjacking), and full URLs — share-link
   // tokens included — never leak to other sites through the Referer header.

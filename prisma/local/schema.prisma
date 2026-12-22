@@ -20,12 +20,15 @@ datasource db {
 // ---------- Auth (NextAuth / Auth.js v5 Prisma adapter contract) ----------
 
 model User {
-  id        String   @id @default(cuid())
-  name      String?
-  email     String   @unique
-  password  String? // bcrypt hash; null if the user only ever signs in via a future OAuth provider
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  password      String? // bcrypt hash; null if the user only ever signs in via a future OAuth provider
+  // When the address was confirmed (3w-5c; Auth.js's adapter names it this way). Only asked
+  // for where the server can send mail; accounts from before it count as confirmed.
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   accounts Account[]
   sessions Session[]
@@ -89,18 +92,18 @@ model Mindmap {
   // JSON-encoded MindmapContent ({ nodes, edges, viewport }) — see src/types/mindmap.ts.
   // Stored as a plain string (not the Prisma `Json` type) so this schema behaves
   // identically on SQLite and PostgreSQL; encode/decode via src/lib/mindmap/content-codec.ts.
-  content        String   @default("{\"nodes\":[],\"edges\":[]}")
-  contentVersion Int      @default(1)
+  content        String  @default("{\"nodes\":[],\"edges\":[]}")
+  contentVersion Int     @default(1)
   thumbnail      String? // small size-capped base64 PNG data URL for dashboard cards
 
   ownerId  String
   folderId String? // null = unfiled, shown at the top level of the dashboard
 
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   // Set explicitly by application code on every write (not @updatedAt) — this is the
   // value autosave's optimistic-concurrency check compares against, so it must only
   // change on real content/title writes, never as a side effect of an unrelated update.
-  updatedAt DateTime @default(now())
+  updatedAt DateTime  @default(now())
   // Set when the map is moved to Recently Deleted (null = in use). Such maps are hidden
   // everywhere except that list, can be restored, and are removed for good 30 days on.
   deletedAt DateTime?

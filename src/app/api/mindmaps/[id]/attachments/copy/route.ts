@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError } from "@/lib/api-response";
+import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { copyAttachmentsInto, copyAttachmentsSchema } from "@/lib/mindmap/attachments";
 
@@ -10,9 +10,12 @@ interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Mindmap not found" };
+
 // Pasted or duplicated pictures/files: copies them onto this map for the new ideas.
 // The files may come from this map or another map the same person owns.
-export async function POST(request: NextRequest, { params }: RouteParams) {
+export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -31,4 +34,4 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
   const attachments = await copyAttachmentsInto(id, allowed, parsed.data.items);
   return jsonOk({ attachments }, 201);
-}
+}, known);

@@ -24,7 +24,7 @@ export function keepCurrentCollapse(restored: MindmapNode[], current: MindmapNod
 function nodeKey(n: MindmapNode): string {
   const data = { ...n.data };
   delete data.collapsed;
-  return stableStringify({ type: n.type, position: n.position, width: n.width, height: n.height, data });
+  return stableStringify({ type: n.type, position: n.position, width: n.width, height: n.height, zIndex: n.zIndex, data });
 }
 
 function edgeKey(e: MindmapEdge): string {

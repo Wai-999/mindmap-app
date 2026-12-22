@@ -6,6 +6,7 @@ import { useEditorStore } from "@/store/editor-store";
 import { useLiveblocksStore } from "@/store/liveblocks-store";
 import { shouldApplyRemoteChange } from "@/lib/liveblocks/should-apply-remote-change";
 import { mergeOnJoin, sameContent, type MapContent } from "@/lib/liveblocks/merge-on-join";
+import { roomIsBehind } from "@/lib/liveblocks/room-saved-at";
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
 
 function contentKey(nodes: MindmapNode[], edges: MindmapEdge[]): string {
@@ -23,7 +24,7 @@ interface LiveblocksBridgeProps {
 }
 
 // Keeps editor-store (the app's single source of truth for everything else) and
-// liveblocks-store (the Liveblocks-synced copy of just nodes/edges) mirroring each
+// liveblocks-store (the Liveblocks-synced copy of nodes/edges and the title) mirroring each
 // other while a room is active. Renders nothing — pure effect component, mounted only
 // when collaboration is enabled (see liveblocks-room-provider.tsx).
 export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
@@ -38,6 +39,12 @@ export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
       lastSyncedKey.current = contentKey(content.nodes, content.edges);
     };
     const roomLoading = () => useLiveblocksStore.getState().liveblocks.isStorageLoading;
+    const roomLoaded = () => {
+      const { room, isStorageLoading } = useLiveblocksStore.getState().liveblocks;
+      return Boolean(room) && !isStorageLoading;
+    };
+    // The same for the map's title (3w-2): what this tab and the room last agreed on.
+    let baseTitle = useEditorStore.getState().title;
 
     if (canWrite) {
       // Seed liveblocks-store with whatever editor-store already has before either
@@ -47,6 +54,7 @@ export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
       const initial = useEditorStore.getState();
       synced({ nodes: initial.nodes, edges: initial.edges });
       useLiveblocksStore.getState().setContent(initial.nodes, initial.edges);
+      useLiveblocksStore.getState().setTitle(initial.title);
     }
 
     // Keyed off `revision`, not the raw node/edge content — same reasoning as
@@ -86,6 +94,40 @@ export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
       },
     );
 
+    // A rename, either way — once the room has loaded (until then it's settled below).
+    const unsubEditorTitle = canWrite
+      ? useEditorStore.subscribe(
+          (s) => s.title,
+          (title) => {
+            if (roomLoading() || !title || title === baseTitle) return;
+            baseTitle = title;
+            useLiveblocksStore.getState().setTitle(title);
+          },
+        )
+      : undefined;
+    const unsubRoomTitle = useLiveblocksStore.subscribe(
+      (s) => s.title,
+      (title) => {
+        if (roomLoading() || !title || title === baseTitle) return;
+        baseTitle = title;
+        useEditorStore.getState().applyRemoteTitle(title);
+      },
+    );
+
+    // Each save moves the room's stamp on to the copy just saved (never back): the room's
+    // copy is that one, or newer (3w-1b — room-saved-at.ts).
+    const unsubSaved = canWrite
+      ? useEditorStore.subscribe(
+          (s) => s.lastSyncedUpdatedAt,
+          (savedAt) => {
+            if (!savedAt || !roomLoaded()) return;
+            const roomSavedAt = useLiveblocksStore.getState().savedAt;
+            if (roomSavedAt && !roomIsBehind(roomSavedAt, savedAt)) return;
+            useLiveblocksStore.getState().setSavedAt(savedAt);
+          },
+        )
+      : undefined;
+
     // The room has loaded (or was left): what it holds, with this tab's own edits since
     // `base` laid on top — then both sides get the result.
     const unsubLoaded = useLiveblocksStore.subscribe(
@@ -95,18 +137,37 @@ export function LiveblocksBridge({ canWrite = true }: LiveblocksBridgeProps) {
         const room = useLiveblocksStore.getState();
         const editor = useEditorStore.getState();
         const theirs = { nodes: room.nodes, edges: room.edges };
-        const merged = canWrite ? mergeOnJoin(base, { nodes: editor.nodes, edges: editor.edges }, theirs) : theirs;
+        const mine = { nodes: editor.nodes, edges: editor.edges };
+        // The map was saved since the room's copy, by a tab that wasn't in the room: the
+        // saved copy is the map (and this tab's edits while it loaded go with it). Not
+        // decided by who else is here: a newcomer only learns that after the room's copy
+        // has arrived. A writer still here holds a copy older than what was saved — their
+        // next save meets the saved map's version check (409), as any such clash does.
+        const roomBehind = canWrite && roomIsBehind(room.savedAt, editor.lastSyncedUpdatedAt);
+        const merged = !canWrite ? theirs : roomBehind ? mine : mergeOnJoin(base, mine, theirs);
         synced(merged);
         if (!sameContent(merged, editor)) editor.applyRemoteContent(merged.nodes, merged.edges);
         // (A view-only visitor's `merged` is the room's own copy: never written back.)
         if (!sameContent(merged, theirs)) room.setContent(merged.nodes, merged.edges);
+
+        // The title: renamed here while it loaded → this tab's; else the room's (it's
+        // the live one; an older room may not hold one yet → this tab's).
+        const renamedHere = canWrite && (roomBehind || editor.title !== baseTitle);
+        const title = renamedHere || !room.title ? editor.title : room.title;
+        baseTitle = title;
+        if (title !== editor.title) editor.applyRemoteTitle(title);
+        if (canWrite && title !== room.title) room.setTitle(title);
+        if (roomBehind) room.setSavedAt(editor.lastSyncedUpdatedAt!);
       },
     );
 
     return () => {
       unsubEditor?.();
       unsubLiveblocks();
+      unsubEditorTitle?.();
+      unsubRoomTitle();
       unsubLoaded();
+      unsubSaved?.();
     };
   }, [canWrite]);
 

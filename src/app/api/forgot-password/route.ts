@@ -2,13 +2,13 @@ import type { NextRequest } from "next/server";
 
 import { prisma } from "@/lib/prisma";
 import { forgotPasswordSchema } from "@/lib/validations/auth";
-import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { rateLimit } from "@/lib/rate-limit";
 import { createPasswordResetToken } from "@/lib/password-reset";
 import { sendPasswordResetEmail, isEmailConfigured } from "@/lib/email";
 
-export async function POST(request: NextRequest) {
+export const POST = withKnownErrors(async function POST(request: NextRequest) {
   const ip = request.headers.get("x-forwarded-for") ?? "unknown";
   if (!rateLimit(`forgot-password:${ip}`, 10, 15 * 60 * 1000)) {
     return jsonError("Too many attempts. Please try again later.", 429);
@@ -49,4 +49,4 @@ export async function POST(request: NextRequest) {
   // Always the same response whether or not the account exists (or the per-email
   // limit just tripped) — this endpoint must never reveal which emails are registered.
   return jsonOk({ ok: true, ...(devResetUrl ? { devResetUrl } : {}) });
-}
+});

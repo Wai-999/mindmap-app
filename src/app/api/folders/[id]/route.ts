@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { renameFolderSchema } from "@/lib/validations/organization";
 
@@ -10,7 +10,10 @@ interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Folder not found" };
+
+export const PATCH = withKnownErrors(async function PATCH(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -30,11 +33,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     select: { id: true, name: true },
   });
   return jsonOk({ folder: updated });
-}
+}, known);
 
 // Mindmaps inside are unfiled (folderId -> null), not deleted, via the schema's
 // onDelete: SetNull.
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export const DELETE = withKnownErrors(async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -44,4 +47,4 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   await prisma.folder.delete({ where: { id } });
   return jsonOk({ id });
-}
+}, known);

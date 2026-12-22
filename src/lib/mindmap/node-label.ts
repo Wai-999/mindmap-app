@@ -6,6 +6,7 @@ export function displayLabel(node: Pick<MindmapNode, "data">): string {
   if (text) return text;
   if (node.data.imageOnly) return "Image";
   if (node.data.fileOnly) return "File";
+  if (node.data.frame) return "Frame";
   return "Untitled";
 }
 

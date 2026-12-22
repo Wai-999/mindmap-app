@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useLiveblocksStore } from "@/store/liveblocks-store";
+import { colorOf } from "@/lib/liveblocks/collaborator";
 
 export interface RemoteSelector {
   color: string;
@@ -27,7 +28,7 @@ export function useRemoteSelectors(nodeId: string): RemoteSelector[] {
     useShallow((s) =>
       s.liveblocks.others
         .filter((other) => other.presence.selectedNodeId === nodeId)
-        .map((other) => other.presence.color),
+        .map((other) => colorOf(other)),
     ),
   );
   const names = useLiveblocksStore(

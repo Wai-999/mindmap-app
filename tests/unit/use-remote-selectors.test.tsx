@@ -2,8 +2,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { renderHook, cleanup } from "@testing-library/react";
 
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
+import { collaboratorColor } from "@/lib/liveblocks/collaborator";
 
 interface FakeOther {
+  id?: string;
   presence: { selectedNodeId: string | null; color: string; name: string };
 }
 
@@ -48,6 +50,13 @@ describe("useRemoteSelectors (stable output for React's render-consistency check
     ]);
     const { result } = renderHook(() => useRemoteSelectors("root"));
     expect(result.current).toEqual([{ color: "#ff0000", name: "Ada" }]);
+  });
+
+  // 3w-4: the ring is in the person's own colour — from their id, the same in every tab.
+  it("the ring's colour comes from the collaborator's id, not the colour their tab picked", () => {
+    setOthers([{ id: "u-ada", presence: { selectedNodeId: "root", color: "#ff0000", name: "Ada" } }]);
+    const { result } = renderHook(() => useRemoteSelectors("root"));
+    expect(result.current).toEqual([{ color: collaboratorColor("u-ada"), name: "Ada" }]);
   });
 
   it("keeps the same array reference across re-renders when nothing relevant changed", () => {

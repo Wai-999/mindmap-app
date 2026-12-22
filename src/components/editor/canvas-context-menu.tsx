@@ -5,6 +5,7 @@ import { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
 import {
   AlignStartVertical,
+  BringToFront,
   CirclePlus,
   ClipboardPaste,
   Copy,
@@ -13,11 +14,15 @@ import {
   GitBranch,
   Info,
   Link2,
+  Lock,
+  LockOpen,
   Maximize,
   Paintbrush,
   PaintRoller,
+  Pencil,
   Plus,
   Scissors,
+  SendToBack,
   Spline,
   SquareDashedMousePointer,
   StickyNote,
@@ -57,6 +62,8 @@ import { deleteNodesOnlyWithUndo, deleteNodeWithUndo, deleteSelectedWithUndo } f
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { motionMs } from "@/lib/motion";
+import { bringToFront, isLocked, sendToBack } from "@/lib/mindmap/layers";
+import { isFrame } from "@/lib/mindmap/frames";
 
 // Right-click menus on the canvas (2b-4): an idea, a selection of several, or empty
 // canvas. Every entry is an action the app already has (toolbar, idea menu, keys),
@@ -170,11 +177,21 @@ function Shortcut({ children }: { children: ReactNode }) {
   return <ContextMenuShortcut>{children}</ContextMenuShortcut>;
 }
 
-function ClipboardItems({ endpoint, readOnly, paste }: { endpoint: string | undefined; readOnly: boolean; paste: boolean }) {
+function ClipboardItems({
+  endpoint,
+  readOnly,
+  paste,
+  cut = true,
+}: {
+  endpoint: string | undefined;
+  readOnly: boolean;
+  paste: boolean;
+  cut?: boolean;
+}) {
   const mod = modKeyLabel();
   return (
     <>
-      {!readOnly && (
+      {!readOnly && cut && (
         <ContextMenuItem onSelect={() => clipboardFromMenu("cut")}>
           <Scissors /> Cut <Shortcut>{mod}X</Shortcut>
         </ContextMenuItem>
@@ -215,14 +232,99 @@ function StyleItems({ copy }: { copy: boolean }) {
   );
 }
 
+// Lock and layers (3-1), for the idea or the selection under the pointer. Bring to
+// front / Send to back show greyed when the ideas already are.
+function LockAndLayerItems({ ids }: { ids: string[] }) {
+  const allLocked = useEditorStore((s) => {
+    const chosen = new Set(ids);
+    const nodes = s.nodes.filter((n) => chosen.has(n.id));
+    return nodes.length > 0 && nodes.every(isLocked);
+  });
+  const canFront = useEditorStore((s) => bringToFront(s.nodes, ids) !== null);
+  const canBack = useEditorStore((s) => sendToBack(s.nodes, ids) !== null);
+  const store = useEditorStore.getState;
+  return (
+    <>
+      <ContextMenuSeparator />
+      <ContextMenuItem onSelect={() => store().setLocked(ids, !allLocked)}>
+        {allLocked ? (
+          <>
+            <LockOpen /> Unlock
+          </>
+        ) : (
+          <>
+            <Lock /> Lock
+          </>
+        )}
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!canFront} onSelect={() => store().bringToFront(ids)}>
+        <BringToFront /> Bring to front
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!canBack} onSelect={() => store().sendToBack(ids)}>
+        <SendToBack /> Send to back
+      </ContextMenuItem>
+    </>
+  );
+}
+
+// A frame's menu (3-3): it's a region, not an idea — no branches, lines, layers or
+// details; deleting it leaves the ideas in it where they are.
+function FrameItems({ id, endpoint }: { id: string; endpoint: string | undefined }) {
+  const node = useEditorStore((s) => s.nodes.find((n) => n.id === id));
+  const readOnly = useEditorStore((s) => s.readOnly);
+  if (!node) return null;
+  const store = useEditorStore.getState;
+  const locked = isLocked(node);
+  return (
+    <>
+      <ContextMenuLabel>{shortLabel(node, 32)}</ContextMenuLabel>
+      {!readOnly && (
+        <ContextMenuItem onSelect={() => store().setEditingNode(id)}>
+          <Pencil /> Rename <Shortcut>F2</Shortcut>
+        </ContextMenuItem>
+      )}
+      <ContextMenuSeparator />
+      <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste={false} cut={!locked} />
+      {!readOnly && <StyleItems copy />}
+      {!readOnly && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => store().setLocked([id], !locked)}>
+            {locked ? (
+              <>
+                <LockOpen /> Unlock
+              </>
+            ) : (
+              <>
+                <Lock /> Lock
+              </>
+            )}
+          </ContextMenuItem>
+        </>
+      )}
+      {!readOnly && !locked && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onSelect={() => deleteNodeWithUndo(id)}>
+            <Trash2 /> Delete frame <Shortcut>Del</Shortcut>
+          </ContextMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
 function IdeaItems({ id, endpoint }: { id: string; endpoint: string | undefined }) {
   const node = useEditorStore((s) => s.nodes.find((n) => n.id === id));
   const readOnly = useEditorStore((s) => s.readOnly);
   const hasParent = useEditorStore((s) => s.edges.some((e) => e.target === id && isHierarchyEdge(e)));
   const hasChildren = useEditorStore((s) => s.edges.some((e) => e.source === id && isHierarchyEdge(e)));
   if (!node) return null;
+  if (isFrame(node)) return <FrameItems id={id} endpoint={endpoint} />;
   const store = useEditorStore.getState;
   const mod = modKeyLabel();
+  // A locked idea can't be resized or deleted: those entries wait until it's unlocked.
+  const locked = isLocked(node);
 
   return (
     <>
@@ -255,19 +357,20 @@ function IdeaItems({ id, endpoint }: { id: string; endpoint: string | undefined 
           <Unlink /> Detach from parent
         </ContextMenuItem>
       )}
-      {!readOnly && canFitToText(node) && (
+      {!readOnly && !locked && canFitToText(node) && (
         <ContextMenuItem onSelect={() => store().fitNodeToText(id)}>
           <Shrink /> Fit to text
         </ContextMenuItem>
       )}
       <ContextMenuSeparator />
-      <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste />
+      <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste cut={!locked} />
       {!readOnly && <StyleItems copy />}
+      {!readOnly && <LockAndLayerItems ids={[id]} />}
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={() => store().setInspectorNode(id)}>
         <Info /> Details
       </ContextMenuItem>
-      {!readOnly && (
+      {!readOnly && !locked && (
         <>
           <ContextMenuSeparator />
           <ContextMenuItem variant="destructive" onSelect={() => deleteNodeWithUndo(id)}>
@@ -286,6 +389,7 @@ function IdeaItems({ id, endpoint }: { id: string; endpoint: string | undefined 
 
 function SelectionItems({ count, endpoint }: { count: number; endpoint: string | undefined }) {
   const readOnly = useEditorStore((s) => s.readOnly);
+  const selectedIds = useEditorStore((s) => s.selectedNodeIds);
   return (
     <>
       <ContextMenuLabel>{count} ideas selected</ContextMenuLabel>
@@ -297,6 +401,7 @@ function SelectionItems({ count, endpoint }: { count: number; endpoint: string |
       {!readOnly && <ArrangeSubmenu />}
       <ClipboardItems endpoint={endpoint} readOnly={readOnly} paste={false} />
       {!readOnly && <StyleItems copy={false} />}
+      {!readOnly && <LockAndLayerItems ids={selectedIds} />}
       {!readOnly && (
         <>
           <ContextMenuSeparator />

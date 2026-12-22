@@ -127,7 +127,7 @@ function textMenuTemplate(params) {
  * the backup items and Help ▸ Keyboard Shortcuts. `actions` holds the click
  * handlers: newMap, backUpNow, showBackups, openDataFolder, keyboardShortcuts.
  */
-function appMenuTemplate(platform, actions) {
+function appMenuTemplate(platform, actions, { automaticUpdates = true } = {}) {
   const mac = platform === "darwin";
   return [
     ...(mac ? [{ role: "appMenu" }] : []),
@@ -169,7 +169,22 @@ function appMenuTemplate(platform, actions) {
     },
     { role: "viewMenu" },
     { role: "windowMenu" },
-    { role: "help", submenu: [{ label: "Keyboard Shortcuts", click: actions.keyboardShortcuts }] },
+    {
+      role: "help",
+      submenu: [
+        { label: "Keyboard Shortcuts", click: actions.keyboardShortcuts },
+        { type: "separator" },
+        // 3-2: the update check — asked for now, and whether it happens by itself
+        // once a day (the only switch for it: no settings screen).
+        { label: "Check for Updates…", click: actions.checkForUpdates },
+        {
+          label: "Check for Updates Automatically",
+          type: "checkbox",
+          checked: automaticUpdates,
+          click: (item) => actions.setAutomaticUpdates(item.checked),
+        },
+      ],
+    },
   ];
 }
 

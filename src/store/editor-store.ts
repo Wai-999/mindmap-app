@@ -15,12 +15,24 @@ import {
   MAX_MAP_NODES,
   type ClipboardPayload,
 } from "@/lib/mindmap/clipboard";
-import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
+import {
+  pickChildSide,
+  countChildrenOnSide,
+  settledBranches,
+  sideOf,
+  stackKey,
+  withoutBranch,
+  type BranchSide,
+  type RootRegion,
+} from "@/lib/mindmap/branch-side";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { getNodeSize } from "@/lib/mindmap/node-size";
-import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
+import { getTreeLayoutModes, getVerticalBranches, type VerticalSide } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
+import { bringToFront, isLocked, keepLockedInPlace, planRemoval, sendToBack } from "@/lib/mindmap/layers";
+import { FRAME_DEFAULT_SIZE, FRAME_MAX_SIDE, frameAround, isFrame } from "@/lib/mindmap/frames";
+
 import { connectionBlocker, planSelectedConnections, type ConnectionBlocker } from "@/lib/mindmap/connections";
 import {
   DEFAULT_NODE_HEIGHT as NEW_CARD_HEIGHT,
@@ -36,6 +48,7 @@ import {
   canReparent,
   linkBranchOptions,
   nextChildSlot,
+  childFlow,
   promoteChildrenEdges,
   reparentEdges,
 } from "@/lib/mindmap/structure";
@@ -151,6 +164,11 @@ interface EditorState {
   // `undoable: false` is for restoring a title that isn't a user edit (crash recovery).
   setTitle: (title: string, options?: { undoable?: boolean }) => void;
   updateNodeLabel: (id: string, label: string) => void;
+  /**
+   * Several ideas' labels at once, as one step to undo (3z: text converted from Zawgyi).
+   * Ideas gone, or already reading so, are skipped; returns how many changed.
+   */
+  relabelNodes: (labels: Record<string, string>) => number;
   updateNodeColor: (id: string, color: string) => void;
   updateNodeShape: (id: string, shape: MindmapNodeData["shape"]) => void;
   updateNodeSize: (id: string, size: MindmapNodeData["size"]) => void;
@@ -179,7 +197,7 @@ interface EditorState {
   // undo step. Color applies to every selected node; delete removes each node with its
   // subtree.
   updateSelectedNodesColor: (color: string) => void;
-  deleteSelectedNodes: () => void;
+  deleteSelectedNodes: () => DeleteResult;
 
   // `at` overrides the usual computed offset-from-parent position — used when a
   // child is spawned by dragging a connection out to empty canvas, so it lands where
@@ -194,10 +212,19 @@ interface EditorState {
   addSiblingNode: (nodeId: string) => string | null;
   // The four directional arrow buttons shown on a selected node. Left/right forces a
   // hierarchy child onto that explicit side (overriding the usual auto-placement).
-  // Up/down has no tree-layout equivalent (the LR algorithm doesn't branch
-  // vertically), so those create a link connection instead — still visually "in that
-  // direction," just not part of the structural tree.
-  addDirectionalNode: (nodeId: string, direction: "up" | "down" | "left" | "right") => string | null;
+  // Up/down on an idea card: a sibling above/below; on a main idea reading left-right,
+  // a vertical branch growing up/down (3-4) — or with `inStack` (⇧⌘↑/↓), a first/last
+  // child in its list, as before 3-4. Other kinds: a linked note in that direction.
+  addDirectionalNode: (
+    nodeId: string,
+    direction: "up" | "down" | "left" | "right",
+    options?: { inStack?: boolean },
+  ) => string | null;
+  // After a drag (3-4): each main idea's child that was dragged into a different
+  // region around its main idea (rootRegions at the drag's start) becomes that kind of
+  // branch — above or below: a vertical branch; beside: a side branch. Part of the
+  // drag's undo step.
+  settleBranches: (startRegions: Record<string, RootRegion>) => void;
   // A new idea card right before/after refId among its parent's children (null for a
   // root, which has no siblings): one undo step, selected and in edit mode.
   insertSibling: (refId: string, where: "before" | "after") => string | null;
@@ -247,6 +274,9 @@ interface EditorState {
   // A standalone shape (Insert ▸ Shapes): a parentless idea in that shape, centred
   // on the point, selected and ready to type into. "rounded" is the plain card.
   addShapeNode: (shape: NodeShape, at?: { x: number; y: number }) => string | null;
+  // Insert ▸ Frame / ⌘⌥G (3-3): a frame around the selected ideas, or an empty one
+  // centred on `at` when nothing is selected — its title open for typing.
+  addFrame: (at?: { x: number; y: number }) => string | null;
   removeLinkEdge: (edgeId: string) => void;
   // Changes how a link looks (2b-1): its label, arrowheads, solid/dashed line,
   // colour. A key set to undefined (or an empty label) goes back to the default.
@@ -256,10 +286,10 @@ interface EditorState {
   // node) — never applies to hierarchy edges, which only change via the structural
   // actions above.
   reconnectLinkEdge: (edgeId: string, newSource: string, newTarget: string) => void;
-  deleteNodeAndSubtree: (nodeId: string) => void;
+  deleteNodeAndSubtree: (nodeId: string) => DeleteResult;
   // Delete just these ideas; each one's children move up to its parent (or become
   // primary ideas). One undo step.
-  deleteNodesOnly: (nodeIds: string[]) => void;
+  deleteNodesOnly: (nodeIds: string[]) => DeleteResult;
   // Make `id` a child of `newParentId` — its whole branch moves to the parent's next
   // child slot — or, with null, a primary idea where it is. Refuses loops and no-ops
   // (returns false). One undo step, or none `withinDrag` (the drag already made one).
@@ -304,6 +334,11 @@ interface EditorState {
   // one undo step; each moved idea's branch goes along. False when nothing moved.
   alignSelected: (to: AlignTo) => boolean;
   distributeSelected: (axis: DistributeAxis) => boolean;
+  // Lock and layers (3-1). Each is one undo step. setLocked returns how many changed;
+  // bringToFront/sendToBack false when the ideas already are (see lib/mindmap/layers).
+  setLocked: (ids: string[], locked: boolean) => number;
+  bringToFront: (ids: string[]) => boolean;
+  sendToBack: (ids: string[]) => boolean;
   // Wholesale swap for import — unlike loadMindmap, this is a real edit: it commits
   // history (so import is one Undo away) and marks the canvas dirty for autosave,
   // rather than treating the new content as "just synced from the server."
@@ -319,7 +354,13 @@ interface EditorState {
   // cleared outright rather than leaving stale entries that look undoable but aren't
   // actually safe to restore — the very next local edit commits a fresh baseline that
   // already includes this remote content, and undo works normally again from there.
+  // A view-only visitor gets collaborators' edits live too (3w-2) — shown, but never
+  // theirs to undo or save: no history, revision or dirty.
   applyRemoteContent: (nodes: MindmapNode[], edges: MindmapEdge[]) => void;
+  // A collaborator's rename (3w-2), same rules as applyRemoteContent: not undoable here,
+  // and it clears this tab's undo (every entry holds the old title); saved by whichever
+  // tab saves; for a view-only visitor, only shown.
+  applyRemoteTitle: (title: string) => void;
 
   undo: () => void;
   redo: () => void;
@@ -434,10 +475,11 @@ function planSiblingInsert(
   const axis = stackAxis(nodes, edges, refId);
   const newSize = axis === "y" ? NEW_CARD_HEIGHT : NEW_CARD_WIDTH;
   const refStart = ref.position[axis];
-  const side = sideOf(ref, parent);
+  const vertical = getVerticalBranches(nodes, edges);
+  const ownStack = stackKey(vertical, ref, parent, axis);
   const stack = getChildIds(edges, parentId)
     .map((id) => nodes.find((n) => n.id === id))
-    .filter((n): n is MindmapNode => !!n && (axis === "x" || sideOf(n, parent) === side));
+    .filter((n): n is MindmapNode => !!n && stackKey(vertical, n, parent, axis) === ownStack);
 
   let insertAt: number;
   let laterIds: string[];
@@ -460,7 +502,12 @@ function planSiblingInsert(
     id,
     type: "mindmapNode",
     position: axis === "y" ? { x: ref.position.x, y: insertAt } : { x: insertAt, y: ref.position.y },
-    data: { label: "", color: resolveNewNodeColor(nodes, edges, parentId) },
+    data: {
+      label: "",
+      color: resolveNewNodeColor(nodes, edges, parentId),
+      // Next to a vertical branch (3-4): another one, in the same row.
+      ...(ref.data.branch && vertical.has(refId) ? { branch: ref.data.branch } : {}),
+    },
   };
   const newEdge: MindmapEdge = { id: generateEdgeId(parentId, id), type: "mindmapEdge", source: parentId, target: id };
 
@@ -489,7 +536,10 @@ function planRootEndChild(
   if (!root) return null;
 
   const axis = stackAxis(nodes, edges, rootId);
+  // Its list is its side branches: vertical ones (3-4) are rows of their own.
+  const vertical = getVerticalBranches(nodes, edges);
   const children = getChildIds(edges, rootId)
+    .filter((id) => !vertical.has(id))
     .map((id) => nodes.find((n) => n.id === id))
     .filter((n): n is MindmapNode => !!n);
   // "First/last" is read off the stack the user can see: when every branch is on one
@@ -533,6 +583,68 @@ function planRootEndChild(
   return { nodes: [...nodes, newNode], edges: nextEdges, id };
 }
 
+// Gap between a main idea and its first vertical branch (Tidy's own generation gap is
+// larger; Tidy evens it out).
+const VERTICAL_BRANCH_GAP = 80;
+// Between neighbours in a row of vertical branches (Tidy's sibling gap).
+const VERTICAL_ROW_GAP = 46;
+
+/**
+ * Up/down on a main idea reading left-right (3-4): a new vertical branch, growing up or
+ * down from it — centred over/under the main idea when it's the first that way, else
+ * at the end of that row (past the whole branches already there), lined up on the side
+ * facing the main idea. Listed after the main idea's other children.
+ */
+function planVerticalBranch(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  rootId: string,
+  side: VerticalSide,
+): Insertion | null {
+  const root = nodes.find((n) => n.id === rootId);
+  if (!root) return null;
+  const vertical = getVerticalBranches(nodes, edges);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const row = getChildIds(edges, rootId)
+    .filter((id) => vertical.get(id) === side)
+    .map((id) => byId.get(id))
+    .filter((n): n is MindmapNode => !!n);
+  const r = getNodeSize(root);
+
+  let position: { x: number; y: number };
+  if (row.length === 0) {
+    position = {
+      x: root.position.x + (r.width - NEW_CARD_WIDTH) / 2,
+      y: side === "up" ? root.position.y - VERTICAL_BRANCH_GAP - NEW_CARD_HEIGHT : root.position.y + r.height + VERTICAL_BRANCH_GAP,
+    };
+  } else {
+    const far = Math.max(
+      ...row
+        .flatMap((n) => getSubtreeIds(edges, n.id))
+        .map((id) => byId.get(id))
+        .filter((n): n is MindmapNode => !!n)
+        .map((n) => n.position.x + getNodeSize(n).width),
+    );
+    position = {
+      x: far + VERTICAL_ROW_GAP,
+      y:
+        side === "up"
+          ? Math.max(...row.map((n) => n.position.y + getNodeSize(n).height)) - NEW_CARD_HEIGHT
+          : Math.min(...row.map((n) => n.position.y)),
+    };
+  }
+
+  const id = generateNodeId();
+  const newNode: MindmapNode = {
+    id,
+    type: "mindmapNode",
+    position,
+    data: { label: "", color: resolveNewNodeColor(nodes, edges, rootId), branch: side },
+  };
+  const newEdge: MindmapEdge = { id: generateEdgeId(rootId, id), type: "mindmapEdge", source: rootId, target: id };
+  return { nodes: [...nodes, newNode], edges: [...edges, newEdge], id };
+}
+
 // Text boxes, stickies, images and files keep their original up/down behaviour (a
 // linked note in that direction); only idea cards treat up/down as tree structure.
 function isIdeaCard(node: MindmapNode): boolean {
@@ -545,6 +657,13 @@ function isIdeaCard(node: MindmapNode): boolean {
 export type PasteResult =
   | { ok: true; topIds: string[]; idMap: Map<string, string>; parentId: string | null; files: { attachmentId: string; nodeId: string }[] }
   | { ok: false; reason: "read-only" | "nothing" | "too-many" };
+
+/** What a delete did: the chosen ideas that went, and locked ideas that stayed (3-1). */
+export interface DeleteResult {
+  removed: number;
+  kept: number;
+}
+const NOTHING_DELETED: DeleteResult = { removed: 0, kept: 0 };
 
 const DUPLICATE_GAP = 40;
 const PASTE_NUDGE = 24;
@@ -597,19 +716,52 @@ function applyHistorySnapshot(
 
 // Arrange (2b-10): the selected ideas that are showing move where `plan` puts them,
 // their branches along with them, as one undo step (applyLayout).
+// Bring to front / Send to back (3-1): the new layers as one undo step.
+function setLayers(layers: Record<string, number> | null): boolean {
+  const state = useEditorStore.getState();
+  if (state.readOnly || !layers) return false;
+  commitHistory(state.nodes, state.edges);
+  useEditorStore.setState((s) => ({
+    nodes: s.nodes.map((n) => (n.id in layers ? { ...n, zIndex: layers[n.id] } : n)),
+    dirty: true,
+    revision: s.revision + 1,
+  }));
+  return true;
+}
+
 function arrangeSelected(plan: (nodes: MindmapNode[], ids: string[]) => Positions): boolean {
   const { nodes, edges, selectedNodeIds, readOnly, applyLayout } = useEditorStore.getState();
   if (readOnly) return false;
   const hidden = getHiddenIds(nodes, edges);
-  const ids = selectedNodeIds.filter((id) => !hidden.has(id));
-  const moved = plan(nodes, ids);
+  // Frames (3-3) are left out: a frame lined up with ideas would leave what's in it.
+  const frames = new Set(nodes.filter(isFrame).map((n) => n.id));
+  const ids = selectedNodeIds.filter((id) => !hidden.has(id) && !frames.has(id));
+  const locked = new Set(nodes.filter(isLocked).map((n) => n.id));
+  // A locked idea still counts for where the others line up — it just doesn't move.
+  const moved = Object.fromEntries(Object.entries(plan(nodes, ids)).filter(([id]) => !locked.has(id)));
   if (Object.keys(moved).length === 0) return false;
   applyLayout(withBranches(nodes, edges, ids, moved));
   return true;
 }
 
+// 3-1: a locked idea keeps its place and size whatever an edit does around it. Every
+// action's `set` goes through this; only those that swap the whole content (load,
+// undo/redo, import, a collaborator's edit) write with `rawSet`.
+type EditorSet = (partial: Partial<EditorState> | ((state: EditorState) => Partial<EditorState>)) => void;
+function lockGuard(rawSet: (fn: (state: EditorState) => Partial<EditorState>) => void): EditorSet {
+  return (partial) =>
+    rawSet((state) => {
+      const next = typeof partial === "function" ? partial(state) : partial;
+      if (!next.nodes || next.nodes === state.nodes) return next;
+      const nodes = keepLockedInPlace(state.nodes, next.nodes);
+      return nodes === next.nodes ? next : { ...next, nodes };
+    });
+}
+
 export const useEditorStore = create<EditorState>()(
-  subscribeWithSelector((set, get) => ({
+  subscribeWithSelector((rawSet, get) => {
+    const set = lockGuard(rawSet);
+    return {
     mindmapId: null,
     title: "Untitled Mindmap",
     nodes: [],
@@ -633,7 +785,7 @@ export const useEditorStore = create<EditorState>()(
 
     loadMindmap: ({ id, title, nodes, edges, updatedAt, readOnly = false }) => {
       useHistoryStore.getState().reset();
-      set({
+      rawSet({
         mindmapId: id,
         title,
         nodes,
@@ -714,7 +866,7 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return;
       const target = state.nodes.find((n) => n.id === id);
       const next = clampFontSize(fontSize);
-      if (!target || target.data.fontSize === next) return;
+      if (!target || isLocked(target) || target.data.fontSize === next) return;
       set((s) => ({
         nodes: s.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, fontSize: next } } : n)),
         dirty: true,
@@ -726,7 +878,7 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return false;
       const target = state.nodes.find((n) => n.id === id);
-      if (!target || !canFitToText(target)) return false;
+      if (!target || isLocked(target) || !canFitToText(target)) return false;
       commitHistory(state.nodes, state.edges);
       set((s) => ({
         nodes: s.nodes.map((n) => {
@@ -760,7 +912,8 @@ export const useEditorStore = create<EditorState>()(
 
     startConnecting: (fromId) => {
       const state = get();
-      if (state.readOnly || !state.nodes.some((n) => n.id === fromId)) return false;
+      // A frame (3-3) has no lines.
+      if (state.readOnly || !state.nodes.some((n) => n.id === fromId && !isFrame(n))) return false;
       set({ connectFromId: fromId });
       return true;
     },
@@ -850,6 +1003,23 @@ export const useEditorStore = create<EditorState>()(
         dirty: true,
         revision: s.revision + 1,
       }));
+    },
+
+    relabelNodes: (labels) => {
+      const state = get();
+      if (state.readOnly) return 0;
+      const changing = state.nodes.filter((n) => n.id in labels && n.data.label !== labels[n.id]);
+      if (changing.length === 0) return 0;
+
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: s.nodes.map((n) =>
+          n.id in labels && n.data.label !== labels[n.id] ? { ...n, data: { ...n.data, label: labels[n.id] } } : n,
+        ),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return changing.length;
     },
 
     updateNodeColor: (id, color) => get().updateNodeStyle(id, { color }),
@@ -986,7 +1156,8 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return null;
       const parent = state.nodes.find((n) => n.id === parentId);
-      if (!parent) return null;
+      // A frame (3-3) never has a branch.
+      if (!parent || isFrame(parent)) return null;
 
       commitHistory(state.nodes, state.edges);
 
@@ -1000,20 +1171,26 @@ export const useEditorStore = create<EditorState>()(
         ? sideOf({ position: at }, parent)
         : (forcedSide ?? pickChildSide(state.nodes, state.edges, parentId));
       const siblingsOnSameSide = countChildrenOnSide(state.nodes, state.edges, parentId, side);
+      // Inside a vertical branch (3-4) a new child goes on growing up or down — next in
+      // the row past its parent's other children; a "+" beside it still goes beside.
+      const vertical = getVerticalBranches(state.nodes, state.edges).get(parentId);
       const id = generateNodeId();
       const newNode: MindmapNode = {
         id,
         type: "mindmapNode",
-        position:
-          at ??
-          (forcedSide && facesOwnParent(state.nodes, state.edges, parent, forcedSide)
-            ? positionBelow(state.nodes, state.edges, parent)
-            : computeChildPosition(parent, side, siblingsOnSameSide)),
+        position: { x: 0, y: 0 },
         data: {
           label: "",
           color: resolveNewNodeColor(state.nodes, state.edges, parentId),
         },
       };
+      newNode.position =
+        at ??
+        (vertical && !forcedSide
+          ? nextChildSlot([...state.nodes, newNode], state.edges, parentId, id, side, vertical)
+          : forcedSide && !vertical && facesOwnParent(state.nodes, state.edges, parent, forcedSide)
+            ? positionBelow(state.nodes, state.edges, parent)
+            : computeChildPosition(parent, side, siblingsOnSameSide));
       const newEdge: MindmapEdge = {
         id: generateEdgeId(parentId, id),
         type: "mindmapEdge",
@@ -1036,6 +1213,8 @@ export const useEditorStore = create<EditorState>()(
 
     addSiblingNode: (nodeId) => {
       const state = get();
+      // Enter on a frame renames it instead (the keyboard falls back to editing).
+      if (isFrame(state.nodes.find((n) => n.id === nodeId))) return null;
       const parentId = getParentId(state.edges, nodeId);
       if (!parentId) return get().addRootNode(undefined, { afterId: nodeId });
       if (!state.nodes.some((n) => n.id === nodeId)) return get().addChildNode(parentId);
@@ -1047,7 +1226,7 @@ export const useEditorStore = create<EditorState>()(
 
     insertSibling: (refId, where) => {
       const state = get();
-      if (state.readOnly) return null;
+      if (state.readOnly || isFrame(state.nodes.find((n) => n.id === refId))) return null;
       const plan = planSiblingInsert(state.nodes, state.edges, refId, where);
       if (!plan) return null;
       commitHistory(state.nodes, state.edges);
@@ -1107,7 +1286,8 @@ export const useEditorStore = create<EditorState>()(
     connectSelectedNodes: () => {
       const state = get();
       if (state.readOnly) return 0;
-      const present = new Set(state.nodes.map((n) => n.id));
+      // Frames (3-3) have no lines: the ideas chosen with them are still joined.
+      const present = new Set(state.nodes.filter((n) => !isFrame(n)).map((n) => n.id));
       const pairs = planSelectedConnections(
         state.edges,
         state.selectedNodeIds.filter((id) => present.has(id)),
@@ -1135,7 +1315,7 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return null;
       const fromNode = state.nodes.find((n) => n.id === fromNodeId);
-      if (!fromNode) return null;
+      if (!fromNode || isFrame(fromNode)) return null;
 
       commitHistory(state.nodes, state.edges);
 
@@ -1170,11 +1350,11 @@ export const useEditorStore = create<EditorState>()(
       return id;
     },
 
-    addDirectionalNode: (nodeId, direction) => {
+    addDirectionalNode: (nodeId, direction, options) => {
       const state = get();
       if (state.readOnly) return null;
       const node = state.nodes.find((n) => n.id === nodeId);
-      if (!node) return null;
+      if (!node || isFrame(node)) return null;
 
       if (direction === "left" || direction === "right") {
         // Reuses addChildNode's own side-aware placement/stacking, just forcing the
@@ -1184,11 +1364,16 @@ export const useEditorStore = create<EditorState>()(
       }
 
       // Idea cards: up/down are structure. On a branch node, a sibling right above /
-      // below it; on a root (no siblings), a first / last child.
+      // below it. On a main idea reading left-right, a vertical branch growing that
+      // way (3-4); with inStack (⇧⌘↑/↓), or in a top-to-bottom or radial tree, a first /
+      // last child in its list.
       if (isIdeaCard(node)) {
         const where = direction === "up" ? "before" : "after";
         if (getParentId(state.edges, nodeId)) return get().insertSibling(nodeId, where);
-        const plan = planRootEndChild(state.nodes, state.edges, nodeId, direction === "up" ? "first" : "last");
+        const grows = !options?.inStack && getTreeLayoutModes(state.nodes, state.edges).get(nodeId) === "LR";
+        const plan = grows
+          ? planVerticalBranch(state.nodes, state.edges, nodeId, direction)
+          : planRootEndChild(state.nodes, state.edges, nodeId, direction === "up" ? "first" : "last");
         if (!plan) return null;
         commitHistory(state.nodes, state.edges);
         set((s) => ({
@@ -1376,12 +1561,50 @@ export const useEditorStore = create<EditorState>()(
       return id;
     },
 
+    addFrame: (at) => {
+      const state = get();
+      if (state.readOnly) return null;
+      const hidden = getHiddenIds(state.nodes, state.edges);
+      const chosen = new Set(state.selectedNodeIds);
+      const around = state.nodes.filter((n) => chosen.has(n.id) && !hidden.has(n.id));
+      const box =
+        around.length > 0
+          ? frameAround(boundsOf(around))
+          : {
+              ...standalonePosition(state.nodes, at, FRAME_DEFAULT_SIZE.width, FRAME_DEFAULT_SIZE.height),
+              ...FRAME_DEFAULT_SIZE,
+            };
+
+      commitHistory(state.nodes, state.edges);
+      const id = generateNodeId();
+      const frame: MindmapNode = {
+        id,
+        type: "mindmapNode",
+        position: { x: box.x, y: box.y },
+        // Within what a map may hold (10,000 each way).
+        width: Math.min(FRAME_MAX_SIDE, Math.round(box.width)),
+        height: Math.min(FRAME_MAX_SIDE, Math.round(box.height)),
+        data: { label: "", frame: true },
+      };
+      // First in the map: an older build, which draws in map order, puts it under the
+      // ideas instead of over them (this one draws frames under everything anyway).
+      set((s) => ({
+        nodes: [frame, ...s.nodes],
+        selectedNodeId: id,
+        selectedNodeIds: [id],
+        editingNodeId: id,
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return id;
+    },
+
     addLinkEdge: (source, target, sourceHandle, targetHandle) => {
       const state = get();
       if (state.readOnly) return null;
-      if (!state.nodes.some((n) => n.id === source) || !state.nodes.some((n) => n.id === target)) {
-        return null;
-      }
+      // Both ends must be ideas: a frame (3-3) has no lines.
+      const ends = [source, target].map((id) => state.nodes.find((n) => n.id === id));
+      if (ends.some((n) => !n || isFrame(n))) return null;
       // One connection per unordered pair, regardless of kind — a second link between
       // nodes already connected (by hierarchy or an earlier link) would just overlap
       // the existing line with nothing new to show.
@@ -1454,6 +1677,7 @@ export const useEditorStore = create<EditorState>()(
       const state = get();
       if (state.readOnly) return;
       if (newSource === newTarget) return;
+      if ([newSource, newTarget].some((id) => isFrame(state.nodes.find((n) => n.id === id)))) return;
 
       const target = state.edges.find((e) => e.id === edgeId);
       // Same defensive guard as removeLinkEdge — reconnecting is only ever wired up
@@ -1496,11 +1720,13 @@ export const useEditorStore = create<EditorState>()(
 
     deleteNodeAndSubtree: (nodeId) => {
       const state = get();
-      if (state.readOnly) return;
+      if (state.readOnly) return NOTHING_DELETED;
+      // A locked idea stays — chosen, with its branch; inside this branch, on its own.
+      const { remove: idsToRemove, removed, kept } = planRemoval(state.nodes, state.edges, [nodeId], true);
+      if (idsToRemove.size === 0) return { removed: 0, kept };
 
       commitHistory(state.nodes, state.edges);
 
-      const idsToRemove = new Set(getSubtreeIds(state.edges, nodeId));
       const survivingEdgeIds = new Set(
         state.edges
           .filter((e) => !idsToRemove.has(e.source) && !idsToRemove.has(e.target))
@@ -1522,12 +1748,15 @@ export const useEditorStore = create<EditorState>()(
           revision: s.revision + 1,
         };
       });
+      return { removed: removed.length, kept };
     },
 
     deleteNodesOnly: (nodeIds) => {
       const state = get();
-      const ids = new Set(nodeIds.filter((id) => state.nodes.some((n) => n.id === id)));
-      if (state.readOnly || ids.size === 0) return;
+      if (state.readOnly) return NOTHING_DELETED;
+      // Locked ideas stay (3-1).
+      const { remove: ids, kept } = planRemoval(state.nodes, state.edges, nodeIds, false);
+      if (ids.size === 0) return { removed: 0, kept };
       commitHistory(state.nodes, state.edges);
 
       // One at a time, so a deleted idea's children climb past a deleted parent too.
@@ -1550,6 +1779,7 @@ export const useEditorStore = create<EditorState>()(
           revision: s.revision + 1,
         };
       });
+      return { removed: ids.size, kept };
     },
 
     reparentNode: (id, newParentId, options) => {
@@ -1557,19 +1787,23 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return false;
       const node = state.nodes.find((n) => n.id === id);
       if (!node || (newParentId && !state.nodes.some((n) => n.id === newParentId))) return false;
+      // A frame (3-3) is never in the tree, as a child or a parent.
+      if (isFrame(node) || isFrame(state.nodes.find((n) => n.id === newParentId))) return false;
       if (!canReparent(state.edges, id, newParentId)) return false;
       if (!options?.withinDrag) commitHistory(state.nodes, state.edges);
 
       const edges = reparentEdges(state.edges, id, newParentId);
-      let nodes = state.nodes;
+      // Up or down (3-4) was about where it hung; under its new parent it's a side
+      // branch (or follows that parent's row).
+      let nodes = state.nodes.map((n) => (n.id === id && n.data.branch ? { ...n, data: withoutBranch(n.data) } : n));
       if (newParentId) {
-        const topToBottom = getTreeLayoutModes(state.nodes, state.edges).get(newParentId) === "TB";
+        const flow = childFlow(state.nodes, state.edges, newParentId);
         const side = pickChildSide(state.nodes, state.edges, newParentId);
-        const slot = nextChildSlot(state.nodes, edges, newParentId, id, side, topToBottom);
+        const slot = nextChildSlot(nodes, edges, newParentId, id, side, flow);
         const dx = slot.x - node.position.x;
         const dy = slot.y - node.position.y;
         const moving = new Set(getSubtreeIds(edges, id));
-        nodes = state.nodes.map((n) =>
+        nodes = nodes.map((n) =>
           moving.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n,
         );
       }
@@ -1656,6 +1890,22 @@ export const useEditorStore = create<EditorState>()(
       return true;
     },
 
+    settleBranches: (startRegions) => {
+      const state = get();
+      if (state.readOnly) return;
+      const changes = settledBranches(state.nodes, state.edges, startRegions);
+      if (changes.size === 0) return;
+      set((s) => ({
+        nodes: s.nodes.map((n) => {
+          if (!changes.has(n.id)) return n;
+          const branch = changes.get(n.id);
+          return { ...n, data: branch ? { ...n.data, branch } : withoutBranch(n.data) };
+        }),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+    },
+
     moveNodesBy: (start, delta) => {
       if (get().readOnly) return;
       set((s) => ({
@@ -1688,28 +1938,29 @@ export const useEditorStore = create<EditorState>()(
 
     deleteSelectedNodes: () => {
       const state = get();
-      if (state.readOnly || state.selectedNodeIds.length === 0) return;
-
-      commitHistory(state.nodes, state.edges);
+      if (state.readOnly || state.selectedNodeIds.length === 0) return NOTHING_DELETED;
 
       // Union of every selected node's subtree — deleting a parent already removes its
       // children, so overlapping selections collapse to the same removal set cleanly.
-      const idsToRemove = new Set<string>();
-      for (const id of state.selectedNodeIds) {
-        for (const sub of getSubtreeIds(state.edges, id)) idsToRemove.add(sub);
-      }
+      // Locked ideas stay, and stay selected (3-1).
+      const { remove: idsToRemove, removed, kept } = planRemoval(state.nodes, state.edges, state.selectedNodeIds, true);
+      if (idsToRemove.size === 0) return { removed: 0, kept };
 
+      commitHistory(state.nodes, state.edges);
+
+      const remainingSelected = state.selectedNodeIds.filter((id) => !idsToRemove.has(id));
       set((s) => ({
         nodes: s.nodes.filter((n) => !idsToRemove.has(n.id)),
         edges: s.edges.filter((e) => !idsToRemove.has(e.source) && !idsToRemove.has(e.target)),
-        selectedNodeIds: [],
-        selectedNodeId: null,
+        selectedNodeIds: remainingSelected,
+        selectedNodeId: remainingSelected.length > 0 ? remainingSelected[remainingSelected.length - 1] : null,
         editingNodeId: s.editingNodeId && idsToRemove.has(s.editingNodeId) ? null : s.editingNodeId,
         inspectorNodeId: s.inspectorNodeId && idsToRemove.has(s.inspectorNodeId) ? null : s.inspectorNodeId,
         focusedNodeId: s.focusedNodeId && idsToRemove.has(s.focusedNodeId) ? null : s.focusedNodeId,
         dirty: true,
         revision: s.revision + 1,
       }));
+      return { removed: removed.length, kept };
     },
 
     duplicateSubtree: (nodeId) => {
@@ -1786,15 +2037,19 @@ export const useEditorStore = create<EditorState>()(
       commitHistory(state.nodes, state.edges);
 
       const inst = instantiate(payload);
-      let nodes = [...state.nodes, ...inst.nodes];
+      // What was pasted hangs where it lands: a branch copied from above or below its
+      // main idea (3-4) arrives as an ordinary one.
+      const tops = new Set(inst.topIds);
+      const pasted = inst.nodes.map((n) => (tops.has(n.id) && n.data.branch ? { ...n, data: withoutBranch(n.data) } : n));
+      let nodes = [...state.nodes, ...pasted];
       let edges = [...state.edges, ...inst.edges];
       if (parentId) {
         // Each pasted branch becomes the parent's next child, where a new one would go.
-        const topToBottom = getTreeLayoutModes(nodes, edges).get(parentId) === "TB";
+        const flow = childFlow(nodes, edges, parentId);
         for (const top of inst.topIds) {
           const side = pickChildSide(nodes, edges, parentId);
           edges = [...edges, { id: generateEdgeId(parentId, top), type: "mindmapEdge", source: parentId, target: top }];
-          const slot = nextChildSlot(nodes, edges, parentId, top, side, topToBottom);
+          const slot = nextChildSlot(nodes, edges, parentId, top, side, flow);
           const head = nodes.find((n) => n.id === top)!;
           nodes = shiftIds(nodes, new Set(getSubtreeIds(edges, top)), slot.x - head.position.x, slot.y - head.position.y);
         }
@@ -1872,12 +2127,38 @@ export const useEditorStore = create<EditorState>()(
     alignSelected: (to) => arrangeSelected((nodes, ids) => alignPositions(nodes, ids, to)),
     distributeSelected: (axis) => arrangeSelected((nodes, ids) => distributePositions(nodes, ids, axis)),
 
+    setLocked: (ids, locked) => {
+      const state = get();
+      if (state.readOnly) return 0;
+      const chosen = new Set(ids);
+      const changing = state.nodes.filter((n) => chosen.has(n.id) && isLocked(n) !== locked);
+      if (changing.length === 0) return 0;
+      const changingIds = new Set(changing.map((n) => n.id));
+
+      commitHistory(state.nodes, state.edges);
+      set((s) => ({
+        nodes: s.nodes.map((n) => {
+          if (!changingIds.has(n.id)) return n;
+          const data = { ...n.data };
+          if (locked) data.locked = true;
+          else delete data.locked; // unlocked reads as never locked
+          return { ...n, data };
+        }),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
+      return changing.length;
+    },
+
+    bringToFront: (ids) => setLayers(bringToFront(get().nodes, ids)),
+    sendToBack: (ids) => setLayers(sendToBack(get().nodes, ids)),
+
     replaceContent: (nodes, edges, title) => {
       const state = get();
       if (state.readOnly) return;
       commitHistory(state.nodes, state.edges);
 
-      set((s) => ({
+      rawSet((s) => ({
         nodes,
         edges,
         title: title || s.title,
@@ -1895,14 +2176,14 @@ export const useEditorStore = create<EditorState>()(
 
     applyRemoteContent: (nodes, edges) => {
       const state = get();
-      if (state.readOnly) return;
 
       // See the interface comment above — every existing undo/redo entry predates
-      // this content and isn't safe to restore over it anymore.
-      useHistoryStore.getState().reset();
+      // this content and isn't safe to restore over it anymore. (A view-only visitor
+      // has none, and saves nothing.)
+      if (!state.readOnly) useHistoryStore.getState().reset();
 
       const stillExists = (id: string | null) => id !== null && nodes.some((n) => n.id === id);
-      set((s) => {
+      rawSet((s) => {
         const survivingSelected = s.selectedNodeIds.filter((id) => nodes.some((n) => n.id === id));
         return {
           nodes,
@@ -1915,10 +2196,16 @@ export const useEditorStore = create<EditorState>()(
           editingNodeId: stillExists(s.editingNodeId) ? s.editingNodeId : null,
           inspectorNodeId: stillExists(s.inspectorNodeId) ? s.inspectorNodeId : null,
           focusedNodeId: stillExists(s.focusedNodeId) ? s.focusedNodeId : null,
-          dirty: true,
-          revision: s.revision + 1,
+          ...(s.readOnly ? {} : { dirty: true, revision: s.revision + 1 }),
         };
       });
+    },
+
+    applyRemoteTitle: (title) => {
+      const state = get();
+      if (!title || title === state.title) return;
+      if (!state.readOnly) useHistoryStore.getState().reset();
+      set((s) => ({ title, ...(s.readOnly ? {} : { dirty: true, revision: s.revision + 1 }) }));
     },
 
     undo: () => {
@@ -1926,7 +2213,7 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return;
       const restored = useHistoryStore.getState().undo({ nodes: state.nodes, edges: state.edges, title: state.title });
       if (!restored) return;
-      set(applyHistorySnapshot(restored, state));
+      rawSet(applyHistorySnapshot(restored, state));
     },
 
     redo: () => {
@@ -1934,7 +2221,7 @@ export const useEditorStore = create<EditorState>()(
       if (state.readOnly) return;
       const restored = useHistoryStore.getState().redo({ nodes: state.nodes, edges: state.edges, title: state.title });
       if (!restored) return;
-      set(applyHistorySnapshot(restored, state));
+      rawSet(applyHistorySnapshot(restored, state));
     },
 
     setAttachments: (attachments) => set({ attachments }),
@@ -1954,5 +2241,6 @@ export const useEditorStore = create<EditorState>()(
       })),
 
     markSaveError: () => set({ saveStatus: "error" }),
-  })),
+    };
+  }),
 );

@@ -35,14 +35,28 @@ export function inferMode(root: Rect, children: Rect[]): "LR" | "TB" {
   return minLeft <= rootCentreX && rootCentreX <= maxRight ? "TB" : "LR";
 }
 
-const cache = new WeakMap<MindmapNode[], WeakMap<MindmapEdge[], Map<string, TreeLayoutMode>>>();
+/** Which way a vertical branch (3-4) grows from its main idea. */
+export type VerticalSide = "up" | "down";
+
+interface TreeReading {
+  modes: Map<string, TreeLayoutMode>;
+  vertical: Map<string, VerticalSide>;
+}
+
+const cache = new WeakMap<MindmapNode[], WeakMap<MindmapEdge[], TreeReading>>();
 
 /**
- * Every node's tree layout mode (its root's `data.layout`, stamped by Tidy, else
- * inferred). Memoised on the store's (immutable) nodes/edges arrays, so the many edge
- * components reading it during one render share a single O(n + E) pass.
+ * One pass over the map, memoised on the store's (immutable) nodes/edges arrays, so
+ * the many edge components reading it during one render share a single O(n + E) walk.
+ * Every node gets its root's mode (the root's `data.layout`, stamped by Tidy, else
+ * inferred). Vertical branches (3-4): a main idea's direct child with `data.branch`
+ * grows up or down from it, org-chart style — that child and everything under it read
+ * top-to-bottom. Only under a main idea whose tree reads left-right; elsewhere (a
+ * top-to-bottom or radial tree, or deeper down) `branch` is ignored. The inference
+ * leaves vertical children out — they're never part of the legacy shape it reads, so
+ * a main idea with only a branch above it still reads left-right.
  */
-export function getTreeLayoutModes(nodes: MindmapNode[], edges: MindmapEdge[]): Map<string, TreeLayoutMode> {
+function readTrees(nodes: MindmapNode[], edges: MindmapEdge[]): TreeReading {
   let byEdges = cache.get(nodes);
   if (!byEdges) {
     byEdges = new WeakMap();
@@ -63,30 +77,59 @@ export function getTreeLayoutModes(nodes: MindmapNode[], edges: MindmapEdge[]): 
   }
 
   const modes = new Map<string, TreeLayoutMode>();
-  for (const node of nodes) {
-    if (hasParent.has(node.id)) continue;
-    const childIds = childrenOf.get(node.id) ?? [];
-    const mode: TreeLayoutMode =
-      node.data.layout ??
-      inferMode(
-        nodeRect(node),
-        childIds.flatMap((id) => {
-          const child = byId.get(id);
-          return child ? [nodeRect(child)] : [];
-        }),
-      );
-    // Walk the tree (cycle-safe) giving every node its root's mode.
-    const stack = [node.id];
+  const vertical = new Map<string, VerticalSide>();
+  // Walk a branch (cycle-safe) giving every node `mode` (and its vertical side, if any).
+  const walk = (startId: string, mode: TreeLayoutMode, side?: VerticalSide) => {
+    const stack = [startId];
     while (stack.length > 0) {
       const id = stack.pop()!;
       if (modes.has(id)) continue;
       modes.set(id, mode);
+      if (side) vertical.set(id, side);
       stack.push(...(childrenOf.get(id) ?? []));
+    }
+  };
+  for (const node of nodes) {
+    if (hasParent.has(node.id)) continue;
+    const children = (childrenOf.get(node.id) ?? []).flatMap((id) => {
+      const child = byId.get(id);
+      return child ? [child] : [];
+    });
+    const mode: TreeLayoutMode =
+      node.data.layout ??
+      inferMode(
+        nodeRect(node),
+        children.filter((c) => !c.data.branch).map(nodeRect),
+      );
+    modes.set(node.id, mode);
+    for (const child of children) {
+      const side = mode === "LR" ? child.data.branch : undefined;
+      walk(child.id, side ? "TB" : mode, side);
     }
   }
 
-  byEdges.set(edges, modes);
-  return modes;
+  const reading = { modes, vertical };
+  byEdges.set(edges, reading);
+  return reading;
+}
+
+/** Every node's tree layout mode (see readTrees): a vertical branch reads "TB". */
+export function getTreeLayoutModes(nodes: MindmapNode[], edges: MindmapEdge[]): Map<string, TreeLayoutMode> {
+  return readTrees(nodes, edges).modes;
+}
+
+/** Every node inside a vertical branch (3-4) — its direct-child head included — and which way it grows. */
+export function getVerticalBranches(nodes: MindmapNode[], edges: MindmapEdge[]): Map<string, VerticalSide> {
+  return readTrees(nodes, edges).vertical;
+}
+
+/**
+ * How the line from a parent to this child docks: by the CHILD's mode, so a main
+ * idea's line to a vertical branch leaves from its top or bottom while its side
+ * branches keep leaving from its sides. (Everywhere else parent and child share a mode.)
+ */
+export function edgeMode(modes: Map<string, TreeLayoutMode>, parentId: string, childId: string): TreeLayoutMode {
+  return modes.get(childId) ?? modes.get(parentId) ?? "LR";
 }
 
 /** Endpoints for a parent→child edge in a tree laid out in `mode`. */
@@ -120,7 +163,7 @@ export function getFanSideMap(nodes: MindmapNode[], edges: MindmapEdge[]): Map<s
     const parent = byId.get(edge.source);
     const child = byId.get(edge.target);
     if (!parent || !child) continue;
-    const side = resolveHierarchyEdgeParams(nodeRect(parent), nodeRect(child), modes.get(parent.id) ?? "LR")
+    const side = resolveHierarchyEdgeParams(nodeRect(parent), nodeRect(child), edgeMode(modes, parent.id, child.id))
       .sourcePosition;
     const set = sides.get(parent.id);
     if (set) set.add(side);
@@ -158,7 +201,7 @@ export function getBranchSideMap(nodes: MindmapNode[], edges: MindmapEdge[]): Ma
     const parent = byId.get(edge.source);
     const child = byId.get(edge.target);
     if (!parent || !child) continue;
-    const params = resolveHierarchyEdgeParams(nodeRect(parent), nodeRect(child), modes.get(parent.id) ?? "LR");
+    const params = resolveHierarchyEdgeParams(nodeRect(parent), nodeRect(child), edgeMode(modes, parent.id, child.id));
     add(parent.id, params.sourcePosition);
     add(child.id, params.targetPosition);
   }

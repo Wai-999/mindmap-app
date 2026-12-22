@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { useReactFlow, useStore } from "@xyflow/react";
-import { CirclePlus, Type, StickyNote, Paperclip, Loader2, Spline, Shapes } from "lucide-react";
+import { CirclePlus, Type, StickyNote, Paperclip, Loader2, Spline, Shapes, Frame } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -20,6 +20,7 @@ import { useEditorStore } from "@/store/editor-store";
 import { computeViewportCenter } from "@/lib/mindmap/viewport-center";
 import { connectSelectedWithToast } from "@/lib/mindmap/connect-selected";
 import { useUploadFiles } from "@/components/editor/use-upload-files";
+import { modKeyLabel } from "@/components/editor/keyboard/use-clipboard";
 
 interface InsertMenuProps {
   endpoint: string;
@@ -36,6 +37,9 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
   const addTextNode = useEditorStore((s) => s.addTextNode);
   const addStickyNote = useEditorStore((s) => s.addStickyNote);
   const addShapeNode = useEditorStore((s) => s.addShapeNode);
+  const addFrame = useEditorStore((s) => s.addFrame);
+  // A frame goes around the selected ideas, if there are any (3-3).
+  const framesSelection = useEditorStore((s) => s.selectedNodeIds.length > 0);
   const canConnect = useEditorStore((s) => s.selectedNodeIds.length >= 2);
   const { getViewport } = useReactFlow();
   const paneWidth = useStore((s) => s.width);
@@ -109,6 +113,12 @@ export function InsertMenu({ endpoint }: InsertMenuProps) {
           </DropdownMenuSub>
           <DropdownMenuItem onClick={() => inputRef.current?.click()}>
             <Paperclip /> Files…
+          </DropdownMenuItem>
+          <DropdownMenuItem className="whitespace-nowrap" onClick={() => addFrame(viewportCenter())}>
+            <Frame /> {framesSelection ? "Frame around selection" : "Frame"}
+            <DropdownMenuShortcut className="pl-4 tracking-normal">
+              {modKeyLabel() === "⌘" ? "⌥⌘G" : "Ctrl+Alt+G"}
+            </DropdownMenuShortcut>
           </DropdownMenuItem>
           {/* Joins the selected ideas; to connect from one idea, drag its "+" instead. */}
           <DropdownMenuItem

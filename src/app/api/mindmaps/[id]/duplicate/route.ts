@@ -3,13 +3,16 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { duplicateMindmap } from "@/lib/mindmap/duplicate";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError } from "@/lib/api-response";
+import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
-export async function POST(_request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Mindmap not found" };
+
+export const POST = withKnownErrors(async function POST(_request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -26,4 +29,4 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
   }
 
   return jsonOk({ id: copy.id }, 201);
-}
+}, known);

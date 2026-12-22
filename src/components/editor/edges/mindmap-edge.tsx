@@ -8,7 +8,7 @@ import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
 import { nodeById } from "@/lib/mindmap/graph-index";
 import { dockAvoiding, getFloatingEdgeParams, type Rect } from "@/lib/mindmap/floating-edge";
-import { getBranchSideMap, getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
+import { edgeMode, getBranchSideMap, getTreeLayoutModes, resolveHierarchyEdgeParams } from "@/lib/mindmap/edge-docking";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { edgeDim, FOCUS_DIM } from "@/lib/mindmap/dim";
 import { activeFindQuery, findMatchSet, useFindStore } from "@/store/find-store";
@@ -67,10 +67,11 @@ export function MindmapEdge({
   // source toward the same side automatically share one exit point this way, with no
   // extra bookkeeping needed (see floating-edge.ts).
   // Hierarchy edges dock by their tree's layout (one knot per side — see
-  // edge-docking.ts); free-form link edges keep the dominant-side rule above. A
-  // primitive selector, so an edge re-renders only if its tree's mode actually flips.
+  // edge-docking.ts) — by the child's mode, so a line to a vertical branch (3-4) leaves
+  // its main idea from the top or bottom; free-form link edges keep the dominant-side
+  // rule above. A primitive selector, so an edge re-renders only if its mode flips.
   const treeMode = useEditorStore((s) =>
-    isLink ? null : (getTreeLayoutModes(s.nodes, s.edges).get(source) ?? "LR"),
+    isLink ? null : edgeMode(getTreeLayoutModes(s.nodes, s.edges), source, target),
   );
   const selectEdge = useEditorStore((s) => s.selectEdge);
   const updateLinkEdge = useEditorStore((s) => s.updateLinkEdge);

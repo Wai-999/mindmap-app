@@ -71,12 +71,13 @@ describe("structural up/down on idea cards", () => {
     expect([pos("a").y, pos("b").y, pos("c").y]).toEqual([-90, 0, 90]);
   });
 
-  it("on a root, up/down add a first/last child at that end of the stack", () => {
-    const first = state().addDirectionalNode("root", "up")!;
+  it("on a root, up/down in its list (⇧⌘↑/↓) add a first/last child at that end of the stack", () => {
+    const first = state().addDirectionalNode("root", "up", { inStack: true })!;
     expect(getChildIds(state().edges, "root")[0]).toBe(first);
     expect(pos(first).y).toBeLessThan(-90);
+    expect(state().nodes.find((n) => n.id === first)!.data.branch).toBeUndefined();
 
-    const last = state().addDirectionalNode("root", "down")!;
+    const last = state().addDirectionalNode("root", "down", { inStack: true })!;
     const children = getChildIds(state().edges, "root");
     expect(children[children.length - 1]).toBe(last);
     expect(pos(last).y).toBeGreaterThan(90);
@@ -186,13 +187,14 @@ describe("root first/last child side", () => {
       edge("root", "R"),
       edge("root", "R2"),
     ]);
-    const id = state().addDirectionalNode("root", "down")!;
-    expect(pos(id).x).toBeLessThan(0); // left is the lighter side
+    const id = state().addDirectionalNode("root", "down", { inStack: true })!;
+    expect(pos(id).x).toBeLessThan(-100); // left is the lighter side, in line with L
     expect(pos(id).y).toBeGreaterThan(0);
 
     load([node("solo", 0, 0)], []);
-    const up = state().addDirectionalNode("solo", "up")!;
+    const up = state().addDirectionalNode("solo", "up", { inStack: true })!;
     expect(pos(up).y).toBeLessThan(0);
+    expect(pos(up).x).toBeGreaterThan(150); // beside it, as the first branch on the right
   });
 });
 

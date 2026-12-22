@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { createShareLinkSchema } from "@/lib/validations/share";
 import { generateShareToken } from "@/lib/tokens";
@@ -37,7 +37,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   return jsonOk(summaries);
 }
 
-export async function POST(request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Mindmap not found" };
+
+export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -69,4 +72,4 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   };
 
   return jsonOk(summary, 201);
-}
+}, known);

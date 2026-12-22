@@ -91,6 +91,7 @@ interface Idea {
   h: number;
   card?: Partial<CSSStyleDeclaration>;
   opacity?: string;
+  z?: number;
   text?: string;
   img?: { complete: boolean; at: [number, number, number, number]; tainted?: boolean; broken?: boolean };
   outline?: { tag: "polygon" | "ellipse"; attrs: Record<string, string>; fill?: string; stroke?: string; width?: string };
@@ -129,6 +130,7 @@ function viewport(ideas: Idea[], lines: Line[] = [], screenZoom = 0.5) {
     node.className = "react-flow__node";
     node.style.transform = `translate(${i.x}px, ${i.y}px)`;
     if (i.opacity) node.style.opacity = i.opacity;
+    if (i.z !== undefined) node.style.zIndex = String(i.z);
     Object.defineProperty(node, "offsetWidth", { value: i.w });
     Object.defineProperty(node, "offsetHeight", { value: i.h });
     node.getBoundingClientRect = () => ({ left: 0, top: 0, width: i.w * screenZoom, height: i.h * screenZoom }) as DOMRect;
@@ -196,6 +198,15 @@ describe("sketchMap", () => {
     ]);
     const firstIdea = ops.findIndex((o) => o.op === "fill");
     expect(ops.indexOf(lines[1])).toBeLessThan(firstIdea);
+  });
+
+  it("stacked as on the canvas: by layer, then page order; an idea sent to the back goes under the lines (3-1)", () => {
+    const at = (x: number, z?: number) => ({ x, y: 0, w: 10, h: 10, z, card: { backgroundColor: "#ffffff" } });
+    const ideas = [at(1, 2), at(2), at(3, -1), at(4), at(5, -3)];
+    const vp = viewport(ideas, [{ d: "M0 0L9 9", stroke: "#22c55e" }]);
+    sketchMap(vp, vp, plan, { format: "png" });
+    const order = ops.filter((o) => o.op === "fill" || (o.op === "stroke" && typeof o.args[0] === "string"));
+    expect(order.map((o) => (o.op === "stroke" ? "line" : (o.args[0] as unknown[])[1]))).toEqual([5, 3, "line", 2, 4, 1]);
   });
 
   it("each idea: its box where it is, in the light colours, its border; the label as a soft bar", () => {

@@ -39,10 +39,24 @@ dmg:
   title: "Mindmap ${version}"
 win:
   icon: assets/icon.ico
-  # zip, not nsis: an NSIS installer needs Wine to build correctly from macOS/Linux,
-  # and isn't required for a personal/free-tier app — the zip just needs unpacking
-  # and Mindmap.exe run directly, no installer wizard or admin rights needed.
+  # 3-2: an installer (NSIS) and, as before, a zip to unpack and run. On macOS
+  # Catalina and later electron-builder builds the installer without Wine (it reads
+  # the uninstaller back out itself); unsigned, so Windows SmartScreen asks once
+  # ("More info → Run anyway"), as it does for the zip's Mindmap.exe.
   target:
+    - target: nsis
+      arch:
+        - x64
     - target: zip
       arch:
         - x64
+nsis:
+  # Per user: no admin rights, installed under %LOCALAPPDATA%\Programs, with a
+  # Start-menu shortcut. The mind maps live elsewhere (%APPDATA%\Mindmap) and stay
+  # through an update or an uninstall.
+  oneClick: true
+  perMachine: false
+  createStartMenuShortcut: true
+  shortcutName: Mindmap
+  deleteAppDataOnUninstall: false
+  artifactName: "${productName}-Setup-${version}.${ext}"

@@ -1,8 +1,10 @@
 "use client";
 
+import { toast } from "sonner";
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 
 import { hasMyanmar } from "@/lib/i18n/script";
+import { zawgyiTextToUnicode } from "@/lib/zawgyi";
 import { keyOf } from "@/components/editor/keyboard/shortcut-scope";
 import { cn } from "@/lib/utils";
 
@@ -101,13 +103,17 @@ export function insertLineBreakAtCaret() {
   selection.addRange(range);
 }
 
-/** Inserts text at the caret as text nodes + <br>s — no markup from the clipboard. */
-export function insertPlainTextAtCaret(text: string) {
+/**
+ * Inserts text at the caret as text nodes + <br>s — no markup from the clipboard. Returns
+ * the text nodes it made, one per non-empty line (3z converts exactly those).
+ */
+export function insertPlainTextAtCaret(text: string): Text[] {
   const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return;
+  if (!selection || selection.rangeCount === 0) return [];
   const range = selection.getRangeAt(0);
   range.deleteContents();
   const fragment = document.createDocumentFragment();
+  const lines: Text[] = [];
   let last: Node | null = null;
   text.split("\n").forEach((line, index) => {
     if (index > 0) {
@@ -116,15 +122,32 @@ export function insertPlainTextAtCaret(text: string) {
     }
     if (line) {
       last = document.createTextNode(line);
+      lines.push(last as Text);
       fragment.appendChild(last);
     }
   });
-  if (!last) return;
+  if (!last) return [];
   range.insertNode(fragment);
   range.setStartAfter(last);
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
+  return lines;
+}
+
+/**
+ * Swaps pasted lines for others in place — only if every one is still there exactly as
+ * pasted (typed into, or removed: left alone). The caret sits after them, so it stays.
+ */
+export function swapPastedLines(lines: Text[], from: string, to: string): boolean {
+  const before = from.split("\n").filter(Boolean);
+  const after = to.split("\n").filter(Boolean);
+  if (before.length !== lines.length || after.length !== lines.length) return false;
+  if (!lines.every((node, i) => node.isConnected && node.data === before[i])) return false;
+  lines.forEach((node, i) => {
+    node.data = after[i];
+  });
+  return true;
 }
 
 export interface EditableLabelProps {
@@ -140,6 +163,11 @@ export interface EditableLabelProps {
   onTextChange?: (text: string) => void;
   /** ⌘B / Ctrl+B: bold for the whole label (2b-7). */
   onToggleBold?: () => void;
+  /**
+   * After editing has ended: replace text in the saved label; false if it isn't there
+   * (3z: pasted Zawgyi converted, or its Undo, once the label is no longer open).
+   */
+  onReplaceSaved?: (from: string, to: string) => boolean;
 }
 
 /**
@@ -156,6 +184,7 @@ export function EditableLabel({
   onCommit,
   onTextChange,
   onToggleBold,
+  onReplaceSaved,
 }: EditableLabelProps) {
   // Safari fires compositionend *before* the keydown of the Enter that confirms an IME
   // candidate (WebKit bug 165004), so that keydown reports isComposing=false. Holding
@@ -205,9 +234,27 @@ export function EditableLabel({
 
   function handlePaste(e: ClipboardEvent<HTMLDivElement>) {
     e.preventDefault();
+    const el = e.currentTarget;
     const text = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
-    if (text) insertPlainTextAtCaret(text);
-    syncFrom(e.currentTarget);
+    const lines = text ? insertPlainTextAtCaret(text) : [];
+    syncFrom(el);
+    if (lines.length > 0 && hasMyanmar(text)) void convertPasted(el, lines, text);
+  }
+
+  // 3z: pasted Burmese in Zawgyi becomes Unicode a moment after it lands (the detector
+  // loads on first use), with "Converted from Zawgyi · Undo". While the label is open the
+  // pasted lines are swapped in place; once it's closed, in the saved label.
+  async function convertPasted(el: HTMLElement, lines: Text[], text: string) {
+    const unicode = await zawgyiTextToUnicode(text);
+    if (unicode === null) return;
+    const swap = (from: string, to: string) => {
+      if (!el.isConnected) return onReplaceSaved?.(from, to) ?? false;
+      if (!swapPastedLines(lines, from, to)) return false;
+      syncFrom(el);
+      return true;
+    };
+    if (!swap(text, unicode)) return;
+    toast("Converted from Zawgyi", { action: { label: "Undo", onClick: () => void swap(unicode, text) } });
   }
 
   return (

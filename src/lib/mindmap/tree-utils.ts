@@ -76,9 +76,15 @@ export function getRootNode(
 // A mindmap can hold several independent primary ideas — a forest of trees, not a
 // single tree. This returns all of them (parentless nodes), in `nodes` array order. A
 // node linked to (but not hierarchically parented by) another node is still a root.
+// A frame (3-3) is a region, not an idea: never a root — so the outline, Tidy, the
+// colour of a new idea, exports and keyboard navigation all pass it by. An idea that
+// an older build hung off a frame (it drew it as a card) counts as a root instead, so
+// it can't drop out of the outline and exports.
 export function getRootNodes(nodes: MindmapNode[], edges: MindmapEdge[]): MindmapNode[] {
-  const hasParent = childIdSet(edges);
-  return nodes.filter((n) => !hasParent.has(n.id));
+  const frames = new Set(nodes.filter((n) => n.data.frame === true).map((n) => n.id));
+  const hasParent = new Set<string>();
+  for (const e of edges) if (isHierarchyEdge(e) && !frames.has(e.source)) hasParent.add(e.target);
+  return nodes.filter((n) => !frames.has(n.id) && !hasParent.has(n.id));
 }
 
 export function isRootNode(edges: MindmapEdge[], nodeId: string): boolean {
@@ -122,10 +128,10 @@ export function getHiddenIds(nodes: MindmapNode[], edges: MindmapEdge[]): Set<st
   return getHiddenIdsUnder(collapsedIds(nodes), edges);
 }
 
-/** The ideas that are folded, in map order. */
+/** The ideas that are folded, in map order (a frame (3-3) never folds anything away). */
 export function collapsedIds(nodes: MindmapNode[]): string[] {
   const ids: string[] = [];
-  for (const n of nodes) if (n.data.collapsed) ids.push(n.id);
+  for (const n of nodes) if (n.data.collapsed && !n.data.frame) ids.push(n.id);
   return ids;
 }
 

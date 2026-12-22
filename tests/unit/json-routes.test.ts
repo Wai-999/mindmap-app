@@ -52,6 +52,6 @@ describe("API routes read JSON only through readJsonBody", () => {
       });
     }
     expect(offenders).toEqual([]);
-    expect(calls).toBe(19);
+    expect(calls).toBe(20); // +1 in 3w-5c: POST /api/verify-email (send the link again)
   });
 });

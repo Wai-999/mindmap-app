@@ -18,6 +18,8 @@ import { CollabStatusBanner } from "@/components/editor/collab/collab-status-ban
 import { ConnectModeBanner } from "@/components/editor/connect-mode-banner";
 import { FindBar } from "@/components/editor/find/find-bar";
 import { LiveblocksRoomProvider } from "@/components/editor/collab/liveblocks-room-provider";
+import { useShareAccessWatch } from "@/components/shared-view/use-share-access-watch";
+import { visitorName } from "@/lib/liveblocks/guest-id";
 import type { MindmapContent } from "@/types/mindmap";
 import type { SharePermission } from "@/types/share";
 import { SectionBoundary } from "@/components/error/section-boundary";
@@ -25,6 +27,8 @@ import { SectionBoundary } from "@/components/error/section-boundary";
 interface SharedMindmapViewerProps {
   token: string;
   permission: SharePermission;
+  // When the link stops working (null: never) — the open page follows it (3w-3).
+  expiresAt?: string | null;
   mindmap: {
     id: string;
     title: string;
@@ -37,6 +41,7 @@ interface SharedMindmapViewerProps {
 export function SharedMindmapViewer({
   token,
   permission,
+  expiresAt = null,
   mindmap,
   liveblocksEnabled,
 }: SharedMindmapViewerProps) {
@@ -74,14 +79,15 @@ export function SharedMindmapViewer({
     return () => window.removeEventListener("mindmap:conflict", handleConflict);
   }, []);
   useSaveBlockedNotice();
+  useShareAccessWatch(token, permission, expiresAt);
 
   useKeyboardShortcuts(endpoint);
   useClipboard(endpoint);
   useFetchAttachments(endpoint, mindmap.id);
 
-  // A logged-out visitor has no account name — a stable-per-tab guest label is
-  // enough for presence avatars/rings to be distinguishable from each other.
-  const [guestName] = useState(() => `Guest ${Math.floor(100 + Math.random() * 900)}`);
+  // A logged-out visitor has no account name: "Guest 482", the same each visit from this
+  // browser (3w-4 — guest-id.ts). Never shown in the page itself, so no server value needed.
+  const [guestName] = useState(visitorName);
 
   const body = (
     <div className="flex h-svh flex-col">

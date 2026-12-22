@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEditorStore } from "@/store/editor-store";
 import { flushNow } from "@/store/autosave";
 import { prepareImport, PREVIEW_ROWS, type PreparedImport } from "@/lib/export/import-text";
+import { hasMyanmar, zawgyiTextToUnicode } from "@/lib/zawgyi";
 
 type Preview = { ok: true; value: PreparedImport } | { ok: false; error: string };
 
@@ -57,6 +58,12 @@ export function ImportDialog({
   const [fileName, setFileName] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  // 3z: text that arrived (pasted in, or a file) in Zawgyi is converted here, before any
+  // map is made — "Converted from Zawgyi · Undo" while the box still holds the result.
+  const [zawgyi, setZawgyi] = useState<{ original: string; unicode: string } | null>(null);
+  const latestText = useRef(text);
+  latestText.current = text;
+  const pasted = useRef(false);
   const replaceContent = useEditorStore((s) => s.replaceContent);
   const router = useRouter();
 
@@ -73,6 +80,24 @@ export function ImportDialog({
   function reset() {
     setText("");
     setFileName(null);
+    setZawgyi(null);
+  }
+
+  function offerConversion(arrived: string) {
+    if (!hasMyanmar(arrived)) return;
+    // Now, not at the next render: once loaded, the check can finish before React renders.
+    latestText.current = arrived;
+    void zawgyiTextToUnicode(arrived).then((unicode) => {
+      if (unicode === null || latestText.current !== arrived) return; // changed meanwhile
+      setText(unicode);
+      setZawgyi({ original: arrived, unicode });
+    });
+  }
+
+  function keepAsItWas() {
+    if (!zawgyi) return;
+    setText(zawgyi.original);
+    setZawgyi(null);
   }
 
   async function openAsNewMap() {
@@ -114,6 +139,7 @@ export function ImportDialog({
     void file.text().then((content) => {
       setText(content);
       setFileName(file.name);
+      offerConversion(content);
     });
   }
 
@@ -147,10 +173,17 @@ export function ImportDialog({
             aria-label="Text to import"
             placeholder={"- Main idea\n  - Sub idea\n    - [ ] A task\n      > A note"}
             value={text}
+            onPaste={() => {
+              pasted.current = true;
+            }}
             onChange={(e) => {
               setText(e.target.value);
               // Typed or pasted text is detected by what it looks like, not a file's name.
               if (fileName) setFileName(null);
+              if (pasted.current) {
+                pasted.current = false;
+                offerConversion(e.target.value);
+              }
             }}
             className="max-h-64 font-mono text-xs"
           />
@@ -172,6 +205,14 @@ export function ImportDialog({
           </div>
 
           <div aria-live="polite" className="min-h-5 text-xs">
+            {zawgyi && text === zawgyi.unicode && (
+              <p className="text-muted-foreground mb-1 flex items-center gap-1">
+                Converted from Zawgyi ·
+                <button type="button" onClick={keepAsItWas} className="text-foreground underline underline-offset-4">
+                  Undo
+                </button>
+              </p>
+            )}
             {preview && !preview.ok && <p className="text-destructive">{preview.error}</p>}
             {ready && (
               <div className="bg-muted/50 flex flex-col gap-1 rounded-md border px-3 py-2">

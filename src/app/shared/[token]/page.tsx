@@ -27,6 +27,7 @@ export default async function SharedPage({ params }: SharedPageProps) {
     <SharedMindmapViewer
       token={token}
       permission={result.permission}
+      expiresAt={result.shareLink.expiresAt?.toISOString() ?? null}
       mindmap={{
         id: result.mindmap.id,
         title: result.mindmap.title,

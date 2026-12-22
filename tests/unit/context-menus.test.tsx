@@ -143,6 +143,9 @@ describe("idea menu", () => {
       "Duplicate Ctrl+D",
       "Copy style Ctrl+Alt+C",
       "Paste style Ctrl+Alt+V",
+      "Lock",
+      "Bring to front",
+      "Send to back",
       "Details",
       "Delete Del",
     ]);
@@ -197,6 +200,58 @@ describe("idea menu", () => {
   });
 });
 
+describe("lock and layers (3-1)", () => {
+  it("Lock, then the menu offers Unlock — and no Cut, Fit to text or Delete until then", () => {
+    useEditorStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "b" ? { ...n, width: 320, height: 90 } : n)) }));
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-b"));
+    pick(/^Lock$/);
+    expect(st().nodes.find((n) => n.id === "b")!.data.locked).toBe(true);
+
+    rightClick(screen.getByTestId("node-b"));
+    const list = items();
+    expect(list).toContain("Unlock");
+    for (const gone of ["Cut Ctrl+X", "Fit to text", "Delete Del", "Delete, keep its ideas Ctrl+Del"]) expect(list).not.toContain(gone);
+    expect(list).toContain("Copy Ctrl+C");
+    pick(/^Unlock$/);
+    expect("locked" in st().nodes.find((n) => n.id === "b")!.data).toBe(false);
+  });
+
+  it("Bring to front / Send to back, greyed when already so", () => {
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-a"));
+    pick(/Bring to front/);
+    expect(st().nodes.find((n) => n.id === "a")!.zIndex).toBe(1);
+    rightClick(screen.getByTestId("node-a"));
+    expect(screen.getByRole("menuitem", { name: /Bring to front/ }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: /Send to back/ }).getAttribute("aria-disabled")).toBeNull();
+    pick(/Send to back/);
+    expect(st().nodes.find((n) => n.id === "a")!.zIndex).toBe(-1);
+    rightClick(screen.getByTestId("node-a"));
+    expect(screen.getByRole("menuitem", { name: /Send to back/ }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: /Bring to front/ }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("a selection: Lock locks them all; Unlock only once all are locked", () => {
+    st().setSelectedNodeIds(["a", "c"]);
+    useEditorStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "a" ? { ...n, data: { ...n.data, locked: true } } : n)) }));
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-c"));
+    pick(/^Lock$/);
+    expect(st().nodes.filter((n) => n.data.locked).map((n) => n.id)).toEqual(["a", "c"]);
+    rightClick(screen.getByTestId("node-c"));
+    pick(/^Unlock$/);
+    expect(st().nodes.some((n) => n.data.locked)).toBe(false);
+  });
+
+  it("view-only: none of them", () => {
+    load([node("a", "Exams")], [], true);
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-a"));
+    for (const gone of ["Lock", "Unlock", "Bring to front", "Send to back"]) expect(items()).not.toContain(gone);
+  });
+});
+
 describe("selection menu", () => {
   it("right-clicking one of several selected ideas keeps them all and acts on all", () => {
     act(() => useEditorStore.setState({ selectedNodeIds: ["b", "c"], selectedNodeId: "c" }));
@@ -204,7 +259,18 @@ describe("selection menu", () => {
     rightClick(screen.getByTestId("node-b"));
     expect(st().selectedNodeIds).toEqual(["b", "c"]);
     expect(screen.getByText("2 ideas selected")).toBeTruthy();
-    expect(items()).toEqual(["Connect selected L", "Arrange", "Cut Ctrl+X", "Copy Ctrl+C", "Duplicate Ctrl+D", "Paste style Ctrl+Alt+V", "Delete selected Del"]);
+    expect(items()).toEqual([
+      "Connect selected L",
+      "Arrange",
+      "Cut Ctrl+X",
+      "Copy Ctrl+C",
+      "Duplicate Ctrl+D",
+      "Paste style Ctrl+Alt+V",
+      "Lock",
+      "Bring to front",
+      "Send to back",
+      "Delete selected Del",
+    ]);
     pick(/Connect selected/);
     expect(st().edges.some((e) => e.data?.kind === "link")).toBe(true);
 
@@ -307,6 +373,34 @@ describe("Cut / Copy / Paste from the menu", () => {
     rightClick(screen.getByTestId("node-a"));
     pick(/^Paste Ctrl/);
     await waitFor(() => expect(st().edges.filter((e) => e.source === "a")).toHaveLength(3));
+  });
+
+  it("cutting a selection with locked ideas in it: they're copied and stay; the rest is cut (3-1)", () => {
+    useEditorStore.setState((s) => ({ nodes: s.nodes.map((n) => (n.id === "c" ? { ...n, data: { ...n.data, locked: true } } : n)) }));
+    st().setSelectedNodeIds(["b", "c"]);
+    render(<Canvas />);
+    rightClick(screen.getByTestId("node-b"));
+    pick(/^Cut/);
+    expect(st().nodes.map((n) => n.id)).toEqual(["a", "c"]);
+    expect(clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining("Vocab"));
+    expect(toastMock).toHaveBeenLastCalledWith("Idea cut · 1 locked idea stayed", expect.anything());
+
+    st().setSelectedNodeIds(["c"]);
+    rightClick(screen.getByTestId("node-c"));
+    expect(items()).not.toContain("Cut Ctrl+X"); // a locked idea alone: no Cut on offer
+  });
+
+  it("cutting a locked idea with its branch (the key): copied, and nothing leaves — its ideas stay with it", () => {
+    load([node("a", "Exams"), { ...node("b", "Grammar", 200), data: { label: "Grammar", locked: true } }, node("c", "Vocab", 400)], [branch("a", "b"), branch("b", "c")]);
+    st().setSelectedNodeIds(["b"]);
+    renderHook(() => useClipboard("/api/mindmaps/m1"));
+    const data = new Map<string, string>();
+    const cut = new Event("cut", { bubbles: true, cancelable: true });
+    Object.defineProperty(cut, "clipboardData", { value: { setData: (k: string, v: string) => data.set(k, v) } });
+    act(() => void document.body.dispatchEvent(cut));
+    expect(data.get("text/plain")).toContain("Vocab"); // its branch, copied
+    expect(st().nodes.map((n) => n.id)).toEqual(["a", "b", "c"]);
+    expect(toastMock).toHaveBeenLastCalledWith("Copied — it's locked, so it stays");
   });
 
   it("when the clipboard can't be read, says to use the key", async () => {

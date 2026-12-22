@@ -82,6 +82,19 @@ const KEEPALIVE_BODY_LIMIT = 56_000;
 // endpoint, and never a map the user has since navigated away from.
 let activeSession: { endpoint: string; scheduleFlush: () => void } | null = null;
 
+// This tab left a save to the room's saving tab (see flush) since it last saved itself.
+// If it becomes the saving tab — that one left, say because its share link was turned
+// off and every save it sent was refused — those edits may never have reached the
+// database, so it saves them now (3w-3). Before this, they waited for the next edit.
+let heldBackForSaver = false;
+
+export function saveHeldBackEdits() {
+  if (!heldBackForSaver || !activeSession) return;
+  heldBackForSaver = false;
+  useEditorStore.setState({ dirty: true });
+  activeSession.scheduleFlush();
+}
+
 // Set when the server refused content as invalid/too large (400/413): re-sending the
 // same content can't succeed, so autosave stays quiet until the next edit.
 let blockedAtRevision: number | null = null;
@@ -168,9 +181,11 @@ async function flush(endpoint: string, includeThumbnail = true, isRetry = false)
   // elected saver has actually persisted the exact same content (a real bug caught by
   // testing against two genuinely connected clients, not just mocks).
   if (roomActiveRef.current && !isElectedSaverRef.current() && !isRetry) {
+    heldBackForSaver = true;
     useEditorStore.setState({ dirty: false, saveStatus: "saved" });
     return;
   }
+  heldBackForSaver = false; // this save carries them
 
   const revisionAtFlushStart = state.revision;
   const mindmapAtFlushStart = state.mindmapId;
@@ -262,6 +277,13 @@ async function flush(endpoint: string, includeThumbnail = true, isRetry = false)
     }
 
     if (!res.ok) {
+      // A share-link visitor who may no longer save here — the link turned off, expired,
+      // or made view-only (3w-3). They never will, so nothing is kept to retry; the page
+      // is told (use-share-access-watch.ts reloads it into what the link allows now).
+      if (endpoint.startsWith("/api/shared/") && [403, 404, 410].includes(res.status)) {
+        clearPendingSave(endpoint);
+        window.dispatchEvent(new CustomEvent("mindmap:access-lost", { detail: { status: res.status } }));
+      }
       useEditorStore.getState().markSaveError();
       return;
     }

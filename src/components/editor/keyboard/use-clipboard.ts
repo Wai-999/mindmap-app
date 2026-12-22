@@ -15,6 +15,9 @@ import {
 } from "@/lib/mindmap/clipboard";
 import { copyFilesInto } from "@/lib/mindmap/copy-files";
 import { belowEverything, outlinePayload, routeForeignPaste } from "@/lib/mindmap/paste-text";
+import { convertArrivedIdeas } from "@/components/editor/zawgyi-ideas";
+import { isLocked } from "@/lib/mindmap/layers";
+import { lockedStayed } from "@/lib/mindmap/delete-with-undo";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { placeFilesOnCanvas } from "@/components/editor/use-upload-files";
 import { shortLabel } from "@/lib/mindmap/node-label";
@@ -126,7 +129,10 @@ export function pasteForeign(
   // Coloured for where they go: as children of the selected idea, or as new main ideas.
   const { nodes, edges } = parentId ? outlinePayload(route.items, s.nodes, s.edges, parentId) : built;
   const place = parentId ? undefined : (at ?? getLastCanvasPoint() ?? belowEverything(s.nodes, nodes));
-  afterPaste(endpoint, null, s.pasteNodes({ app: "mindmap", v: 1, mapId: null, nodes, edges, files: [] }, { parentId, at: place }));
+  const result = s.pasteNodes({ app: "mindmap", v: 1, mapId: null, nodes, edges, files: [] }, { parentId, at: place });
+  afterPaste(endpoint, null, result);
+  // 3z: text in Zawgyi becomes Unicode a moment later, with its own Undo.
+  if (result.ok) void convertArrivedIdeas([...result.idMap.values()]);
   if (route.skipped > 0) {
     toast(route.skipped === 1 ? "1 line couldn't become an idea" : `${route.skipped} lines couldn't become ideas`);
   }
@@ -201,8 +207,18 @@ export function shiftKeyLabel(): string {
 }
 
 function cutToast(payload: ClipboardPayload) {
-  const n = payload.nodes.length;
-  toast(n === 1 ? "Idea cut" : `${n} ideas cut`, { action: undoAction });
+  // After the cut: locked ideas were copied but stay where they are — a chosen one
+  // with its whole branch (3-1). Counted from what's still on the map.
+  const copied = new Set(payload.nodes.map((n) => n.id));
+  const left = useEditorStore.getState().nodes.filter((n) => copied.has(n.id));
+  const kept = left.filter(isLocked).length;
+  const n = payload.nodes.length - left.length;
+  if (n === 0) {
+    toast(kept === 1 ? "Copied — it's locked, so it stays" : "Copied — they're locked, so they stay");
+    return;
+  }
+  const cut = n === 1 ? "Idea cut" : `${n} ideas cut`;
+  toast(kept > 0 ? `${cut} · ${lockedStayed(kept)}` : cut, { action: undoAction });
 }
 
 /** "⌥⌘" on a Mac, "Ctrl+Alt+" elsewhere — for the Copy/Paste Style hints. */

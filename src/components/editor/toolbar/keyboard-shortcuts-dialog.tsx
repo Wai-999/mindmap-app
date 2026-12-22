@@ -25,6 +25,10 @@ interface Shortcut {
 const SHORTCUTS: Shortcut[] = [
   { keys: ["↑", "↓", "←", "→"], description: "Move selection to the nearest idea in that direction" },
   { keys: ["⌘", "↑ ↓ ← →"], description: "Add an idea in that direction (Ctrl on Windows)" },
+  {
+    keys: ["⇧", "⌘", "↑ ↓"],
+    description: "On a main idea: add a first or last branch to its list, instead of one growing up or down (Ctrl on Windows)",
+  },
   { keys: ["Tab"], description: "Add a child idea" },
   { keys: ["Enter"], description: "Add a sibling idea" },
   { keys: ["⇧", "Enter"], description: "New line while editing an idea's text" },
@@ -34,7 +38,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["Enter"], description: "Label the selected link (or double-click it; F2 too)" },
   { keys: ["Delete"], description: "Delete the selected idea, link, or selection" },
   { keys: ["⌘", "Delete"], description: "Delete only the idea — its ideas move up (Ctrl on Windows)" },
-  { keys: ["⌥", "drag"], description: "Move an idea without its branch (Alt on Windows)" },
+  { keys: ["⌥", "drag"], description: "Move an idea without its branch, or a frame without its ideas (Alt on Windows)" },
   { keys: ["Esc"], description: "Step out of Find, the details panel or focus mode, then deselect" },
   { keys: ["⌥", "F10"], description: "Go to the selected idea's toolbar (Alt+F10 on Windows)" },
   { keys: ["Right-click"], description: "Actions for an idea, a selection, a link or empty canvas" },
@@ -49,6 +53,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: ["⌘", "D"], description: "Duplicate the selected ideas" },
   { keys: ["⌥", "⌘", "C"], description: "Copy the selected idea's style (Ctrl+Alt+C on Windows)" },
   { keys: ["⌥", "⌘", "V"], description: "Paste that style onto the selected ideas" },
+  { keys: ["⌥", "⌘", "G"], description: "Put a frame around the selected ideas (Ctrl+Alt+G on Windows)" },
   { keys: ["⌘", "F"], description: "Find on the canvas — Enter for the next match, ⇧Enter the previous" },
   { keys: ["⌘", "S"], description: "Save now" },
   { keys: ["?"], description: "Show these keyboard shortcuts" },

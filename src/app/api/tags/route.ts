@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { createTagSchema } from "@/lib/validations/organization";
 
@@ -18,10 +18,13 @@ export async function GET() {
   return jsonOk({ tags });
 }
 
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { conflict: "A tag with that name already exists" };
+
 // Rarely called directly — setMindmapTags (api/mindmaps/[id]/tags) upserts tags by
 // name as part of tagging a mindmap. This exists for a standalone "create an empty
 // tag ahead of time" flow if the UI ever wants one.
-export async function POST(request: NextRequest) {
+export const POST = withKnownErrors(async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -38,4 +41,4 @@ export async function POST(request: NextRequest) {
     select: { id: true, name: true },
   });
   return jsonOk({ tag }, 201);
-}
+}, known);

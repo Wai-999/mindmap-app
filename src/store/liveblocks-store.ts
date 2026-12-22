@@ -5,6 +5,7 @@ import { liveblocks, type WithLiveblocks } from "@liveblocks/zustand";
 
 import type { MindmapNode, MindmapEdge } from "@/types/mindmap";
 import { shareTokenRef } from "@/lib/liveblocks/collab-state";
+import { guestId } from "@/lib/liveblocks/guest-id";
 
 // The presence generic passed to WithLiveblocks below — gives `liveblocks.others[].presence`
 // proper types instead of falling back to a generic JSON-object shape. The index
@@ -23,6 +24,14 @@ interface LiveblocksState {
   nodes: MindmapNode[];
   edges: MindmapEdge[];
   setContent: (nodes: MindmapNode[], edges: MindmapEdge[]) => void;
+  // The map's title, synced the same way (3w-2): a rename in one tab reaches the
+  // others — and whichever tab saves (only one tab in a room does). "" until known.
+  title: string;
+  setTitle: (title: string) => void;
+  // Which saved copy of the map the room's copy matches — its updatedAt (3w-1b,
+  // lib/liveblocks/room-saved-at.ts). Null until known (a room from before it was kept).
+  savedAt: string | null;
+  setSavedAt: (savedAt: string) => void;
 
   // Presence-synced (see presenceMapping below) — this client's own broadcast state,
   // used to render remote-collaborator selection rings and the avatar stack. Assigned
@@ -33,12 +42,18 @@ interface LiveblocksState {
   setSelectedNodeId: (id: string | null) => void;
 }
 
+// What a tab sends to enter a room: a share-link visitor adds their link, and which
+// browser this is (3w-4 — guest-id.ts), so two visitors on one link are two people.
+export function roomSignInBody(room: string | undefined, shareToken: string | null) {
+  return shareToken ? { room, token: shareToken, guest: guestId() } : { room };
+}
+
 const client = createClient({
   authEndpoint: async (room) => {
     const res = await fetch("/api/liveblocks-auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room, token: shareTokenRef.current ?? undefined }),
+      body: JSON.stringify(roomSignInBody(room, shareTokenRef.current)),
     });
     if (!res.ok) throw new Error(`Liveblocks auth failed: ${res.status}`);
     return res.json();
@@ -62,6 +77,10 @@ export const useLiveblocksStore = create<WithLiveblocks<LiveblocksState, Mindmap
         nodes: [],
         edges: [],
         setContent: (nodes, edges) => set({ nodes, edges }),
+        title: "",
+        setTitle: (title) => set({ title }),
+        savedAt: null,
+        setSavedAt: (savedAt) => set({ savedAt }),
 
         name: "",
         color: "",
@@ -70,7 +89,7 @@ export const useLiveblocksStore = create<WithLiveblocks<LiveblocksState, Mindmap
       }),
       {
         client,
-        storageMapping: { nodes: true, edges: true },
+        storageMapping: { nodes: true, edges: true, title: true, savedAt: true },
         presenceMapping: { name: true, color: true, selectedNodeId: true },
       },
     ),

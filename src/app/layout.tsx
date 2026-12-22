@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/components/theme/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { DesktopMenuBridge } from "@/components/desktop/desktop-menu-bridge";
+import { DesktopUpdateNotice } from "@/components/desktop/desktop-update-notice";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -52,6 +53,7 @@ export default function RootLayout({
             {children}
             <Toaster />
             <DesktopMenuBridge />
+            <DesktopUpdateNotice />
           </TooltipProvider>
         </ThemeProvider>
       </body>

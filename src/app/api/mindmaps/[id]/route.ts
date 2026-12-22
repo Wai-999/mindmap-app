@@ -3,12 +3,15 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonConflict, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { updateMindmapSchema } from "@/lib/validations/mindmap";
 import { decodeContent, decodeErrorMessage, MindmapContentDecodeError } from "@/lib/mindmap/content-codec";
 import { applyMindmapUpdate } from "@/lib/mindmap/update-content";
 import { deleteMindmapForever } from "@/lib/mindmap/trash";
+import { getLiveblocksClient, isLiveblocksConfigured } from "@/lib/liveblocks/config";
+import { mindmapRoomId } from "@/lib/liveblocks/room-id";
+import { setRoomTitle } from "@/lib/liveblocks/room-title";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -37,7 +40,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Mindmap not found" };
+
+export const PATCH = withKnownErrors(async function PATCH(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -65,6 +71,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       });
     }
 
+    // A rename on its own (the dashboard's Rename; the editor always saves the canvas
+    // with it): the map's live room keeps its own copy of the title, which the next tab
+    // to open the map would otherwise take — and save back over this one.
+    const { title, content } = parsed.data;
+    if (title !== undefined && content === undefined && title !== mindmap.title && isLiveblocksConfigured()) {
+      await setRoomTitle(getLiveblocksClient(), mindmapRoomId(id), title);
+    }
+
     return jsonOk({ updatedAt: result.updatedAt });
   } catch (err) {
     if (err instanceof MindmapContentDecodeError) {
@@ -72,7 +86,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
     throw err;
   }
-}
+}, known);
 
 // Used only by navigator.sendBeacon on page unload/visibility-hidden (see
 // store/autosave.ts's flushOnUnload) — sendBeacon can only send POST and can't
@@ -80,7 +94,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 // conflict-retry dance (nothing could act on the result anyway) and always
 // answers with a bare 202. The client's own pending-save queue, not this
 // response, is what actually guarantees a failed beacon gets retried later.
-export async function POST(request: NextRequest, { params }: RouteParams) {
+export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return new Response(null, { status: 401 });
 
@@ -106,11 +120,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // swallow and let a later real PATCH surface the error properly.
   }
   return new Response(null, { status: 202 });
-}
+}, known);
 
 // Moves the map to Recently Deleted (restorable for 30 days). With ?permanent=1 it is
 // removed for good, files included — from Recently Deleted or straight away.
-export async function DELETE(request: NextRequest, { params }: RouteParams) {
+export const DELETE = withKnownErrors(async function DELETE(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -126,4 +140,4 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
   const deletedAt = mindmap.deletedAt ?? new Date();
   if (!mindmap.deletedAt) await prisma.mindmap.update({ where: { id }, data: { deletedAt } });
   return jsonOk({ id, deletedAt: deletedAt.toISOString() });
-}
+}, known);

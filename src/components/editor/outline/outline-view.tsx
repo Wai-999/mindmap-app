@@ -114,8 +114,8 @@ function OutlineRow({ nodeId, depth }: { nodeId: string; depth: number }) {
       e.preventDefault();
       const rows = visibleOutlineIds(store.nodes, store.edges);
       const above = rows[rows.indexOf(nodeId) - 1] ?? rows[rows.indexOf(nodeId) + 1];
-      deleteNodesOnlyWithUndo([nodeId]);
-      if (above) focus(above);
+      // A locked idea stays (3-1): the toast says so, and the caret stays with it.
+      if (deleteNodesOnlyWithUndo([nodeId]).removed > 0 && above) focus(above);
     }
   };
 

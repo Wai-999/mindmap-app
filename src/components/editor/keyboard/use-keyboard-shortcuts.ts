@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect } from "react";
-import { toast } from "sonner";
 
 import { useEditorStore } from "@/store/editor-store";
 import { forceSave } from "@/store/autosave";
-import { deleteNodeWithUndo, deleteNodesOnlyWithUndo, removeLinkEdgeWithUndo } from "@/lib/mindmap/delete-with-undo";
+import {
+  deleteNodeWithUndo,
+  deleteNodesOnlyWithUndo,
+  deleteSelectedWithUndo,
+  removeLinkEdgeWithUndo,
+} from "@/lib/mindmap/delete-with-undo";
 import { getRootNodes, getHiddenIds, filterVisible } from "@/lib/mindmap/tree-utils";
+import { isFrame } from "@/lib/mindmap/frames";
 import { getFocusedSubtree } from "@/lib/mindmap/focus";
 import { useFindStore } from "@/store/find-store";
 import { findNodeInDirection, type NavDirection } from "@/lib/mindmap/spatial-nav";
@@ -169,6 +174,14 @@ export function useKeyboardShortcuts(endpoint: string) {
         return;
       }
 
+      // Cmd/Ctrl+Alt+G puts a frame around the selected ideas, or an empty one where the
+      // pointer last was (3-3). keyOf: Option turns G into "©" on a Mac.
+      if (isMod && e.altKey && !e.shiftKey && !editing && key === "g") {
+        e.preventDefault();
+        store.addFrame();
+        return;
+      }
+
       // Shift+Tab is the browser's "focus previous control" — leave it alone rather
       // than treating it as Tab (which would add a child).
       if (e.key === "Tab" && e.shiftKey) return;
@@ -225,16 +238,12 @@ export function useKeyboardShortcuts(endpoint: string) {
         if (visibleSelection.length !== store.selectedNodeIds.length) {
           store.setSelectedNodeIds(visibleSelection);
         }
-        const count = visibleSelection.length;
         // Cmd/Ctrl+Delete: only these ideas go; what hangs off them moves up.
         if (isMod) {
           deleteNodesOnlyWithUndo(visibleSelection);
           return;
         }
-        useEditorStore.getState().deleteSelectedNodes();
-        toast(`${count} ideas deleted`, {
-          action: { label: "Undo", onClick: () => useEditorStore.getState().undo() },
-        });
+        deleteSelectedWithUndo();
         return;
       }
 
@@ -245,11 +254,16 @@ export function useKeyboardShortcuts(endpoint: string) {
       // tree structure, since a hierarchy edge can render to either side of its
       // parent and the canvas also supports top-down/radial layouts.
       // Cmd/Ctrl+Arrow adds an idea in that direction (the same as the node's "+"
-      // on that side); plain arrows below keep navigating.
-      if (isMod && e.key in ARROW_DIRECTIONS && !e.altKey && !e.shiftKey) {
+      // on that side); plain arrows below keep navigating. Shift+Cmd/Ctrl+Up/Down adds
+      // one in the idea's list instead — on a main idea, a first/last child rather than
+      // a vertical branch (3-4); elsewhere the same as without Shift.
+      const inStack = e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+      if (isMod && e.key in ARROW_DIRECTIONS && !e.altKey && (!e.shiftKey || inStack)) {
         e.preventDefault();
-        if (store.selectedNodeId && !hiddenIds.has(store.selectedNodeId)) {
-          store.addDirectionalNode(store.selectedNodeId, ARROW_DIRECTIONS[e.key]);
+        const id = store.selectedNodeId;
+        if (id && !hiddenIds.has(id)) {
+          if (inStack) store.addDirectionalNode(id, ARROW_DIRECTIONS[e.key], { inStack });
+          else store.addDirectionalNode(id, ARROW_DIRECTIONS[e.key]);
         }
         return;
       }
@@ -260,7 +274,10 @@ export function useKeyboardShortcuts(endpoint: string) {
 
         const { nodes: visible } = filterVisible(store.nodes, store.edges, hiddenIds);
         const focusedSet = getFocusedSubtree(store.edges, store.focusedNodeId);
-        const navigable = focusedSet ? visible.filter((n) => focusedSet.has(n.id)) : visible;
+        // Arrows go from idea to idea: a frame (3-3) is only ever where they start from.
+        const navigable = (focusedSet ? visible.filter((n) => focusedSet.has(n.id)) : visible).filter(
+          (n) => !isFrame(n) || n.id === store.selectedNodeId,
+        );
 
         if (!store.selectedNodeId) {
           // Cold start — nothing selected yet, so there's no origin point to
