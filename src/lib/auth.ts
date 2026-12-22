@@ -4,10 +4,8 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import type { Session } from "next-auth";
 
 import { prisma } from "@/lib/prisma";
-import { verifyPassword } from "@/lib/password";
-import { loginSchema } from "@/lib/validations/auth";
 import { authConfig } from "@/lib/auth.config";
-import { rateLimit } from "@/lib/rate-limit";
+import { authorizeCredentials } from "@/lib/credentials";
 import { checkLocalRequest, localGuardConfigFromEnv, LAUNCH_COOKIE } from "@/lib/local-guard";
 import { ensureLocalUser } from "@/lib/local-user";
 
@@ -26,27 +24,7 @@ export const { handlers, auth: nextAuthAuth, signIn, signOut } = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      authorize: async (credentials) => {
-        const parsed = loginSchema.safeParse(credentials);
-        if (!parsed.success) return null;
-
-        // Keyed by email rather than IP — the Credentials provider's authorize()
-        // doesn't reliably expose the request in a way worth depending on, and
-        // per-email limiting already stops brute-forcing one account's password.
-        if (!rateLimit(`login:${parsed.data.email}`, 10, 15 * 60 * 1000)) {
-          return null;
-        }
-
-        const user = await prisma.user.findUnique({
-          where: { email: parsed.data.email },
-        });
-        if (!user?.password) return null;
-
-        const isValid = await verifyPassword(parsed.data.password, user.password);
-        if (!isValid) return null;
-
-        return { id: user.id, email: user.email, name: user.name };
-      },
+      authorize: authorizeCredentials,
     }),
   ],
   callbacks: {

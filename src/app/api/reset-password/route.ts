@@ -28,6 +28,9 @@ export const POST = withKnownErrors(async function POST(request: NextRequest) {
 
   const passwordHash = await hashPassword(password);
   await prisma.user.update({ where: { email }, data: { password: passwordHash } });
+  // The reset link reached this address, so it's confirmed too (3w-5c) — the way back in
+  // for someone who never opened their sign-up link.
+  await prisma.user.updateMany({ where: { email, emailVerified: null }, data: { emailVerified: new Date() } });
 
   return jsonOk({ ok: true });
 }, known);

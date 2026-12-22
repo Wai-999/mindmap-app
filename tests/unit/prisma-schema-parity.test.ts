@@ -43,4 +43,25 @@ describe("Prisma schema parity (web ⇄ desktop)", () => {
       .filter((d) => d.isDirectory());
     expect(migrations.length).toBeGreaterThanOrEqual(3);
   });
+
+  // A change made in both (C42-B) — the web's applied by hand at release — has to change
+  // the data the same way too: the desktop's is tested by running it, the web's only here.
+  it("a migration in both folders updates rows the same way in both", () => {
+    const dirs = (dir: string) =>
+      fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    const updates = (dir: string, name: string) =>
+      fs
+        .readFileSync(path.join(ROOT, dir, name, "migration.sql"), "utf8")
+        .split("\n")
+        .filter((line) => /^\s*UPDATE\b/i.test(line))
+        .map((line) => line.trim());
+    const web = new Set(dirs("prisma/migrations"));
+    const both = dirs("prisma/local/migrations").filter((name) => web.has(name));
+    expect(both).toContain("20261222000000_add_email_verified");
+    for (const name of both) expect(updates("prisma/migrations", name)).toEqual(updates("prisma/local/migrations", name));
+    expect(updates("prisma/migrations", "20261222000000_add_email_verified")).toEqual([
+      'UPDATE "users" SET "emailVerified" = "createdAt" WHERE "emailVerified" IS NULL;',
+    ]);
+  });
 });
+

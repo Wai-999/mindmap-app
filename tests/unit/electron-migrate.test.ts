@@ -227,4 +227,26 @@ describe("migrateDatabase (C42-B)", () => {
     expect(fs.readFileSync(path.join(backupsDir, "pre-migrate-0.1.2.db"), "utf8")).toBe("earlier");
     expect(path.basename(result.backupPath!)).toBe("pre-migrate-0.1.2-2026-12-20T10-00-00-000Z.db");
   });
+
+  it("3w-5c: accounts from before email confirmation count as confirmed; new ones start unconfirmed", () => {
+    const later = "20261222000000_add_email_verified";
+    const parked = path.join(tmp, later);
+    fs.renameSync(path.join(migrationsDir, later), parked);
+    migrateDatabase({ dbPath, migrationsDir, backupsDir, appVersion: "0.2.0" }); // a library from before
+    let db = open();
+    db.exec(`INSERT INTO users (id, email, name, createdAt, updatedAt) VALUES ('u1', 'local@mindmap.app', 'You', 1766275200000, 1766275200000)`);
+    db.close();
+
+    fs.renameSync(parked, path.join(migrationsDir, later));
+    const result = migrateDatabase({ dbPath, migrationsDir, backupsDir, appVersion: "0.3.0" });
+    expect(result.applied).toEqual([later]);
+    db = open();
+    expect(db.prepare("SELECT emailVerified, createdAt FROM users WHERE id = 'u1'").get()).toEqual({
+      emailVerified: 1766275200000,
+      createdAt: 1766275200000,
+    });
+    db.exec(`INSERT INTO users (id, email, createdAt, updatedAt) VALUES ('u2', 'new@example.com', 0, 0)`);
+    expect(db.prepare("SELECT emailVerified FROM users WHERE id = 'u2'").get()).toEqual({ emailVerified: null });
+    db.close();
+  });
 });

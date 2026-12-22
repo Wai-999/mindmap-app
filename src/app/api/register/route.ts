@@ -8,6 +8,8 @@ import { readJsonBody } from "@/lib/read-json";
 import { rateLimit } from "@/lib/rate-limit";
 import { encodeContent } from "@/lib/mindmap/content-codec";
 import { buildWelcomeContent, WELCOME_MAP_TITLE } from "@/lib/mindmap/templates";
+import { isEmailConfigured } from "@/lib/email";
+import { sendConfirmationLink } from "@/lib/email-verification";
 
 // What this route says when the database reports a race (3w-5a — api-response.ts).
 const known = { conflict: "An account with this email already exists." };
@@ -47,5 +49,12 @@ export const POST = withKnownErrors(async function POST(request: NextRequest) {
     },
   });
 
-  return jsonOk(user, 201);
+  // 3w-5c: where the server can send mail, the address is confirmed before the first
+  // sign-in. A link that fails to go out doesn't undo the account: "Send the link again".
+  const confirmEmail = isEmailConfigured();
+  if (confirmEmail) {
+    await sendConfirmationLink(email).catch((error: unknown) => console.error("[register] confirmation email not sent:", error));
+  }
+
+  return jsonOk({ ...user, ...(confirmEmail ? { confirmEmail: true } : {}) }, 201);
 }, known);

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signIn } from "next-auth/react";
-import { Loader2 } from "lucide-react";
+import { Loader2, MailCheck } from "lucide-react";
 
 import { registerSchema, type RegisterInput } from "@/lib/validations/auth";
 import { Button } from "@/components/ui/button";
@@ -20,10 +20,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ResendConfirmation } from "@/components/auth/resend-confirmation";
 
 export function RegisterForm() {
   const router = useRouter();
   const [formError, setFormError] = useState<string | null>(null);
+  // 3w-5c: the address to confirm, where the server asks for that before the first sign-in.
+  const [confirmFor, setConfirmFor] = useState<string | null>(null);
 
   const {
     register,
@@ -48,6 +51,12 @@ export function RegisterForm() {
       return;
     }
 
+    const created = (await res.json().catch(() => null)) as { confirmEmail?: boolean } | null;
+    if (created?.confirmEmail) {
+      setConfirmFor(values.email);
+      return;
+    }
+
     const signInResult = await signIn("credentials", {
       email: values.email,
       password: values.password,
@@ -61,6 +70,29 @@ export function RegisterForm() {
 
     router.push("/dashboard");
     router.refresh();
+  }
+
+  if (confirmFor) {
+    return (
+      <Card>
+        <CardHeader>
+          <MailCheck className="text-primary size-8" />
+          <CardTitle>Check your inbox</CardTitle>
+          <CardDescription>
+            We sent a link to <span className="text-foreground font-medium break-words">{confirmFor}</span>. Open
+            it to confirm your email, then sign in. The link works for 24 hours.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ResendConfirmation email={confirmFor} />
+        </CardContent>
+        <CardFooter>
+          <Link href="/login" className="text-foreground text-sm underline underline-offset-4">
+            Back to sign in
+          </Link>
+        </CardFooter>
+      </Card>
+    );
   }
 
   return (
