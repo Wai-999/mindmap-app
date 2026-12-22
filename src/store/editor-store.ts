@@ -15,11 +15,20 @@ import {
   MAX_MAP_NODES,
   type ClipboardPayload,
 } from "@/lib/mindmap/clipboard";
-import { pickChildSide, countChildrenOnSide, sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
+import {
+  pickChildSide,
+  countChildrenOnSide,
+  settledBranches,
+  sideOf,
+  stackKey,
+  withoutBranch,
+  type BranchSide,
+  type RootRegion,
+} from "@/lib/mindmap/branch-side";
 import { resolveNewNodeColor, resolveNewRootColor } from "@/lib/mindmap/color";
 import { getLastCanvasPoint } from "@/lib/mindmap/canvas-cursor";
 import { getNodeSize } from "@/lib/mindmap/node-size";
-import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
+import { getTreeLayoutModes, getVerticalBranches, type VerticalSide } from "@/lib/mindmap/edge-docking";
 import { makeRoom, MAKE_ROOM_GAP, type StackAxis } from "@/lib/mindmap/make-room";
 import { bringToFront, isLocked, keepLockedInPlace, planRemoval, sendToBack } from "@/lib/mindmap/layers";
 import { FRAME_DEFAULT_SIZE, FRAME_MAX_SIDE, frameAround, isFrame } from "@/lib/mindmap/frames";
@@ -39,6 +48,7 @@ import {
   canReparent,
   linkBranchOptions,
   nextChildSlot,
+  childFlow,
   promoteChildrenEdges,
   reparentEdges,
 } from "@/lib/mindmap/structure";
@@ -202,10 +212,19 @@ interface EditorState {
   addSiblingNode: (nodeId: string) => string | null;
   // The four directional arrow buttons shown on a selected node. Left/right forces a
   // hierarchy child onto that explicit side (overriding the usual auto-placement).
-  // Up/down has no tree-layout equivalent (the LR algorithm doesn't branch
-  // vertically), so those create a link connection instead — still visually "in that
-  // direction," just not part of the structural tree.
-  addDirectionalNode: (nodeId: string, direction: "up" | "down" | "left" | "right") => string | null;
+  // Up/down on an idea card: a sibling above/below; on a main idea reading left-right,
+  // a vertical branch growing up/down (3-4) — or with `inStack` (⇧⌘↑/↓), a first/last
+  // child in its list, as before 3-4. Other kinds: a linked note in that direction.
+  addDirectionalNode: (
+    nodeId: string,
+    direction: "up" | "down" | "left" | "right",
+    options?: { inStack?: boolean },
+  ) => string | null;
+  // After a drag (3-4): each main idea's child that was dragged into a different
+  // region around its main idea (rootRegions at the drag's start) becomes that kind of
+  // branch — above or below: a vertical branch; beside: a side branch. Part of the
+  // drag's undo step.
+  settleBranches: (startRegions: Record<string, RootRegion>) => void;
   // A new idea card right before/after refId among its parent's children (null for a
   // root, which has no siblings): one undo step, selected and in edit mode.
   insertSibling: (refId: string, where: "before" | "after") => string | null;
@@ -456,10 +475,11 @@ function planSiblingInsert(
   const axis = stackAxis(nodes, edges, refId);
   const newSize = axis === "y" ? NEW_CARD_HEIGHT : NEW_CARD_WIDTH;
   const refStart = ref.position[axis];
-  const side = sideOf(ref, parent);
+  const vertical = getVerticalBranches(nodes, edges);
+  const ownStack = stackKey(vertical, ref, parent, axis);
   const stack = getChildIds(edges, parentId)
     .map((id) => nodes.find((n) => n.id === id))
-    .filter((n): n is MindmapNode => !!n && (axis === "x" || sideOf(n, parent) === side));
+    .filter((n): n is MindmapNode => !!n && stackKey(vertical, n, parent, axis) === ownStack);
 
   let insertAt: number;
   let laterIds: string[];
@@ -482,7 +502,12 @@ function planSiblingInsert(
     id,
     type: "mindmapNode",
     position: axis === "y" ? { x: ref.position.x, y: insertAt } : { x: insertAt, y: ref.position.y },
-    data: { label: "", color: resolveNewNodeColor(nodes, edges, parentId) },
+    data: {
+      label: "",
+      color: resolveNewNodeColor(nodes, edges, parentId),
+      // Next to a vertical branch (3-4): another one, in the same row.
+      ...(ref.data.branch && vertical.has(refId) ? { branch: ref.data.branch } : {}),
+    },
   };
   const newEdge: MindmapEdge = { id: generateEdgeId(parentId, id), type: "mindmapEdge", source: parentId, target: id };
 
@@ -511,7 +536,10 @@ function planRootEndChild(
   if (!root) return null;
 
   const axis = stackAxis(nodes, edges, rootId);
+  // Its list is its side branches: vertical ones (3-4) are rows of their own.
+  const vertical = getVerticalBranches(nodes, edges);
   const children = getChildIds(edges, rootId)
+    .filter((id) => !vertical.has(id))
     .map((id) => nodes.find((n) => n.id === id))
     .filter((n): n is MindmapNode => !!n);
   // "First/last" is read off the stack the user can see: when every branch is on one
@@ -553,6 +581,68 @@ function planRootEndChild(
   else nextEdges.push(newEdge);
 
   return { nodes: [...nodes, newNode], edges: nextEdges, id };
+}
+
+// Gap between a main idea and its first vertical branch (Tidy's own generation gap is
+// larger; Tidy evens it out).
+const VERTICAL_BRANCH_GAP = 80;
+// Between neighbours in a row of vertical branches (Tidy's sibling gap).
+const VERTICAL_ROW_GAP = 46;
+
+/**
+ * Up/down on a main idea reading left-right (3-4): a new vertical branch, growing up or
+ * down from it — centred over/under the main idea when it's the first that way, else
+ * at the end of that row (past the whole branches already there), lined up on the side
+ * facing the main idea. Listed after the main idea's other children.
+ */
+function planVerticalBranch(
+  nodes: MindmapNode[],
+  edges: MindmapEdge[],
+  rootId: string,
+  side: VerticalSide,
+): Insertion | null {
+  const root = nodes.find((n) => n.id === rootId);
+  if (!root) return null;
+  const vertical = getVerticalBranches(nodes, edges);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const row = getChildIds(edges, rootId)
+    .filter((id) => vertical.get(id) === side)
+    .map((id) => byId.get(id))
+    .filter((n): n is MindmapNode => !!n);
+  const r = getNodeSize(root);
+
+  let position: { x: number; y: number };
+  if (row.length === 0) {
+    position = {
+      x: root.position.x + (r.width - NEW_CARD_WIDTH) / 2,
+      y: side === "up" ? root.position.y - VERTICAL_BRANCH_GAP - NEW_CARD_HEIGHT : root.position.y + r.height + VERTICAL_BRANCH_GAP,
+    };
+  } else {
+    const far = Math.max(
+      ...row
+        .flatMap((n) => getSubtreeIds(edges, n.id))
+        .map((id) => byId.get(id))
+        .filter((n): n is MindmapNode => !!n)
+        .map((n) => n.position.x + getNodeSize(n).width),
+    );
+    position = {
+      x: far + VERTICAL_ROW_GAP,
+      y:
+        side === "up"
+          ? Math.max(...row.map((n) => n.position.y + getNodeSize(n).height)) - NEW_CARD_HEIGHT
+          : Math.min(...row.map((n) => n.position.y)),
+    };
+  }
+
+  const id = generateNodeId();
+  const newNode: MindmapNode = {
+    id,
+    type: "mindmapNode",
+    position,
+    data: { label: "", color: resolveNewNodeColor(nodes, edges, rootId), branch: side },
+  };
+  const newEdge: MindmapEdge = { id: generateEdgeId(rootId, id), type: "mindmapEdge", source: rootId, target: id };
+  return { nodes: [...nodes, newNode], edges: [...edges, newEdge], id };
 }
 
 // Text boxes, stickies, images and files keep their original up/down behaviour (a
@@ -1081,20 +1171,26 @@ export const useEditorStore = create<EditorState>()(
         ? sideOf({ position: at }, parent)
         : (forcedSide ?? pickChildSide(state.nodes, state.edges, parentId));
       const siblingsOnSameSide = countChildrenOnSide(state.nodes, state.edges, parentId, side);
+      // Inside a vertical branch (3-4) a new child goes on growing up or down — next in
+      // the row past its parent's other children; a "+" beside it still goes beside.
+      const vertical = getVerticalBranches(state.nodes, state.edges).get(parentId);
       const id = generateNodeId();
       const newNode: MindmapNode = {
         id,
         type: "mindmapNode",
-        position:
-          at ??
-          (forcedSide && facesOwnParent(state.nodes, state.edges, parent, forcedSide)
-            ? positionBelow(state.nodes, state.edges, parent)
-            : computeChildPosition(parent, side, siblingsOnSameSide)),
+        position: { x: 0, y: 0 },
         data: {
           label: "",
           color: resolveNewNodeColor(state.nodes, state.edges, parentId),
         },
       };
+      newNode.position =
+        at ??
+        (vertical && !forcedSide
+          ? nextChildSlot([...state.nodes, newNode], state.edges, parentId, id, side, vertical)
+          : forcedSide && !vertical && facesOwnParent(state.nodes, state.edges, parent, forcedSide)
+            ? positionBelow(state.nodes, state.edges, parent)
+            : computeChildPosition(parent, side, siblingsOnSameSide));
       const newEdge: MindmapEdge = {
         id: generateEdgeId(parentId, id),
         type: "mindmapEdge",
@@ -1254,7 +1350,7 @@ export const useEditorStore = create<EditorState>()(
       return id;
     },
 
-    addDirectionalNode: (nodeId, direction) => {
+    addDirectionalNode: (nodeId, direction, options) => {
       const state = get();
       if (state.readOnly) return null;
       const node = state.nodes.find((n) => n.id === nodeId);
@@ -1268,11 +1364,16 @@ export const useEditorStore = create<EditorState>()(
       }
 
       // Idea cards: up/down are structure. On a branch node, a sibling right above /
-      // below it; on a root (no siblings), a first / last child.
+      // below it. On a main idea reading left-right, a vertical branch growing that
+      // way (3-4); with inStack (⇧⌘↑/↓), or in a top-to-bottom or radial tree, a first /
+      // last child in its list.
       if (isIdeaCard(node)) {
         const where = direction === "up" ? "before" : "after";
         if (getParentId(state.edges, nodeId)) return get().insertSibling(nodeId, where);
-        const plan = planRootEndChild(state.nodes, state.edges, nodeId, direction === "up" ? "first" : "last");
+        const grows = !options?.inStack && getTreeLayoutModes(state.nodes, state.edges).get(nodeId) === "LR";
+        const plan = grows
+          ? planVerticalBranch(state.nodes, state.edges, nodeId, direction)
+          : planRootEndChild(state.nodes, state.edges, nodeId, direction === "up" ? "first" : "last");
         if (!plan) return null;
         commitHistory(state.nodes, state.edges);
         set((s) => ({
@@ -1692,15 +1793,17 @@ export const useEditorStore = create<EditorState>()(
       if (!options?.withinDrag) commitHistory(state.nodes, state.edges);
 
       const edges = reparentEdges(state.edges, id, newParentId);
-      let nodes = state.nodes;
+      // Up or down (3-4) was about where it hung; under its new parent it's a side
+      // branch (or follows that parent's row).
+      let nodes = state.nodes.map((n) => (n.id === id && n.data.branch ? { ...n, data: withoutBranch(n.data) } : n));
       if (newParentId) {
-        const topToBottom = getTreeLayoutModes(state.nodes, state.edges).get(newParentId) === "TB";
+        const flow = childFlow(state.nodes, state.edges, newParentId);
         const side = pickChildSide(state.nodes, state.edges, newParentId);
-        const slot = nextChildSlot(state.nodes, edges, newParentId, id, side, topToBottom);
+        const slot = nextChildSlot(nodes, edges, newParentId, id, side, flow);
         const dx = slot.x - node.position.x;
         const dy = slot.y - node.position.y;
         const moving = new Set(getSubtreeIds(edges, id));
-        nodes = state.nodes.map((n) =>
+        nodes = nodes.map((n) =>
           moving.has(n.id) ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } } : n,
         );
       }
@@ -1785,6 +1888,22 @@ export const useEditorStore = create<EditorState>()(
         revision: s.revision + 1,
       }));
       return true;
+    },
+
+    settleBranches: (startRegions) => {
+      const state = get();
+      if (state.readOnly) return;
+      const changes = settledBranches(state.nodes, state.edges, startRegions);
+      if (changes.size === 0) return;
+      set((s) => ({
+        nodes: s.nodes.map((n) => {
+          if (!changes.has(n.id)) return n;
+          const branch = changes.get(n.id);
+          return { ...n, data: branch ? { ...n.data, branch } : withoutBranch(n.data) };
+        }),
+        dirty: true,
+        revision: s.revision + 1,
+      }));
     },
 
     moveNodesBy: (start, delta) => {
@@ -1918,15 +2037,19 @@ export const useEditorStore = create<EditorState>()(
       commitHistory(state.nodes, state.edges);
 
       const inst = instantiate(payload);
-      let nodes = [...state.nodes, ...inst.nodes];
+      // What was pasted hangs where it lands: a branch copied from above or below its
+      // main idea (3-4) arrives as an ordinary one.
+      const tops = new Set(inst.topIds);
+      const pasted = inst.nodes.map((n) => (tops.has(n.id) && n.data.branch ? { ...n, data: withoutBranch(n.data) } : n));
+      let nodes = [...state.nodes, ...pasted];
       let edges = [...state.edges, ...inst.edges];
       if (parentId) {
         // Each pasted branch becomes the parent's next child, where a new one would go.
-        const topToBottom = getTreeLayoutModes(nodes, edges).get(parentId) === "TB";
+        const flow = childFlow(nodes, edges, parentId);
         for (const top of inst.topIds) {
           const side = pickChildSide(nodes, edges, parentId);
           edges = [...edges, { id: generateEdgeId(parentId, top), type: "mindmapEdge", source: parentId, target: top }];
-          const slot = nextChildSlot(nodes, edges, parentId, top, side, topToBottom);
+          const slot = nextChildSlot(nodes, edges, parentId, top, side, flow);
           const head = nodes.find((n) => n.id === top)!;
           nodes = shiftIds(nodes, new Set(getSubtreeIds(edges, top)), slot.x - head.position.x, slot.y - head.position.y);
         }

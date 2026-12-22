@@ -42,6 +42,7 @@ import { SelectionMiniToolbar } from "@/components/editor/nodes/node-mini-toolba
 import { revealCenter } from "@/lib/mindmap/reveal";
 import { dragFollowers, findDropTarget } from "@/lib/mindmap/structure";
 import { frameContents, isFrame } from "@/lib/mindmap/frames";
+import { rootRegions, type RootRegion } from "@/lib/mindmap/branch-side";
 import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
 import { shortLabel } from "@/lib/mindmap/node-label";
 import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from "@/lib/mindmap/viewport-memory";
@@ -63,6 +64,8 @@ type DragSession = {
   single: boolean;
   frame: number | null;
   lastDelta: { x: number; y: number };
+  // Where each dragged child of a main idea started around it (3-4: settleBranches).
+  regions: Record<string, RootRegion>;
 };
 
 export const CONNECTION_DRAG_THRESHOLD_PX = 6;
@@ -114,6 +117,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
   const moveNodesBy = useEditorStore((s) => s.moveNodesBy);
   const setDropTarget = useEditorStore((s) => s.setDropTarget);
   const reparentNode = useEditorStore((s) => s.reparentNode);
+  const settleBranches = useEditorStore((s) => s.settleBranches);
   const revealRequest = useEditorStore((s) => s.revealRequest);
   const { screenToFlowPosition, getInternalNode, getViewport, setCenter } = useReactFlow();
   const flowStore = useStoreApi();
@@ -188,6 +192,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
         single: dragged.length === 1 && !isFrame(node),
         frame: null,
         lastDelta: { x: 0, y: 0 },
+        regions: rootRegions(all, allEdges, draggedIds),
       };
     },
     [commitBeforeDrag, readOnly, flowStore],
@@ -221,6 +226,8 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
       if (session.frame !== null) cancelAnimationFrame(session.frame);
       const delta = { x: node.position.x - session.anchorStart.x, y: node.position.y - session.anchorStart.y };
       if (Object.keys(session.followerStart).length > 0) moveNodesBy(session.followerStart, delta);
+      // Dragged above or below its main idea, or out to a side: that kind of branch now.
+      settleBranches(session.regions);
       const targetId = useEditorStore.getState().dropTargetId;
       setDropTarget(null);
       if (!targetId || !session.single) return;
@@ -231,7 +238,7 @@ export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {
         });
       }
     },
-    [moveNodesBy, setDropTarget, reparentNode],
+    [moveNodesBy, setDropTarget, reparentNode, settleBranches],
   );
 
   // Track where the cursor is over the canvas (in flow coordinates) so addRootNode

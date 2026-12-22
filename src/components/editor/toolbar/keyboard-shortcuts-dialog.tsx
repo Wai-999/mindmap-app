@@ -25,6 +25,10 @@ interface Shortcut {
 const SHORTCUTS: Shortcut[] = [
   { keys: ["↑", "↓", "←", "→"], description: "Move selection to the nearest idea in that direction" },
   { keys: ["⌘", "↑ ↓ ← →"], description: "Add an idea in that direction (Ctrl on Windows)" },
+  {
+    keys: ["⇧", "⌘", "↑ ↓"],
+    description: "On a main idea: add a first or last branch to its list, instead of one growing up or down (Ctrl on Windows)",
+  },
   { keys: ["Tab"], description: "Add a child idea" },
   { keys: ["Enter"], description: "Add a sibling idea" },
   { keys: ["⇧", "Enter"], description: "New line while editing an idea's text" },

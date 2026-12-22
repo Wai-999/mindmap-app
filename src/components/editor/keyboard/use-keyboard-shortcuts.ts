@@ -254,11 +254,16 @@ export function useKeyboardShortcuts(endpoint: string) {
       // tree structure, since a hierarchy edge can render to either side of its
       // parent and the canvas also supports top-down/radial layouts.
       // Cmd/Ctrl+Arrow adds an idea in that direction (the same as the node's "+"
-      // on that side); plain arrows below keep navigating.
-      if (isMod && e.key in ARROW_DIRECTIONS && !e.altKey && !e.shiftKey) {
+      // on that side); plain arrows below keep navigating. Shift+Cmd/Ctrl+Up/Down adds
+      // one in the idea's list instead — on a main idea, a first/last child rather than
+      // a vertical branch (3-4); elsewhere the same as without Shift.
+      const inStack = e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown");
+      if (isMod && e.key in ARROW_DIRECTIONS && !e.altKey && (!e.shiftKey || inStack)) {
         e.preventDefault();
-        if (store.selectedNodeId && !hiddenIds.has(store.selectedNodeId)) {
-          store.addDirectionalNode(store.selectedNodeId, ARROW_DIRECTIONS[e.key]);
+        const id = store.selectedNodeId;
+        if (id && !hiddenIds.has(id)) {
+          if (inStack) store.addDirectionalNode(id, ARROW_DIRECTIONS[e.key], { inStack });
+          else store.addDirectionalNode(id, ARROW_DIRECTIONS[e.key]);
         }
         return;
       }

@@ -1,9 +1,9 @@
 import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 import { getChildIds, getHiddenIds, getParentId, getRootNodes, getSubtreeIds, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
 import { walkForestPreOrder } from "@/lib/mindmap/walk-tree";
-import { getTreeLayoutModes } from "@/lib/mindmap/edge-docking";
+import { getTreeLayoutModes, getVerticalBranches } from "@/lib/mindmap/edge-docking";
 import { getNodeSize } from "@/lib/mindmap/node-size";
-import { sideOf } from "@/lib/mindmap/branch-side";
+import { stackKey, withoutBranch } from "@/lib/mindmap/branch-side";
 import { generateEdgeId } from "@/lib/mindmap/id";
 import { makeRoom } from "@/lib/mindmap/make-room";
 
@@ -76,7 +76,9 @@ export function planOutdent(nodes: MindmapNode[], edges: MindmapEdge[], id: stri
   const grandId = getParentId(edges, parentId);
 
   if (!grandId) {
-    const node = nodes.find((n) => n.id === id)!;
+    const found = nodes.find((n) => n.id === id)!;
+    // A main idea of its own now: up/down (3-4) meant nothing without one above it.
+    const node = found.data.branch ? { ...found, data: withoutBranch(found.data) } : found;
     const rest = nodes.filter((n) => n.id !== id);
     rest.splice(rest.findIndex((n) => n.id === parentId) + 1, 0, node);
     return { nodes: rest, edges: withoutLine };
@@ -106,15 +108,27 @@ export function placeBranchAfter(
   const own = branchSpan(nodes, branch, axis);
   const insertAt = branchSpan(nodes, getSubtreeIds(edges, afterId), axis).max + STACK_GAP;
 
-  const side = sideOf(anchor, parent);
+  const vertical = getVerticalBranches(nodes, edges);
+  const ownStack = stackKey(vertical, anchor, parent, axis);
   const later = getChildIds(edges, parentId)
     .map((c) => byId.get(c))
     .filter(
       (n): n is MindmapNode =>
-        !!n && n.id !== afterId && n.id !== id && (axis === "x" || sideOf(n, parent) === side) && n.position[axis] > anchor.position[axis],
+        !!n &&
+        n.id !== afterId &&
+        n.id !== id &&
+        stackKey(vertical, n, parent, axis) === ownStack &&
+        n.position[axis] > anchor.position[axis],
     )
     .map((n) => n.id);
   let next = makeRoom(nodes, edges, later, insertAt, own.max - own.min, axis);
+  // It joins afterId's stack: after a vertical branch (3-4), as one more in that row;
+  // anywhere else, as an ordinary branch.
+  const kind = vertical.has(afterId) ? anchor.data.branch : undefined;
+  next = next.map((n) => {
+    if (n.id !== id || n.data.branch === kind) return n;
+    return { ...n, data: kind ? { ...n.data, branch: kind } : withoutBranch(n.data) };
+  });
 
   // Line the branch up with afterId across the axis, and start it at insertAt.
   const head = byId.get(id)!;
@@ -160,8 +174,11 @@ export function planReorder(nodes: MindmapNode[], edges: MindmapEdge[], id: stri
   const parent = byId.get(parentId)!;
   const a = byId.get(id)!;
   const b = byId.get(otherId)!;
-  const axis = axisOf(nodes, edges, parentId);
-  if (axis === "y" && sideOf(a, parent) !== sideOf(b, parent)) return { nodes, edges: nextEdges };
+  // Along their own stack (a row of vertical branches runs across — 3-4); two
+  // different stacks only trade places in the order.
+  const axis = axisOf(nodes, edges, id);
+  const vertical = getVerticalBranches(nodes, edges);
+  if (stackKey(vertical, a, parent, axis) !== stackKey(vertical, b, parent, axis)) return { nodes, edges: nextEdges };
 
   const [first, second] = a.position[axis] <= b.position[axis] ? [a, b] : [b, a];
   const firstIds = getSubtreeIds(edges, first.id);

@@ -126,17 +126,13 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3z Zawgyi detector on paste/import (myanmar-tools 1.1.3, lazy) | done | fe77732 |
 | 3-1 C13-slim Lock + Bring to Front / Send to Back | done | bb98952 |
 | 3-2 C48 update check (GitHub Releases) + Windows installer (NSIS) | done | 427034e |
-| 3-3 C12-v1 Frames | done | (this commit) |
-| 3-4 C11b vertical branches | next | |
+| 3-3 C12-v1 Frames | done | 522503c |
+| 3-4 C11b vertical branches | done | (this commit) |
 
 ## Next executable task (Wave 3)
-3-4 C11b vertical branches (approved at the end of Wave 2: "Vertical branches"; report line
-1368; D3 default kept "first/last child now, vertical branches later"): optional
-nodeDataSchema.branch 'up' | 'down'; branch-side adds up/down (a stored value wins, legacy
-geometry otherwise); the layout composes top-to-bottom fans above and below the root after the
-left/right groups; adding up/down from a ROOT grows a vertical branch. Must fit 3-3: frames
-are never roots or branches. Accept: legacy maps lay out identically; an up subtree lies
-entirely above the root. Tests: layout snapshots, round trip, duplicate, undo.
+Every approved Wave 3 item is built. End of wave: the full gate (e2e-local, the full web suite,
+the desktop suite after `npm run electron:prepare`, prisma generate + the postgresql check), then
+report to the user and ask for approval before any merge, push, reinstall or GitHub release.
 
 The NSIS installer (3-2) is configured but not built: its first build downloads the NSIS
 toolchain — ask with the release (#369). No GitHub Release exists yet (#370).

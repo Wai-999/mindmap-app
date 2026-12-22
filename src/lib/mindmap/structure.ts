@@ -3,6 +3,7 @@ import { getChildIds, getDescendantIds, getParentId, getSubtreeIds, isHierarchyE
 import { generateEdgeId } from "@/lib/mindmap/id";
 import { getNodeSize } from "@/lib/mindmap/node-size";
 import { sideOf, type BranchSide } from "@/lib/mindmap/branch-side";
+import { getTreeLayoutModes, getVerticalBranches } from "@/lib/mindmap/edge-docking";
 
 // Changing a map's structure by hand: dragging a branch, dropping an idea onto another
 // to make it a child, deleting an idea but keeping what hangs off it.
@@ -72,9 +73,23 @@ const SLOT_GAP = 46; // same as Tidy's sibling gap
 const FIRST_CHILD_GAP = 80; // parent → first child, like Tidy's generation gap
 
 /**
+ * Which way a new child of `parentId` goes: to a side (a left-right tree), down (a
+ * top-to-bottom tree, or a vertical branch going down) or up (a vertical branch going
+ * up — 3-4).
+ */
+export type ChildFlow = "side" | "down" | "up";
+
+export function childFlow(nodes: MindmapNode[], edges: MindmapEdge[], parentId: string): ChildFlow {
+  const vertical = getVerticalBranches(nodes, edges).get(parentId);
+  if (vertical) return vertical;
+  return getTreeLayoutModes(nodes, edges).get(parentId) === "TB" ? "down" : "side";
+}
+
+/**
  * The top-left spot for `nodeId` as the new last child of `parentId`: after the
  * parent's existing children on that side (below them in a left-right tree, to their
- * right in a top-to-bottom one), past their whole branches so nothing is covered.
+ * right in a top-to-bottom one or a vertical branch), past their whole branches so
+ * nothing is covered. A main idea's vertical branches aren't on any side.
  */
 export function nextChildSlot(
   nodes: MindmapNode[],
@@ -82,20 +97,24 @@ export function nextChildSlot(
   parentId: string,
   nodeId: string,
   side: BranchSide,
-  topToBottom: boolean,
+  flow: ChildFlow,
 ): { x: number; y: number } {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const parent = byId.get(parentId)!;
   const moving = byId.get(nodeId)!;
   const p = getNodeSize(parent);
   const m = getNodeSize(moving);
+  const rows = flow !== "side";
+  const vertical = getVerticalBranches(nodes, edges);
   const siblings = getChildIds(edges, parentId)
-    .filter((id) => id !== nodeId)
+    .filter((id) => id !== nodeId && (rows || !vertical.has(id)))
     .map((id) => byId.get(id))
-    .filter((n): n is MindmapNode => !!n && (topToBottom || sideOf(n, parent) === side));
+    .filter((n): n is MindmapNode => !!n && (rows || sideOf(n, parent) === side));
 
   if (siblings.length === 0) {
-    if (topToBottom) return { x: parent.position.x + (p.width - m.width) / 2, y: parent.position.y + p.height + FIRST_CHILD_GAP };
+    const centred = parent.position.x + (p.width - m.width) / 2;
+    if (flow === "down") return { x: centred, y: parent.position.y + p.height + FIRST_CHILD_GAP };
+    if (flow === "up") return { x: centred, y: parent.position.y - FIRST_CHILD_GAP - m.height };
     return {
       x: side === "right" ? parent.position.x + p.width + FIRST_CHILD_GAP : parent.position.x - FIRST_CHILD_GAP - m.width,
       y: parent.position.y + (p.height - m.height) / 2,
@@ -109,10 +128,13 @@ export function nextChildSlot(
       const n = byId.get(id);
       if (!n) return -Infinity;
       const size = getNodeSize(n);
-      return topToBottom ? n.position.x + size.width : n.position.y + size.height;
+      return rows ? n.position.x + size.width : n.position.y + size.height;
     }),
   );
-  if (topToBottom) return { x: far + SLOT_GAP, y: Math.min(...siblings.map((s) => s.position.y)) };
+  // In a row: lined up with the others — by their tops going down, by their bottoms
+  // (the side facing the parent) going up.
+  if (flow === "up") return { x: far + SLOT_GAP, y: Math.max(...siblings.map((s) => s.position.y + getNodeSize(s).height)) - m.height };
+  if (rows) return { x: far + SLOT_GAP, y: Math.min(...siblings.map((s) => s.position.y)) };
   const x =
     side === "right"
       ? Math.min(...siblings.map((s) => s.position.x))

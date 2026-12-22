@@ -47,4 +47,12 @@ describe("KeyboardShortcutsDialog", () => {
     expect(row.textContent).toContain("⌥⌘G");
     expect(screen.getByText(/or a frame without its ideas/)).toBeInTheDocument();
   });
+
+  it("lists ⇧⌘↑/↓ for a first or last branch on a main idea (3-4)", () => {
+    renderDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    const row = screen.getByText(/On a main idea: add a first or last branch to its list, instead of one growing up or down/).closest("li")!;
+    expect(row.textContent).toContain("⇧⌘↑ ↓");
+    expect(row.textContent).toContain("(Ctrl on Windows)");
+  });
 });

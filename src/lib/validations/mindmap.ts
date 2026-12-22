@@ -90,6 +90,11 @@ export const nodeDataSchema = z.object({
   // `color`, size in width/height); never part of the tree. See lib/mindmap/frames.ts.
   // Older builds keep it (data passes through) and draw a large card.
   frame: z.boolean().optional(),
+  // A vertical branch (3-4): on a main idea's direct child, it grows up or down from
+  // the main idea, org-chart style, instead of to a side. Read only under a main idea
+  // whose tree reads left-right (see lib/mindmap/edge-docking.ts readTrees). Older
+  // builds keep it (data passes through) and treat the idea as a side branch.
+  branch: z.enum(["up", "down"]).optional(),
 });
 
 export const mindmapNodeSchema = z.object({
