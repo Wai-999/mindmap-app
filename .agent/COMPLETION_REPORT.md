@@ -1,7 +1,7 @@
 # Completion report — Wave 2 (power features)
 
-**Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS — not released.** Nothing has been merged, pushed,
-deployed or reinstalled. The installed desktop app is still Wave 1.
+**Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS. Released on your approval (2026-12-21) as 0.2.0** — see
+"Release" at the end of this section.
 
 - Branch `wave-2-power`, from `main` @ 7a1f463 (the Wave 1 release + records).
 - Spec: `docs/research/freeform-power-upgrade-report.md` §4 Wave 2 (2a-1…2a-13, 2b-1…2b-20), with
@@ -101,12 +101,34 @@ deployed or reinstalled. The installed desktop app is still Wave 1.
 4. Committing a label on a map of ~800 ideas still takes ~150 ms (one re-render).
 5. No CI in the repo, so only the local runs above have checked this branch.
 
-## Before release (needs your approval)
+## Before release (approved 2026-12-21; done, see Release)
 - **Hosted database first:** `npx prisma migrate deploy` against Neon (adds `deletedAt`). Without
   it, the deployed web app's map queries fail. Pushing `main` deploys to Vercel straight away.
 - Desktop: wait for "Saved", quit, back up the userData folder, pack mac + win, smoke test. The
   smoke test should cover the library migration, KaTeX fonts in a note, Word export, and the menu
   keystrokes (⌘Z, ⌘N, the unsaved-changes dot, Back Up Now).
+
+
+## Release (approved by you, 2026-12-21)
+- Hosted database (Neon): `prisma migrate deploy` applied `20261221000000_add_recently_deleted`
+  (one nullable column + an index; the live Wave 1 app ignores it). `migrate status`: up to date.
+- Merged into `main` as 6ec72b2 (a merge commit, so `git revert -m 1 6ec72b2` undoes all of Wave 2);
+  `main`'s tree identical to the tested branch; typecheck re-run on main ✓. Version 0.2.0 (afa4727).
+- Pushed `wave-2-power` and `main` (`232619f..afa4727`, which also carried the Wave 1 release record).
+  Vercel reports "Deployment has completed". The deploy URL is behind Vercel's login, so I couldn't load it.
+- Desktop: packed `Mindmap-0.2.0-arm64.dmg` and `Mindmap-0.2.0-win.zip` (in `release/`). You saw
+  "Saved" and quit the app. Library backed up first to
+  `~/Library/Application Support/Mindmap/manual-backups/pre-wave2-20261221-215414/` (database
+  byte-identical, integrity ok, 11 maps, 434 versions, 31 attachments — files identical).
+- Smoke test of the packed app on a throwaway copy of that library: version 0.2.0; library upgraded
+  (pre-migrate backup made, every map's content unchanged); dashboard 11 maps; a note's $$ maths
+  rendered with KaTeX's fonts (200); Word export made a valid .docx; File ▸ Back Up Now → "Backed up";
+  File ▸ New Map opened a new map; no console errors; integrity ok after quitting.
+- Installed: the 0.1.1 app moved to the Trash (`Mindmap-0.1.1.app`), 0.2.0 copied to /Applications and
+  opened on your real library: upgraded (its own `backups/pre-migrate-0.2.0.db` first), integrity ok,
+  11 maps / 31 attachments / 434 versions, every map's content identical to the backup (hash).
+- Not checked by me (needs a real keyboard on the native menu, SHIP NOTE 2b-17): ⌘Z / ⇧⌘Z on the
+  canvas, ⌘Z/⌘C/⌘V/⌘A inside a label, ⌘N, and the close button's dot while typing.
 
 ---
 
