@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { storage } from "@/lib/storage";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError } from "@/lib/api-response";
+import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 import { deleteAttachment, contentDisposition, isInlineSafeMimeType } from "@/lib/mindmap/attachments";
 
 interface RouteParams {
@@ -36,7 +36,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   });
 }
 
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Attachment not found", parentGone: "Mindmap not found" };
+
+export const DELETE = withKnownErrors(async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -49,4 +52,4 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   await deleteAttachment(attachment);
   return jsonOk({ id: attachmentId });
-}
+}, known);

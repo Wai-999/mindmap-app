@@ -3,15 +3,18 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError } from "@/lib/api-response";
+import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
 
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Mindmap not found" };
+
 // Brings a map back from Recently Deleted: it shows on the dashboard again (in its
 // folder, if that still exists) and its share links work again.
-export async function POST(_request: NextRequest, { params }: RouteParams) {
+export const POST = withKnownErrors(async function POST(_request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -21,4 +24,4 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
 
   if (mindmap.deletedAt) await prisma.mindmap.update({ where: { id }, data: { deletedAt: null } });
   return jsonOk({ id });
-}
+}, known);

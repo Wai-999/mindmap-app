@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getOwnedMindmap } from "@/lib/permissions";
-import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { updateShareLinkSchema } from "@/lib/validations/share";
 import { getLiveblocksClient, isLiveblocksConfigured } from "@/lib/liveblocks/config";
@@ -23,7 +23,10 @@ async function assertLinkOwnership(userId: string, mindmapId: string, linkId: st
   return link;
 }
 
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Share link not found" };
+
+export const PATCH = withKnownErrors(async function PATCH(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -49,9 +52,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   await tellOpenTabs(id);
   return jsonOk({ id: updated.id });
-}
+}, known);
 
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export const DELETE = withKnownErrors(async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -62,7 +65,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   await prisma.shareLink.delete({ where: { id: linkId } });
   await tellOpenTabs(id);
   return jsonOk({ id: linkId });
-}
+}, known);
 
 // Visitors who have the map open check their link again (3w-3).
 async function tellOpenTabs(mindmapId: string) {

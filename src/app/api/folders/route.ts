@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { jsonOk, jsonError, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { createFolderSchema } from "@/lib/validations/organization";
 
@@ -18,7 +18,7 @@ export async function GET() {
   return jsonOk({ folders });
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withKnownErrors(async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -33,4 +33,4 @@ export async function POST(request: NextRequest) {
     select: { id: true, name: true },
   });
   return jsonOk({ folder }, 201);
-}
+});

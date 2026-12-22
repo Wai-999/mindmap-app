@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { resolveShareAccess } from "@/lib/permissions";
-import { jsonOk, jsonError } from "@/lib/api-response";
+import { jsonOk, jsonError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { copyAttachmentsInto, copyAttachmentsSchema } from "@/lib/mindmap/attachments";
 
@@ -9,9 +9,12 @@ interface RouteParams {
   params: Promise<{ token: string }>;
 }
 
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Link not found" };
+
 // Pasted or duplicated pictures/files through an edit link: only files already on
 // this same map can be copied (the link grants nothing else).
-export async function POST(request: NextRequest, { params }: RouteParams) {
+export const POST = withKnownErrors(async function POST(request: NextRequest, { params }: RouteParams) {
   const { token } = await params;
   const result = await resolveShareAccess(token);
   if (!result.ok) {
@@ -28,4 +31,4 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
   const attachments = await copyAttachmentsInto(result.mindmap.id, [result.mindmap.id], parsed.data.items);
   return jsonOk({ attachments }, 201);
-}
+}, known);

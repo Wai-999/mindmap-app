@@ -1,14 +1,14 @@
 import type { NextRequest } from "next/server";
 
 import { auth } from "@/lib/auth";
-import { jsonError, jsonOk } from "@/lib/api-response";
+import { jsonError, jsonOk, withKnownErrors } from "@/lib/api-response";
 import { importLibraryZip, LibraryImportError } from "@/lib/export/library-zip";
 
 const MAX_ARCHIVE_BYTES = 250 * 1024 * 1024;
 
 // "Import maps" (dashboard account menu): a zip from "Export all maps" (or any zip of
 // .mindmap.json files). Always creates new maps; never overwrites existing ones.
-export async function POST(request: NextRequest) {
+export const POST = withKnownErrors(async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -28,4 +28,4 @@ export async function POST(request: NextRequest) {
     console.error("Import failed", err);
     return jsonError("Import failed", 500);
   }
-}
+});

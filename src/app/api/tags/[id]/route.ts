@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { jsonOk, jsonError, jsonConflict, jsonValidationError } from "@/lib/api-response";
+import { jsonOk, jsonError, jsonConflict, jsonValidationError, withKnownErrors } from "@/lib/api-response";
 import { readJsonBody } from "@/lib/read-json";
 import { updateTagSchema } from "@/lib/validations/organization";
 
@@ -16,12 +16,15 @@ async function ownedTag(ownerId: string, id: string) {
   return tag && tag.ownerId === ownerId ? tag : null;
 }
 
+// What this route says when the database reports a race (3w-5a — api-response.ts).
+const known = { notFound: "Tag not found", conflict: "A tag with that name already exists" };
+
 /**
  * Rename a tag ({ name }) or merge it into another of yours ({ mergeInto }): every
  * map with it gets the other tag, then it's deleted. Renaming to a name another tag
  * already has answers 409 with that tag, so the app can offer to merge instead.
  */
-export async function PATCH(request: NextRequest, { params }: RouteParams) {
+export const PATCH = withKnownErrors(async function PATCH(request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
   const ownerId = session.user.id;
@@ -70,10 +73,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
     throw err;
   }
-}
+}, known);
 
 /** Delete a tag: it comes off every map that had it; the maps stay. */
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export const DELETE = withKnownErrors(async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const session = await auth();
   if (!session?.user) return jsonError("Unauthorized", 401);
 
@@ -82,4 +85,4 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   await prisma.tag.delete({ where: { id } });
   return jsonOk({ id });
-}
+}, known);
