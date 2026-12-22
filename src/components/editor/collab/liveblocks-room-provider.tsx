@@ -57,6 +57,9 @@ export function LiveblocksRoomProvider({
     // Presence fields must be set before enterRoom, since it captures `initialPresence`
     // from the store's state at that exact moment.
     useLiveblocksStore.setState({ name: userName, color: colorRef.current });
+    // Not carried from the previous room: a room without a stamp is filled with "unknown",
+    // never with another map's (3w-1b).
+    useLiveblocksStore.setState({ savedAt: null });
 
     // LiveblocksBridge is rendered as this component's child below (only once `loaded`),
     // so its own mount effect (which seeds liveblocks-store's nodes/edges from

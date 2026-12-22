@@ -170,10 +170,11 @@ describe("POST /api/liveblocks-auth", () => {
       edges: [],
     };
     const stored = () => encodeContent(content as Parameters<typeof encodeContent>[0]);
+    const SAVED = new Date("2026-12-21T08:00:00.000Z");
 
     it("before the owner's token is issued, with the map as the editor opens it", async () => {
       auth.mockResolvedValue({ user: { id: "u1" } });
-      getOwnedMindmap.mockResolvedValue({ id: "m1", ownerId: "u1", title: "ပွဲ Party", content: stored() });
+      getOwnedMindmap.mockResolvedValue({ id: "m1", ownerId: "u1", title: "ပွဲ Party", content: stored(), updatedAt: SAVED });
       const res = await POST(makeRequest({ room: "mindmap:m1" }));
       expect(res.status).toBe(200);
       expect(fillRoomOnce).toHaveBeenCalledTimes(1);
@@ -183,6 +184,8 @@ describe("POST /api/liveblocks-auth", () => {
       expect(filledWith.nodes.map((n: { data: { label: string } }) => n.data.label)).toEqual(["ခရီး Trip"]);
       expect(filledWith.edges).toEqual([]);
       expect(filledWith.title).toBe("ပွဲ Party");
+      // 3w-1b: and which saved copy it is, so a tab can tell when the room falls behind.
+      expect(filledWith.savedAt).toBe("2026-12-21T08:00:00.000Z");
       expect(fillRoomOnce.mock.invocationCallOrder[0]).toBeLessThan(authorize.mock.invocationCallOrder[0]);
     });
 
@@ -190,7 +193,7 @@ describe("POST /api/liveblocks-auth", () => {
       for (const permission of ["VIEW", "EDIT"]) {
         fillRoomOnce.mockClear();
         auth.mockResolvedValue(null);
-        resolveShareAccess.mockResolvedValue({ ok: true, mindmap: { id: "m1", content: stored() }, permission });
+        resolveShareAccess.mockResolvedValue({ ok: true, mindmap: { id: "m1", content: stored(), updatedAt: SAVED }, permission });
         const res = await POST(makeRequest({ room: "mindmap:m1", token: "tok" }));
         expect(res.status).toBe(200);
         expect(fillRoomOnce).toHaveBeenCalledTimes(1);
@@ -201,7 +204,7 @@ describe("POST /api/liveblocks-auth", () => {
     it("a room that couldn't be filled still lets the tab in (it fills it, as before)", async () => {
       fillRoomOnce.mockResolvedValue("failed");
       auth.mockResolvedValue({ user: { id: "u1" } });
-      getOwnedMindmap.mockResolvedValue({ id: "m1", ownerId: "u1", content: stored() });
+      getOwnedMindmap.mockResolvedValue({ id: "m1", ownerId: "u1", content: stored(), updatedAt: SAVED });
       const res = await POST(makeRequest({ room: "mindmap:m1" }));
       expect(res.status).toBe(200);
       expect(authorize).toHaveBeenCalledTimes(1);
@@ -220,7 +223,7 @@ describe("POST /api/liveblocks-auth", () => {
       getOwnedMindmap.mockResolvedValue(null);
       expect((await POST(makeRequest({ room: "mindmap:m1" }))).status).toBe(404);
       auth.mockResolvedValue(null);
-      resolveShareAccess.mockResolvedValue({ ok: true, mindmap: { id: "other", content: stored() }, permission: "EDIT" });
+      resolveShareAccess.mockResolvedValue({ ok: true, mindmap: { id: "other", content: stored(), updatedAt: SAVED }, permission: "EDIT" });
       expect((await POST(makeRequest({ room: "mindmap:m1", token: "tok" }))).status).toBe(404);
       expect((await POST(makeRequest({ room: "mindmap:m1" }))).status).toBe(401);
       expect(fillRoomOnce).not.toHaveBeenCalled();

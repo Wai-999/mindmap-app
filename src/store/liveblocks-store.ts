@@ -28,6 +28,10 @@ interface LiveblocksState {
   // others — and whichever tab saves (only one tab in a room does). "" until known.
   title: string;
   setTitle: (title: string) => void;
+  // Which saved copy of the map the room's copy matches — its updatedAt (3w-1b,
+  // lib/liveblocks/room-saved-at.ts). Null until known (a room from before it was kept).
+  savedAt: string | null;
+  setSavedAt: (savedAt: string) => void;
 
   // Presence-synced (see presenceMapping below) — this client's own broadcast state,
   // used to render remote-collaborator selection rings and the avatar stack. Assigned
@@ -75,6 +79,8 @@ export const useLiveblocksStore = create<WithLiveblocks<LiveblocksState, Mindmap
         setContent: (nodes, edges) => set({ nodes, edges }),
         title: "",
         setTitle: (title) => set({ title }),
+        savedAt: null,
+        setSavedAt: (savedAt) => set({ savedAt }),
 
         name: "",
         color: "",
@@ -83,7 +89,7 @@ export const useLiveblocksStore = create<WithLiveblocks<LiveblocksState, Mindmap
       }),
       {
         client,
-        storageMapping: { nodes: true, edges: true, title: true },
+        storageMapping: { nodes: true, edges: true, title: true, savedAt: true },
         presenceMapping: { name: true, color: true, selectedNodeId: true },
       },
     ),

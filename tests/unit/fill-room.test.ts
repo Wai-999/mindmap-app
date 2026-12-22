@@ -43,6 +43,13 @@ describe("the room's storage, built as @liveblocks/zustand builds it", () => {
     expect((root.data.data as unknown as { data: { tags: { liveblocksType: string } } }).data.tags.liveblocksType).toBe("LiveList");
   });
 
+  it("and which saved copy it is, when known (3w-1b) — a room from before has none", () => {
+    expect(toJson(roomDocument({ nodes, edges, title, savedAt: "2026-12-21T08:00:00.000Z" }))).toEqual(
+      JSON.parse(JSON.stringify({ nodes, edges, title, savedAt: "2026-12-21T08:00:00.000Z" })),
+    );
+    expect(toJson(roomDocument({ nodes, edges, title }))).not.toHaveProperty("savedAt");
+  });
+
   it("holds exactly the map and its title — Burmese as written, nulls kept, missing fields left out", () => {
     expect(toJson(roomDocument({ nodes, edges, title }))).toEqual(JSON.parse(JSON.stringify({ nodes, edges, title })));
     expect(toJson(roomDocument({ nodes: [], edges: [], title: "" }))).toEqual({ nodes: [], edges: [], title: "" });

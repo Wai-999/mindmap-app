@@ -119,7 +119,8 @@ SHIP NOTE (2b-17): real keystrokes can't be driven through the native menu in te
 | 3w-2 W-1a live view-only updates, title in the room, attachment refetch | done | f58d529 |
 | 3w-3 W-1b Share dialog (Retry, expiry, full URL, inline permission, soft revoke, Expired); desktop “Send a copy”; open tabs follow their link; saving hand-over | done | 49d00e8 |
 | 3w-4 W-2 collaborator colours, grapheme initials, avatars in the shared banner | done | 432514d |
-| 3w-5a W-3 Prisma known errors → 409/404 on every write route | done | (this commit) |
+| 3w-5a W-3 Prisma known errors → 409/404 on every write route | done | d5b6a7f |
+| 3w-1b a room behind the saved map no longer undoes it (found by the full web e2e) | done | (this commit) |
 | 3w-5b W-3 rate limits on the shared routes | next | |
 | 3w-5c W-3 sign-up email verification (only with SMTP set up) | | |
 | 3z Zawgyi detector on paste/import (myanmar-tools, lazy) | | |

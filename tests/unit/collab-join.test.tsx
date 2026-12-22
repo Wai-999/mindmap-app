@@ -14,7 +14,7 @@ import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 // copy as it arrived. Now the room waits for this map, and the room's copy is merged
 // with this tab's edits instead of replacing them.
 
-type Content = { nodes: unknown[]; edges: unknown[]; title?: string };
+type Content = { nodes: unknown[]; edges: unknown[]; title?: string; savedAt?: string | null };
 
 // A stand-in for @liveblocks/zustand with one copy of each room's storage: enterRoom
 // starts loading; storageArrives() does what the middleware does when the room loads
@@ -43,6 +43,8 @@ vi.mock("@/store/liveblocks-store", async () => {
     setContent: (nodes: unknown[], edges: unknown[]) => void;
     title: string;
     setTitle: (title: string) => void;
+    savedAt: string | null;
+    setSavedAt: (savedAt: string) => void;
     setSelectedNodeId: (id: string | null) => void;
     name: string;
     color: string;
@@ -66,6 +68,11 @@ vi.mock("@/store/liveblocks-store", async () => {
         setTitle: (title) => {
           set({ title });
           if (rooms.loaded && rooms.current) rooms.storage[rooms.current] = { ...rooms.storage[rooms.current]!, title };
+        },
+        savedAt: null,
+        setSavedAt: (savedAt) => {
+          set({ savedAt });
+          if (rooms.loaded && rooms.current) rooms.storage[rooms.current] = { ...rooms.storage[rooms.current]!, savedAt };
         },
         setSelectedNodeId: (id) => set({ selectedNodeId: id }),
         liveblocks: {
@@ -109,8 +116,9 @@ function storageArrives() {
     // room may hold the map but no title yet).
     const stored = (rooms.storage[id] ??= { nodes: s.nodes, edges: s.edges });
     if (stored.title === undefined && s.title !== "") stored.title = s.title;
+    if (!("savedAt" in stored)) stored.savedAt = s.savedAt; // 3w-1b: likewise its stamp
     rooms.loaded = true;
-    useLiveblocksStore.setState({ nodes: stored.nodes as MindmapNode[], edges: stored.edges as MindmapEdge[], title: stored.title ?? "" });
+    useLiveblocksStore.setState({ nodes: stored.nodes as MindmapNode[], edges: stored.edges as MindmapEdge[], title: stored.title ?? "", savedAt: stored.savedAt ?? null });
     useLiveblocksStore.setState({ liveblocks: { ...useLiveblocksStore.getState().liveblocks, isStorageLoading: false } });
   });
 }
@@ -158,7 +166,7 @@ beforeEach(() => {
   rooms.self = null;
   rooms.listeners = [];
   heldBack.saves = 0;
-  useLiveblocksStore.setState({ nodes: [], edges: [], title: "" });
+  useLiveblocksStore.setState({ nodes: [], edges: [], title: "", savedAt: null });
   useEditorStore.setState({ mindmapId: null, nodes: [], edges: [], readOnly: false });
   useHistoryStore.getState().reset();
 });
@@ -509,5 +517,125 @@ describe("a share link changing, and handing saving over", () => {
     view.unmount();
     others([]);
     expect(heldBack.saves).toBe(0);
+  });
+});
+
+// 3w-1b (found by the full web e2e): a tab that edits without the room — its live
+// connection blocked, Liveblocks down, the sign-in limit reached — saves straight to the
+// database, and the room keeps the older copy. The next tab to join merged that older copy
+// in as someone's edit: the newer work undone, and saved that way.
+describe("a room whose copy is older than the saved map", () => {
+  const SAVED = "2026-12-21T00:00:00.000Z"; // this tab's saved copy (see map())
+  const EARLIER = "2026-12-20T09:00:00.000Z";
+  const LATER = "2026-12-21T05:00:00.000Z";
+  const older = (savedAt?: string): Content => ({
+    nodes: [idea("old", "Main Idea")],
+    edges: [],
+    title: "Old title",
+    ...(savedAt ? { savedAt } : {}),
+  });
+  function join(room: Content, opts: { canWrite?: boolean; others?: { connectionId: number; canWrite: boolean }[] } = {}) {
+    rooms.storage[ROOM] = room;
+    act(() => map("trip", trip()));
+    const view = render(<LiveblocksRoomProvider mindmapId="trip" userName="A" canWrite={opts.canWrite}><div /></LiveblocksRoomProvider>);
+    act(() => useLiveblocksStore.setState({ liveblocks: { ...useLiveblocksStore.getState().liveblocks, others: (opts.others ?? []) as never } }));
+    return view;
+  }
+  const saved = (updatedAt: string) => act(() => useEditorStore.setState({ lastSyncedUpdatedAt: updatedAt }));
+
+  it("saved since, and no one here: the saved map is shown, and the room gets it — ideas, title, stamp", () => {
+    join(older(EARLIER));
+    storageArrives();
+    expect(editorLabels()).toEqual(["ခရီး Trip"]);
+    expect(useEditorStore.getState().title).toBe("trip");
+    expect(useEditorStore.getState().dirty).toBe(false); // nothing new to save
+    expect(labels(rooms.storage[ROOM])).toEqual(["ခရီး Trip"]);
+    expect(rooms.storage[ROOM]!.title).toBe("trip");
+    expect(rooms.storage[ROOM]!.savedAt).toBe(SAVED);
+  });
+
+  it("an idea added here while it loaded comes along", () => {
+    join(older(EARLIER));
+    act(() => useEditorStore.setState({ nodes: [...trip(), idea("new", "ဟိုတယ် Hotel")] }));
+    storageArrives();
+    expect(labels(rooms.storage[ROOM])).toEqual(["ခရီး Trip", "ဟိုတယ် Hotel"]);
+  });
+
+  it("whoever else is here (a newcomer can't know yet, the e2e showed): still the saved map", () => {
+    join(older(EARLIER), { others: [{ connectionId: 2, canWrite: true }, { connectionId: 3, canWrite: false }] });
+    storageArrives();
+    expect(editorLabels()).toEqual(["ခရီး Trip"]);
+    expect(rooms.storage[ROOM]!.savedAt).toBe(SAVED);
+  });
+
+  it("a view-only visitor writes nothing, whatever the stamp", () => {
+    join(older(EARLIER), { canWrite: false });
+    storageArrives();
+    expect(rooms.storage[ROOM]).toMatchObject({ title: "Old title", savedAt: EARLIER });
+    expect(labels(rooms.storage[ROOM])).toEqual(["Main Idea"]);
+  });
+
+  it("the room's stamp is this saved copy: its newer, unsaved edit is kept (a tab closed before saving)", () => {
+    join({ nodes: [...trip(), idea("x", "Hotel")], edges: [], title: "trip", savedAt: SAVED });
+    storageArrives();
+    expect(editorLabels()).toEqual(["ခရီး Trip", "Hotel"]);
+    expect(useEditorStore.getState().dirty).toBe(true); // saved from here
+  });
+
+  it("the room's stamp is newer than this page's copy (saved after it loaded): the room's", () => {
+    join({ nodes: [idea("root", "ခရီးစဉ် Trip plan")], edges: [], title: "trip", savedAt: LATER });
+    storageArrives();
+    expect(editorLabels()).toEqual(["ခရီးစဉ် Trip plan"]);
+  });
+
+  it("a room from before the stamp: as always — and the first save stamps it", () => {
+    join(older());
+    storageArrives();
+    expect(editorLabels()).toEqual(["Main Idea"]);
+    expect(rooms.storage[ROOM]!.savedAt).toBeNull();
+    saved(LATER);
+    expect(rooms.storage[ROOM]!.savedAt).toBe(LATER);
+  });
+
+  it("each save moves the stamp on, never back", () => {
+    join({ nodes: trip(), edges: [], title: "trip", savedAt: SAVED });
+    storageArrives();
+    saved(LATER);
+    expect(rooms.storage[ROOM]!.savedAt).toBe(LATER);
+    saved(EARLIER); // a slower tab's older answer
+    expect(rooms.storage[ROOM]!.savedAt).toBe(LATER);
+  });
+
+  it("not before the room has loaded, and never by a view-only visitor", () => {
+    join(older(EARLIER));
+    saved(LATER);
+    expect(rooms.storage[ROOM]!.savedAt).toBe(EARLIER);
+    cleanup();
+    // A room without a stamp, a save while it loads: the room isn't labelled with this
+    // tab's copy as it fills in what it lacks — that would hide that it's behind.
+    join(older());
+    saved(LATER);
+    storageArrives();
+    expect(rooms.storage[ROOM]!.savedAt).toBeNull();
+    expect(editorLabels()).toEqual(["Main Idea"]); // as always for such a room
+    cleanup();
+    join({ nodes: trip(), edges: [], title: "trip", savedAt: SAVED }, { canWrite: false });
+    storageArrives();
+    saved(LATER);
+    expect(rooms.storage[ROOM]!.savedAt).toBe(SAVED);
+    expect(editorLabels()).toEqual(["ခရီး Trip"]);
+  });
+
+  it("moving to another map: a room without a stamp isn't given the last room's", () => {
+    rooms.storage["mindmap:visa"] = { nodes: [idea("v", "ဗီဇာ Visa")], edges: [], title: "visa", savedAt: LATER };
+    act(() => map("visa", [idea("v", "ဗီဇာ Visa")]));
+    const { rerender } = render(<LiveblocksRoomProvider mindmapId="visa" userName="A"><div /></LiveblocksRoomProvider>);
+    storageArrives();
+    expect(useLiveblocksStore.getState().savedAt).toBe(LATER);
+    rooms.storage[ROOM] = { nodes: trip(), edges: [], title: "trip" };
+    rerender(<LiveblocksRoomProvider mindmapId="trip" userName="A"><div /></LiveblocksRoomProvider>);
+    act(() => map("trip", trip()));
+    storageArrives();
+    expect(rooms.storage[ROOM]!.savedAt).toBeNull();
   });
 });

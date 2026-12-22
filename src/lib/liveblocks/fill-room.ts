@@ -11,8 +11,11 @@ import type { MindmapEdge, MindmapNode } from "@/types/mindmap";
 
 type RoomStorageClient = Pick<Liveblocks, "initializeStorageDocument" | "getOrCreateRoom">;
 type StorageDocument = Parameters<Liveblocks["initializeStorageDocument"]>[1];
-/** What a room holds: the map's ideas, lines and title (liveblocks-store's storageMapping). */
-export type RoomContent = { nodes: MindmapNode[]; edges: MindmapEdge[]; title: string };
+/**
+ * What a room holds: the map's ideas, lines and title (liveblocks-store's storageMapping),
+ * and which saved copy they are — its updatedAt (3w-1b, room-saved-at.ts).
+ */
+export type RoomContent = { nodes: MindmapNode[]; edges: MindmapEdge[]; title: string; savedAt?: string };
 
 /**
  * The room's storage exactly as @liveblocks/zustand builds it from these lists: the
@@ -21,7 +24,8 @@ export type RoomContent = { nodes: MindmapNode[]; edges: MindmapEdge[]; title: s
  */
 export function roomDocument(content: RoomContent): StorageDocument {
   const root = new LiveObject<LsonObject>({});
-  root.reconcilePartially({ nodes: content.nodes, edges: content.edges, title: content.title } as unknown as JsonObject);
+  const { nodes, edges, title, savedAt } = content;
+  root.reconcilePartially({ nodes, edges, title, ...(savedAt ? { savedAt } : {}) } as unknown as JsonObject);
   return toPlainLson(root) as StorageDocument;
 }
 
