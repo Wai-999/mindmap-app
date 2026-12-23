@@ -1,3 +1,21 @@
+# Completion report — 0.3.1 (black)
+
+Approved by you and released 2026-12-22.
+
+- **What changed:** Black is a colour choice for every idea (under More colors on notes). Existing maps aren't
+  recoloured, and new branches keep the same 8 automatic colours. In the dark theme black lines, dots, outlines and
+  text show near-white; a black note stays black. No change to the database or the map format.
+- **Web:** main b8a5b20; Vercel reports the deployment completed. Not opened by me (it's behind Vercel's login).
+- **This Mac:** 0.3.1 installed. All 12 maps identical to the backup by hash, 391 versions, 31 attachments, integrity
+  ok. Backup: `manual-backups/pre-0.3.1-20261222-165129`; 0.3.0 is in the Trash.
+- **GitHub Release v0.3.1:** published, https://github.com/Wai-999/mindmap-app/releases/tag/v0.3.1 (tag at b8a5b20,
+  latest). All three files' SHA-256 match the local packages and download without signing in; the update rules offer
+  0.3.1 to 0.3.0 on Mac and Windows, and nothing to 0.3.1. 20 upload attempts broke off before all three were in.
+- **Not checked:** the Windows builds on a real PC; a black idea in the other export formats (a PNG exported
+  from the dark theme was checked: black lines, dots, text and note, on white).
+
+---
+
 # Completion report — Wave 3 + web follow-ups
 
 **Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS. Released on your approval (2026-12-22) as 0.3.0 — web, this

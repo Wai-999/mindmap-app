@@ -138,5 +138,7 @@ smoke-tested on a read-only snapshot of the library; library backed up (manual-b
 installed and verified on the real library. GitHub Release v0.3.0
 published with its three files, checksums verified. Any other release needs approval again.
 
-Next: "Black" as a colour choice for every idea (DECISION_LOG #386) is done on branch `black-color`, not merged,
-pushed or installed. Waiting on the user: release it as 0.3.1? (Then also run the desktop suite, not run yet for it.)
+0.3.1 = "Black" as a colour choice for every idea (DECISION_LOG #386), released on the user's approval (2026-12-22):
+merged and pushed to main (b8a5b20), Vercel reports the deployment completed, installed and verified on the real
+library (backup manual-backups/pre-0.3.1-20261222-165129). GitHub Release v0.3.1: published with its
+three files, checksums verified. Nothing is in progress. Any other release needs approval again.
