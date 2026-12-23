@@ -111,10 +111,11 @@ Mac; the GitHub Release is still a draft (its files wouldn't upload, see "Releas
   database in its server folder. Left running.
 - GitHub Release: **not published yet.** A draft "Mindmap 0.3.0" (tag v0.3.0 at 3612d65, notes written) exists,
   but its three files wouldn't upload: every upload to GitHub's upload server (one address, on Azure) broke
-  after ~1–34 MB with "bad record MAC" / "broken pipe" — gh over HTTP/2, curl over HTTP/1.1, rate-limited,
-  27 tries in all. Not the files: 1–50 MB random test files went through, the same sizes failed later, and
+  after 0.1–34 MB with "bad record MAC" / "broken pipe" — gh over HTTP/2, curl over HTTP/1.1, rate-limited,
+  21 failed tries in all. Test files to the same server: five random ones (1 KB–50 MB) went through; the
+  installer's first 50 MB and a 300 MB random file broke after ~11 MB. Not the internet in general:
   100 MB uploads to another service (Cloudflare) worked 3 of 3 at ~30 MB/s; GitHub's status page showed
-  no incident. So the route from this network to that one server is damaging uploads. The draft stays
+  no incident. Likely cause (not proven): the route from this network to that one server. The draft stays
   unpublished (nothing half-done is public) until the files are in: drag them onto the draft in a browser,
   or retry from another network. Until then the app's update check finds no release and says "up to date".
 - Not checked by me: the Windows installer and .zip on a real Windows PC (there's none here); the native

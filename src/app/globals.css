@@ -59,6 +59,8 @@
    thumbnails are drawn from (lib/export/capture.ts) — always the light theme. */
 :root,
 .mm-export-light {
+  /* "Black" ideas' lines, dots, outlines and text (inkColor); flips in the dark. */
+  --node-black: #000000;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -113,6 +115,7 @@
 }
 
 .dark {
+  --node-black: #f5f5f5;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

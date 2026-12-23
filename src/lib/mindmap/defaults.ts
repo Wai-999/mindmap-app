@@ -19,6 +19,15 @@ export type NodeColor = (typeof NODE_SWATCHES)[number]["hex"];
 
 export const NODE_COLORS: readonly NodeColor[] = NODE_SWATCHES.map((s) => s.hex);
 
+// Black is only ever chosen, never handed out: it's in the pickers but not in
+// NODE_COLORS, so new branches keep cycling through the same 8 colours.
+export const BLACK = "#000000";
+export const PICKER_SWATCHES = [...NODE_SWATCHES, { hex: BLACK, name: "Black" }] as const;
+
+export function isBlack(color: string | null | undefined): boolean {
+  return color?.toLowerCase() === BLACK;
+}
+
 // Sticky-note paper colours: soft pastels that always take dark text (asserted in
 // tests). Separate from the branch palette, which stays available under "More
 // colours" in a note's picker. Strict #rrggbb so equality checks are exact.

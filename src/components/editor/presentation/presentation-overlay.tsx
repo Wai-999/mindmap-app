@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { useEditorStore } from "@/store/editor-store";
+import { inkColor } from "@/lib/mindmap/color";
 import { exportToSlides, fitTitleSize, type AttachmentLike } from "@/lib/mindmap/to-slides";
 import { Button } from "@/components/ui/button";
 import { myanmarTextProps } from "@/lib/i18n/script";
@@ -85,7 +86,7 @@ export function PresentationOverlay({ endpoint, onClose }: PresentationOverlayPr
             aria-hidden="true"
             data-slide-accent
             className="h-1.5 w-16 shrink-0 rounded-full"
-            style={{ backgroundColor: slide.color }}
+            style={{ backgroundColor: inkColor(slide.color) }}
           />
         )}
         <h1 lang={script.lang} className={cn(fitTitleSize(slide.label), "font-semibold text-balance", script.className)}>
