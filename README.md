@@ -161,11 +161,22 @@ Both produce output under `release/`. electron-builder can cross-build the Windo
 macOS without needing Wine (an NSIS installer would, so this ships a zip instead of an installer
 wizard).
 
-**First launch (macOS):** macOS will warn "Apple could not verify this app" — that's expected, since
-this isn't signed with a paid Apple Developer certificate. On macOS 15 (Sequoia) and later the old
-right-click → Open shortcut no longer works: try opening the app once, then go to **System Settings →
-Privacy & Security**, scroll down and click **Open Anyway** next to the Mindmap message, and confirm
-(only needed once). After that it opens normally.
+**Installing on a Mac (easiest):** paste this into Terminal. It needs Apple silicon (M1 or later) and
+macOS 12 or later; run it again to update.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Wai-999/mindmap-app/main/scripts/install-mac.sh | bash
+```
+
+[`scripts/install-mac.sh`](scripts/install-mac.sh) downloads the newest release, checks it against
+GitHub's SHA-256 and copies Mindmap to Applications. macOS shows no first-launch warning this way,
+because only browser-style downloads are marked for Gatekeeper's check — so the checksum is the check.
+
+**Or with the `.dmg`:** open it and drag Mindmap to Applications. macOS will warn that it can't verify
+the app — that's expected, since this isn't signed with a paid Apple Developer certificate. Try opening
+the app once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
+next to the Mindmap message, and confirm (once per downloaded version). Versions before 0.3.2 had an
+incomplete signature, so macOS may call them "damaged" instead: use 0.3.2 or later.
 
 **Desktop data safety:** every launch copies `mindmap.db` into `backups/launch-<time>/` in the app's
 data folder before the local server starts (the newest five are kept). The local server only answers
@@ -247,8 +258,8 @@ change.
   oversight, and would be new layout algorithms alongside `layout-tree.ts`/`layout-radial.ts`.
 - **Google Docs import isn't supported** — it would need Google OAuth + Drive API integration, a
   separate initiative from the JSON/Markdown import already in place.
-- **The desktop `.dmg` is unsigned and Apple-Silicon-only for now** — no Apple Developer account
-  behind it, so Gatekeeper's one-time warning applies (documented above), and updates are a manual
+- **The desktop `.dmg` is only ad-hoc signed, and Apple-Silicon-only for now** — no Apple Developer
+  account behind it, so Gatekeeper's first-launch warning applies (documented above), and updates are a manual
   re-download rather than an in-app auto-updater (that pairs best with a signed build).
 
 ## Roadmap

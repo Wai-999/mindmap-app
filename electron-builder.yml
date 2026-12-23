@@ -30,9 +30,12 @@ mac:
     - target: dmg
       arch:
         - arm64
-  # No Apple Developer account for v1 — ship unsigned. Gatekeeper will warn on first
-  # open (documented in the README); hardenedRuntime/notarization need a Developer ID
-  # certificate to be worth enabling at all.
+  # No Apple Developer account: sign the whole app ad hoc ("-", free). Without this,
+  # signing is skipped and Electron's own partial signature stays, which macOS calls
+  # "damaged" on a downloaded copy, with no Open Anyway. Ad hoc, Gatekeeper still warns
+  # on first open (documented in the README); hardenedRuntime/notarization need a
+  # Developer ID certificate to be worth enabling at all.
+  identity: "-"
   hardenedRuntime: false
   gatekeeperAssess: false
 dmg:
