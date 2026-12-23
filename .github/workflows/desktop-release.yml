@@ -1,0 +1,63 @@
+name: Desktop release
+
+# Builds the Mac and Windows packages on GitHub and puts them in a DRAFT release, which
+# a person then checks and publishes. Only ever started by hand (Actions tab, or
+# `gh workflow run desktop-release.yml -f tag=vX.Y.Z`). It uses no secrets: only the
+# short-lived token GitHub gives each run, and only in the last step.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing draft release to fill, e.g. v0.3.2 (must match package.json)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15 # Apple silicon, as the .dmg needs
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag }}
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check the tag matches package.json
+        run: test "$TAG" = "v$(node -p 'require("./package.json").version')"
+
+      - run: npm ci
+
+      # Also checks that nothing private is in the bundle and that the signature is complete.
+      - name: Build the Mac package
+        run: npm run electron:pack
+
+      - name: Build the Windows packages
+        run: npx electron-builder --win --publish never
+
+      - name: Check both bundles and list checksums
+        run: |
+          node scripts/standalone-check.mjs release/mac-arm64/Mindmap.app/Contents/Resources/standalone.tar.gz
+          node scripts/standalone-check.mjs release/win-unpacked/resources/standalone.tar.gz
+          cd release && shasum -a 256 "Mindmap-${TAG#v}-arm64.dmg" "Mindmap-Setup-${TAG#v}.exe" "Mindmap-${TAG#v}-win.zip"
+
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Never touch a release that is already public.
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          cd release
+          gh release upload "$TAG" --clobber "Mindmap-${TAG#v}-arm64.dmg" "Mindmap-Setup-${TAG#v}.exe" "Mindmap-${TAG#v}-win.zip"

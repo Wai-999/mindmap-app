@@ -195,14 +195,14 @@ first; don't run `Mindmap.exe` directly out of the zip viewer.
 [GitHub Releases page](https://github.com/Wai-999/mindmap-app/releases) — download the latest and
 replace the old one. Your data isn't touched by an update (it lives outside the app bundle).
 
-**Cutting a new release** (for maintainers):
+**Cutting a new release** (for maintainers): GitHub builds the packages
+([`desktop-release.yml`](.github/workflows/desktop-release.yml)), started by hand:
 
 ```bash
-npm version patch                 # or minor/major — bumps package.json, tags git
-npm run electron:pack             # produces release/Mindmap-x.y.z-arm64.dmg
-npm run electron:pack:win         # produces release/Mindmap-x.y.z-win.zip
-git push && git push --tags
-gh release create vX.Y.Z release/Mindmap-*.dmg release/Mindmap-*-win.zip --title "vX.Y.Z" --notes "..."
+npm version patch --no-git-tag-version   # or minor/major; commit and push it to main
+gh release create vX.Y.Z --draft --target main --title "Mindmap X.Y.Z" --notes-file notes.md
+gh workflow run desktop-release.yml -f tag=vX.Y.Z   # builds, checks and fills the draft
+gh release edit vX.Y.Z --draft=false --latest       # after trying the packages
 ```
 
 Note: builds target the build machine's own architecture (arm64 macOS, x64 Windows).
