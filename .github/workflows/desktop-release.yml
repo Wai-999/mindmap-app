@@ -11,17 +11,23 @@ on:
         description: "Existing draft release to fill, e.g. v0.3.2 (must match package.json)"
         required: true
         type: string
+      runner:
+        description: "Apple silicon Mac to build on (try the other if one stays queued)"
+        required: true
+        default: macos-26
+        type: choice
+        options: [macos-26, macos-15]
 
 permissions:
   contents: write
 
 concurrency:
-  group: desktop-release
+  group: desktop-release-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: macos-15 # Apple silicon, as the .dmg needs
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     env:
       TAG: ${{ inputs.tag }}
