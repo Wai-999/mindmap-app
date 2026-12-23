@@ -9,7 +9,8 @@ Approved by you and released 2026-12-22 (local time).
   All three files are identical (SHA-256) to the packages tested here and download without signing in. The app is built
   from 2f4c1ed; the tag adds only the build workflow, README and records. The 0.3.0 and 0.3.1 pages now send Mac users
   to 0.3.2.
-- **This Mac:** still on 0.3.1 (updating it wasn't part of the request).
+- **This Mac:** 0.3.2 installed 2026-12-23 at your request. All 12 maps identical to the backup by hash, 356 versions, 31
+  attachments, integrity ok. Backup: `manual-backups/pre-0.3.2-20261223-003115`; 0.3.1 is in the Trash.
 - **Not checked:** the first-launch dialogs on another Mac; the Windows builds on a real PC; the GitHub Mac build
   workflow, which never got a machine (DECISION_LOG #389).
 

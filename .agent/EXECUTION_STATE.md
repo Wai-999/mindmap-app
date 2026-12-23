@@ -144,4 +144,4 @@ library (backup manual-backups/pre-0.3.1-20261222-165129). GitHub Release v0.3.1
 three files, checksums verified. Nothing is in progress. Any other release needs approval again.
 
 0.3.2 = easier Mac install (DECISION_LOG #387-#389), released on the user's approval: main pushed, GitHub Release
-v0.3.2 published and verified. Not installed on this Mac. Nothing is in progress; any other release needs approval.
+v0.3.2 published and verified. Installed on this Mac 2026-12-23. Nothing is in progress; any other release needs approval.
