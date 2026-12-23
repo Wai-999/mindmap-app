@@ -205,6 +205,9 @@ gh workflow run desktop-release.yml -f tag=vX.Y.Z   # builds, checks and fills t
 gh release edit vX.Y.Z --draft=false --latest       # after trying the packages
 ```
 
+GitHub's Macs can be in short supply: a run that never starts is dropped after 15 minutes. Then try
+`-f runner=macos-15`, or build here with `npm run electron:pack` and `npx electron-builder --win` and upload.
+
 Note: builds target the build machine's own architecture (arm64 macOS, x64 Windows).
 
 ### SQLite → PostgreSQL swap

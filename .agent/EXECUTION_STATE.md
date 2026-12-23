@@ -142,3 +142,6 @@ published with its three files, checksums verified. Any other release needs appr
 merged and pushed to main (b8a5b20), Vercel reports the deployment completed, installed and verified on the real
 library (backup manual-backups/pre-0.3.1-20261222-165129). GitHub Release v0.3.1: published with its
 three files, checksums verified. Nothing is in progress. Any other release needs approval again.
+
+0.3.2 = easier Mac install (DECISION_LOG #387-#389), released on the user's approval: main pushed, GitHub Release
+v0.3.2 published and verified. Not installed on this Mac. Nothing is in progress; any other release needs approval.

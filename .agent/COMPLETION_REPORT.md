@@ -1,3 +1,20 @@
+# Completion report — 0.3.2 (easier Mac install)
+
+Approved by you and released 2026-12-22 (local time).
+
+- **What changed:** the whole Mac app is now signed (free, no Apple account), so a downloaded copy should no longer be
+  called "damaged". One line in Terminal installs or updates Mindmap (`scripts/install-mac.sh`). No change to the app's
+  features, the database or the map format.
+- **GitHub Release v0.3.2:** published, https://github.com/Wai-999/mindmap-app/releases/tag/v0.3.2 (tag a649f12, latest).
+  All three files are identical (SHA-256) to the packages tested here and download without signing in. The app is built
+  from 2f4c1ed; the tag adds only the build workflow, README and records. The 0.3.0 and 0.3.1 pages now send Mac users
+  to 0.3.2.
+- **This Mac:** still on 0.3.1 (updating it wasn't part of the request).
+- **Not checked:** the first-launch dialogs on another Mac; the Windows builds on a real PC; the GitHub Mac build
+  workflow, which never got a machine (DECISION_LOG #389).
+
+---
+
 # Completion report — 0.3.1 (black)
 
 Approved by you and released 2026-12-22.
