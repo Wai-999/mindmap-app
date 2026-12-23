@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 
 import type { MindmapNode as MindmapNodeType } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
+import { inkColor } from "@/lib/mindmap/color";
 import { nodeById } from "@/lib/mindmap/graph-index";
 import { FRAME_MAX_SIDE, FRAME_MIN_SIZE } from "@/lib/mindmap/frames";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
@@ -41,7 +42,7 @@ function caretToEnd(el: HTMLElement) {
 function FrameNodeImpl({ id }: NodeProps<MindmapNodeType>) {
   const own = (s: { nodes: MindmapNodeType[] }) => nodeById(s.nodes).get(id);
   const label = useEditorStore((s) => own(s)?.data.label ?? "");
-  const color = useEditorStore((s) => own(s)?.data.color);
+  const color = inkColor(useEditorStore((s) => own(s)?.data.color));
   const locked = useEditorStore((s) => own(s)?.data.locked ?? false);
   const selected = useEditorStore((s) => s.selectedNodeIds.includes(id));
   const isEditing = useEditorStore((s) => s.editingNodeId === id);

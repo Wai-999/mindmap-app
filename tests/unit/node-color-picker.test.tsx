@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, beforeAll, beforeEach } from "vitest";
 import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 
 import { NodeColorPicker } from "@/components/editor/nodes/node-color-picker";
-import { NODE_SWATCHES, NOTE_SWATCHES } from "@/lib/mindmap/defaults";
+import { NOTE_SWATCHES, PICKER_SWATCHES } from "@/lib/mindmap/defaults";
 import { useEditorStore } from "@/store/editor-store";
 import type { MindmapNode } from "@/types/mindmap";
 
@@ -41,11 +41,11 @@ describe("NodeColorPicker", () => {
   });
   afterEach(cleanup);
 
-  it("is a radiogroup of the 8 named colours, in palette order", () => {
+  it("is a radiogroup of the 8 named colours and black, in palette order", () => {
     const radios = open();
     expect(screen.getByRole("radiogroup", { name: "Color" })).toBeInTheDocument();
-    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(NODE_SWATCHES.map((s) => s.name));
-    expect(radios.map((r) => r.getAttribute("title"))).toEqual(NODE_SWATCHES.map((s) => s.name));
+    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(PICKER_SWATCHES.map((s) => s.name));
+    expect(radios.map((r) => r.getAttribute("title"))).toEqual(PICKER_SWATCHES.map((s) => s.name));
   });
 
   it("marks the idea's current colour as checked, with a check glyph, and makes it the Tab stop", () => {
@@ -71,11 +71,11 @@ describe("NodeColorPicker", () => {
     fireEvent.keyDown(emerald, { key: "ArrowRight" });
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Blue" }));
     fireEvent.keyDown(document.activeElement!, { key: "End" });
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Teal" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Black" }));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Indigo" }));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Teal" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Black" }));
     expect(useEditorStore.getState().nodes.find((n) => n.id === "a")?.data.color).toBe("#10b981");
   });
 
@@ -108,7 +108,7 @@ describe("NodeColorPicker on a sticky note", () => {
     const more = screen.getByRole("button", { name: "More colors" });
     expect(more).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(more);
-    expect(screen.getAllByRole("radio")).toHaveLength(7 + 8);
+    expect(screen.getAllByRole("radio")).toHaveLength(7 + 9);
     expect(screen.getByRole("radio", { name: "Teal" })).toBeInTheDocument();
   });
 
@@ -136,6 +136,6 @@ describe("NodeColorPicker on a sticky note", () => {
   it("bulk on a mixed selection keeps the branch palette", () => {
     useEditorStore.setState({ nodes: [note("n", "#fff3a3"), idea("a", "#6366f1")], edges: [], selectedNodeIds: ["n", "a"] });
     open({ nodeId: "a", bulk: true });
-    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(NODE_SWATCHES.map((s) => s.name));
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(PICKER_SWATCHES.map((s) => s.name));
   });
 });

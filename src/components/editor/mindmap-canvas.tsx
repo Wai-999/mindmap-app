@@ -27,6 +27,7 @@ import { useEditorStore } from "@/store/editor-store";
 import { MindmapNode } from "@/components/editor/nodes/mindmap-node";
 import { EDIT_LINK_LABEL_EVENT, MindmapEdge, OPEN_LINK_MENU_EVENT } from "@/components/editor/edges/mindmap-edge";
 import { CanvasContextMenu } from "@/components/editor/canvas-context-menu";
+import { inkColor } from "@/lib/mindmap/color";
 import { connectToWithToast } from "@/lib/mindmap/connect-selected";
 import type { MindmapEdge as MindmapEdgeType } from "@/types/mindmap";
 import { collapsedIds, getHiddenIdsUnder, isHierarchyEdge } from "@/lib/mindmap/tree-utils";
@@ -83,7 +84,7 @@ const edgeTypes = { mindmapEdge: MindmapEdge };
 function miniMapNodeColor(n: MindmapNodeType): string {
   // A frame (3-3) is a faint region, so the ideas in it still show.
   if (n.data.frame) return "rgba(148, 163, 184, 0.18)";
-  return n.data.color ?? "#94a3b8";
+  return inkColor(n.data.color) ?? "#94a3b8";
 }
 
 export function MindmapCanvas({ endpoint }: { endpoint?: string } = {}) {

@@ -7,6 +7,8 @@ import { StickyNote, ImageIcon, File as FileIcon } from "lucide-react";
 import type { MindmapNode as MindmapNodeType, NodeSize } from "@/types/mindmap";
 import { useEditorStore } from "@/store/editor-store";
 import { replaceInSavedLabel } from "@/components/editor/zawgyi-ideas";
+import { inkColor } from "@/lib/mindmap/color";
+import { isBlack } from "@/lib/mindmap/defaults";
 import { attachmentsByNode, descendantCount, hierarchyIndex, nodeById } from "@/lib/mindmap/graph-index";
 import { useRemoteSelectors } from "@/components/editor/collab/use-remote-selectors";
 import { consumeEditClickPoint } from "@/lib/mindmap/canvas-cursor";
@@ -256,7 +258,9 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   const selected = useEditorStore((s) => s.selectedNodeIds.includes(id));
   const label = useEditorStore((s) => ownNode(s, id)?.data.label ?? "");
   const myanmar = myanmarTextProps(label);
-  const color = useEditorStore((s) => ownNode(s, id)?.data.color);
+  // The colour as stored (a note's paper), and as drawn thin: dot, outline, ring.
+  const storedColor = useEditorStore((s) => ownNode(s, id)?.data.color);
+  const color = inkColor(storedColor);
   const collapsed = useEditorStore((s) => ownNode(s, id)?.data.collapsed ?? false);
   // An unknown shape (from a newer version) draws as rounded but stays in the data.
   const shape = toKnownShape(useEditorStore((s) => ownNode(s, id)?.data.shape));
@@ -617,7 +621,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
         title={remoteSelectorTitle}
         data-label-px={fontSize ?? effectiveFontSize(sizeInput)}
         style={{
-          color: textColorOverride,
+          color: inkColor(textColorOverride),
           boxShadow: remoteSelectors[0]
             ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
             : undefined,
@@ -679,7 +683,7 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
   if (sticky) {
     const hasExplicitSize = explicitWidth != null && explicitHeight != null;
     // Old notes without a colour keep the amber they've always shown.
-    const bg = color ?? "#f59e0b";
+    const bg = storedColor ?? "#f59e0b";
     const textColor = readableTextColor(bg);
     const text = isEditing && liveText !== null ? liveText : label;
     // A sized note (every new one is 180×180) fits its text to the paper; an old
@@ -689,8 +693,10 @@ function MindmapNodeImpl({ id, dragging }: NodeProps<MindmapNodeType>) {
     const ring = remoteSelectors[0]
       ? `0 0 0 2px var(--card), 0 0 0 4px ${remoteSelectors[0].color}`
       : selected
-        ? `0 0 0 2px var(--card), 0 0 0 4px ${bg}`
-        : null;
+        ? `0 0 0 2px var(--card), 0 0 0 4px ${color ?? bg}`
+        : isBlack(bg)
+          ? "0 0 0 1px var(--border)" // black paper keeps an edge on the dark canvas
+          : null;
     // Pressing the note's empty paper while typing would blur the editor (ending
     // the edit); keep editing and move the caret to the end instead. Capture
     // phase: React Flow's drag handler on the node wrapper stops the mousedown

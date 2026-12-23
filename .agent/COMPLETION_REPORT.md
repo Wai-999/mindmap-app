@@ -1,7 +1,7 @@
 # Completion report — Wave 3 + web follow-ups
 
-**Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS. Released on your approval (2026-12-22) as 0.3.0 — web and this
-Mac; the GitHub Release is still a draft (its files wouldn't upload, see "Release").**
+**Status: COMPLETED_WITH_NONCRITICAL_LIMITATIONS. Released on your approval (2026-12-22) as 0.3.0 — web, this
+Mac and GitHub (see "Release").**
 
 - Branch `wave-3`, from `main` @ 2da6880 (the Wave 2 release + records). Merged into `main` as c15f075;
   version 0.3.0 is 3612d65.
@@ -109,14 +109,12 @@ Mac; the GitHub Release is still a draft (its files wouldn't upload, see "Releas
   opened on your real library: upgraded (its own `backups/pre-migrate-0.3.0.db` first), integrity ok,
   11 maps / 397 versions / 31 attachments, every map's content identical to the backup (hash), no `.env` or
   database in its server folder. Left running.
-- GitHub Release: **not published yet.** A draft "Mindmap 0.3.0" (tag v0.3.0 at 3612d65, notes written) exists,
-  but its three files wouldn't upload: every upload to GitHub's upload server (one address, on Azure) broke
-  after ~1–34 MB with "bad record MAC" / "broken pipe" — gh over HTTP/2, curl over HTTP/1.1, rate-limited,
-  27 tries in all. Not the files: 1–50 MB random test files went through, the same sizes failed later, and
-  100 MB uploads to another service (Cloudflare) worked 3 of 3 at ~30 MB/s; GitHub's status page showed
-  no incident. So the route from this network to that one server is damaging uploads. The draft stays
-  unpublished (nothing half-done is public) until the files are in: drag them onto the draft in a browser,
-  or retry from another network. Until then the app's update check finds no release and says "up to date".
+- GitHub Release: **published 2026-12-22**, https://github.com/Wai-999/mindmap-app/releases/tag/v0.3.0 (tag at
+  3612d65, latest, not a draft or prerelease). All three files' SHA-256 match the local packages and download
+  without signing in (200, full sizes); the app's update rules offer 0.3.0 to 0.2.0 on Mac and Windows, and nothing
+  to 0.3.0. Uploads from this network to GitHub's upload server often break part-way ("bad record MAC" / "broken
+  pipe"; cause not proven — GitHub's status was clean and Cloudflare uploads worked): retry each file over
+  HTTP/1.1 at full speed; they went in on attempts 9, 4 and 5 of their successful runs.
 - Not checked by me: the Windows installer and .zip on a real Windows PC (there's none here); the native
   menu keystrokes on a real keyboard (SHIP NOTE 2b-17).
 

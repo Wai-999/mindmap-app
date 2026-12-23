@@ -135,8 +135,8 @@ Wave 3 RELEASED (user approved 2026-12-22: "Desktop + web", "Both" — Windows i
 left as is): Neon migrated (emailVerified); merged to main (c15f075, --no-ff), 0.3.0 (3612d65), pushed; Vercel
 reports success; desktop 0.3.0 packed (mac dmg + win NSIS installer + win zip) with the #384 bundle check;
 smoke-tested on a read-only snapshot of the library; library backed up (manual-backups/pre-wave3-20261222-143253);
-installed and verified on the real library. GitHub Release v0.3.0: draft created (id 493642990, tag v0.3.0
-at 3612d65, notes written) but NOT published — its three files wouldn't upload (GitHub's upload server kept
-breaking the connection from this network; see COMPLETION_REPORT). Remaining: upload release/Mindmap-0.3.0-arm64.dmg,
-release/Mindmap-Setup-0.3.0.exe, release/Mindmap-0.3.0-win.zip to that draft, then publish it (not draft, not
-prerelease, latest) — already approved by the user. Any other release needs approval again.
+installed and verified on the real library. GitHub Release v0.3.0
+published with its three files, checksums verified. Any other release needs approval again.
+
+Next: "Black" as a colour choice for every idea (DECISION_LOG #386) is done on branch `black-color`, not merged,
+pushed or installed. Waiting on the user: release it as 0.3.1? (Then also run the desktop suite, not run yet for it.)

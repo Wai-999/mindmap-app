@@ -5,7 +5,7 @@ import { Baseline, Check, ChevronDown, Palette, Spline } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { NODE_COLORS, NODE_SWATCHES, NOTE_COLORS, NOTE_SWATCHES } from "@/lib/mindmap/defaults";
+import { isBlack, NOTE_COLORS, NOTE_SWATCHES, PICKER_SWATCHES } from "@/lib/mindmap/defaults";
 import { readableTextColor } from "@/lib/mindmap/node-style";
 import { useEditorStore } from "@/store/editor-store";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,7 @@ const TRIGGER: Record<ColorTarget, { label: string; icon: typeof Palette }> = {
 // instead of a single node — used by the toolbar's multi-select section. In bulk mode
 // there's no single "current color" to mark, so nothing is checked.
 //
-// Sticky notes get paper colours first (NOTE_SWATCHES); the 8 branch colours stay
+// Sticky notes get paper colours first (NOTE_SWATCHES); the branch colours and black stay
 // one click away under "More colors", so nothing a note could be before is lost.
 // A note whose colour is in neither palette shows it as an extra "Current color".
 //
@@ -62,19 +62,19 @@ export function NodeColorPicker({
   const groupRef = useRef<HTMLDivElement>(null);
 
   const current = bulk ? undefined : currentColor?.toLowerCase();
-  const inBranchPalette = !!current && (NODE_COLORS as readonly string[]).includes(current);
+  const inBranchPalette = !!current && PICKER_SWATCHES.some((s) => s.hex === current);
   const [showMore, setShowMore] = useState(forNotes && inBranchPalette);
 
   let rows: Swatch[][];
   if (target === "text") {
-    rows = [[{ hex: null, name: "Default" }, ...NODE_SWATCHES]];
+    rows = [[{ hex: null, name: "Default" }, ...PICKER_SWATCHES]];
   } else if (!forNotes) {
-    rows = [[...NODE_SWATCHES]];
+    rows = [[...PICKER_SWATCHES]];
   } else {
     const paper: Swatch[] = [...NOTE_SWATCHES];
     const custom = current && !inBranchPalette && !(NOTE_COLORS as readonly string[]).includes(current);
     if (custom) paper.push({ hex: current, name: "Current color" });
-    rows = showMore ? [paper, [...NODE_SWATCHES]] : [paper];
+    rows = showMore ? [paper, [...PICKER_SWATCHES]] : [paper];
   }
   const flat = rows.flat();
   // No text colour set = "Default" is the current one.
@@ -156,6 +156,8 @@ export function NodeColorPicker({
                       "flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110",
                       // Pale paper colours need an edge to show on a white popover.
                       forNotes && r === 0 && "border border-black/10",
+                      // …and black needs one on a dark popover.
+                      isBlack(hex) && "dark:border dark:border-white/40",
                       "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
                       checked && "ring-foreground ring-offset-background ring-2 ring-offset-2",
                     )}
